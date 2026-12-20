@@ -1,3 +1,4 @@
+--1
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
@@ -14,11 +15,24 @@ while not LocalPlayer do
 	LocalPlayer = Players.LocalPlayer
 end
 
+local GuiInset = 0
+pcall(function()
+	GuiInset = GuiService:GetGuiInset().Y
+end)
+
+if type(getgenv) == "function" then
+	local env = getgenv()
+	if env and env.ColumbaLibrary and env.ColumbaLibrary.Unload then
+		pcall(env.ColumbaLibrary.Unload, env.ColumbaLibrary)
+	end
+end
+
 local Library = {
-	Version = "1.0.0",
+	Version = "2.0.0",
 	Name = "columba.cc",
 	LogoId = "rbxassetid://99409702092255",
 	Folder = "columba",
+	GitHubThemeRepo = "https://raw.githubusercontent.com/lelo0002/allnightsssssssssss/main/themes.json",
 	Flags = {},
 	Options = {},
 	Toggles = {},
@@ -27,6 +41,8 @@ local Library = {
 	ThemeRegistry = {},
 	GradientRegistry = {},
 	AccentLines = {},
+	SectionCovers = {},
+	FontTargets = {},
 	Windows = {},
 	ActiveDropdowns = {},
 	Notifications = {},
@@ -36,6 +52,13 @@ local Library = {
 	Unloaded = false,
 	MenuOpen = true,
 }
+
+if type(getgenv) == "function" then
+	local env = getgenv()
+	if env then
+		env.ColumbaLibrary = Library
+	end
+end
 
 Library.ColorKeys = {
 	"accent",
@@ -58,148 +81,148 @@ Library.ColorKeys = {
 
 Library.Presets = {
 	["columba (default)"] = {
-		["accent"] = Color3.fromRGB(130, 172, 226),
-		["active text"] = Color3.fromRGB(240, 242, 246),
-		["body text"] = Color3.fromRGB(142, 146, 155),
-		["hover text"] = Color3.fromRGB(202, 208, 218),
-		["separator"] = Color3.fromRGB(92, 96, 106),
-		["outer border"] = Color3.fromRGB(9, 10, 12),
-		["inner border"] = Color3.fromRGB(36, 39, 46),
-		["container top"] = Color3.fromRGB(22, 24, 29),
-		["container bottom"] = Color3.fromRGB(15, 16, 20),
-		["child top"] = Color3.fromRGB(19, 20, 25),
-		["child bottom"] = Color3.fromRGB(13, 14, 17),
-		["tab top"] = Color3.fromRGB(23, 25, 30),
-		["tab bottom"] = Color3.fromRGB(16, 17, 21),
-		["active tab top"] = Color3.fromRGB(36, 39, 47),
-		["active tab bottom"] = Color3.fromRGB(23, 25, 31),
-		["shine"] = Color3.fromRGB(255, 255, 255),
+		["accent"] = Color3.fromHex("99bcff"),
+		["active text"] = Color3.fromHex("FFFFFF"),
+		["body text"] = Color3.fromHex("8C8F99"),
+		["hover text"] = Color3.fromHex("D2D6DF"),
+		["separator"] = Color3.fromHex("5C626E"),
+		["outer border"] = Color3.fromHex("000000"),
+		["inner border"] = Color3.fromHex("393939"),
+		["container top"] = Color3.fromHex("212121"),
+		["container bottom"] = Color3.fromHex("1A1A1A"),
+		["child top"] = Color3.fromHex("1B1B1B"),
+		["child bottom"] = Color3.fromHex("121212"),
+		["tab top"] = Color3.fromHex("1F1F1F"),
+		["tab bottom"] = Color3.fromHex("181818"),
+		["active tab top"] = Color3.fromHex("292A30"),
+		["active tab bottom"] = Color3.fromHex("161616"),
+		["shine"] = Color3.fromHex("FFFFFF"),
 	},
 	["alpine"] = {
-		["accent"] = Color3.fromRGB(238, 164, 40),
-		["active text"] = Color3.fromRGB(238, 236, 232),
-		["body text"] = Color3.fromRGB(145, 143, 140),
-		["hover text"] = Color3.fromRGB(204, 202, 198),
-		["separator"] = Color3.fromRGB(98, 96, 92),
-		["outer border"] = Color3.fromRGB(10, 10, 10),
-		["inner border"] = Color3.fromRGB(40, 40, 40),
-		["container top"] = Color3.fromRGB(24, 24, 24),
-		["container bottom"] = Color3.fromRGB(15, 15, 15),
-		["child top"] = Color3.fromRGB(20, 20, 20),
-		["child bottom"] = Color3.fromRGB(13, 13, 13),
-		["tab top"] = Color3.fromRGB(24, 24, 24),
-		["tab bottom"] = Color3.fromRGB(16, 16, 16),
-		["active tab top"] = Color3.fromRGB(40, 40, 40),
-		["active tab bottom"] = Color3.fromRGB(25, 25, 25),
-		["shine"] = Color3.fromRGB(255, 255, 255),
+		["accent"] = Color3.fromHex("EEA428"),
+		["active text"] = Color3.fromHex("F2F0EC"),
+		["body text"] = Color3.fromHex("918F8C"),
+		["hover text"] = Color3.fromHex("D2CFC9"),
+		["separator"] = Color3.fromHex("64615C"),
+		["outer border"] = Color3.fromHex("000000"),
+		["inner border"] = Color3.fromHex("393939"),
+		["container top"] = Color3.fromHex("212121"),
+		["container bottom"] = Color3.fromHex("191919"),
+		["child top"] = Color3.fromHex("1C1C1C"),
+		["child bottom"] = Color3.fromHex("121212"),
+		["tab top"] = Color3.fromHex("202020"),
+		["tab bottom"] = Color3.fromHex("171717"),
+		["active tab top"] = Color3.fromHex("2D2B27"),
+		["active tab bottom"] = Color3.fromHex("161616"),
+		["shine"] = Color3.fromHex("FFFFFF"),
 	},
 	["dracula"] = {
-		["accent"] = Color3.fromRGB(158, 134, 224),
-		["active text"] = Color3.fromRGB(244, 244, 248),
-		["body text"] = Color3.fromRGB(150, 152, 166),
-		["hover text"] = Color3.fromRGB(208, 208, 224),
-		["separator"] = Color3.fromRGB(98, 100, 120),
-		["outer border"] = Color3.fromRGB(11, 11, 15),
-		["inner border"] = Color3.fromRGB(46, 44, 58),
-		["container top"] = Color3.fromRGB(25, 24, 34),
-		["container bottom"] = Color3.fromRGB(18, 17, 25),
-		["child top"] = Color3.fromRGB(22, 21, 30),
-		["child bottom"] = Color3.fromRGB(15, 14, 21),
-		["tab top"] = Color3.fromRGB(26, 25, 35),
-		["tab bottom"] = Color3.fromRGB(19, 18, 26),
-		["active tab top"] = Color3.fromRGB(42, 40, 56),
-		["active tab bottom"] = Color3.fromRGB(28, 26, 38),
-		["shine"] = Color3.fromRGB(255, 255, 255),
+		["accent"] = Color3.fromHex("9E86E0"),
+		["active text"] = Color3.fromHex("F8F8F2"),
+		["body text"] = Color3.fromHex("9497AD"),
+		["hover text"] = Color3.fromHex("D2D4E8"),
+		["separator"] = Color3.fromHex("6272A4"),
+		["outer border"] = Color3.fromHex("000000"),
+		["inner border"] = Color3.fromHex("3B394D"),
+		["container top"] = Color3.fromHex("232230"),
+		["container bottom"] = Color3.fromHex("1A1924"),
+		["child top"] = Color3.fromHex("1E1D29"),
+		["child bottom"] = Color3.fromHex("14131C"),
+		["tab top"] = Color3.fromHex("22212E"),
+		["tab bottom"] = Color3.fromHex("191823"),
+		["active tab top"] = Color3.fromHex("2F2D40"),
+		["active tab bottom"] = Color3.fromHex("181722"),
+		["shine"] = Color3.fromHex("FFFFFF"),
 	},
 	["nord"] = {
-		["accent"] = Color3.fromRGB(136, 192, 208),
-		["active text"] = Color3.fromRGB(236, 239, 244),
-		["body text"] = Color3.fromRGB(148, 158, 176),
-		["hover text"] = Color3.fromRGB(216, 222, 233),
-		["separator"] = Color3.fromRGB(96, 106, 126),
-		["outer border"] = Color3.fromRGB(16, 20, 26),
-		["inner border"] = Color3.fromRGB(54, 62, 78),
-		["container top"] = Color3.fromRGB(36, 42, 54),
-		["container bottom"] = Color3.fromRGB(26, 31, 40),
-		["child top"] = Color3.fromRGB(32, 37, 48),
-		["child bottom"] = Color3.fromRGB(22, 26, 34),
-		["tab top"] = Color3.fromRGB(38, 44, 56),
-		["tab bottom"] = Color3.fromRGB(28, 33, 42),
-		["active tab top"] = Color3.fromRGB(56, 65, 82),
-		["active tab bottom"] = Color3.fromRGB(40, 47, 60),
-		["shine"] = Color3.fromRGB(255, 255, 255),
+		["accent"] = Color3.fromHex("88C0D0"),
+		["active text"] = Color3.fromHex("ECEFF4"),
+		["body text"] = Color3.fromHex("9BA6BA"),
+		["hover text"] = Color3.fromHex("D8DEE9"),
+		["separator"] = Color3.fromHex("63708A"),
+		["outer border"] = Color3.fromHex("0B0E14"),
+		["inner border"] = Color3.fromHex("3B4559"),
+		["container top"] = Color3.fromHex("242A36"),
+		["container bottom"] = Color3.fromHex("1B2029"),
+		["child top"] = Color3.fromHex("1F242E"),
+		["child bottom"] = Color3.fromHex("151921"),
+		["tab top"] = Color3.fromHex("232934"),
+		["tab bottom"] = Color3.fromHex("1A1F28"),
+		["active tab top"] = Color3.fromHex("2E3645"),
+		["active tab bottom"] = Color3.fromHex("1B202A"),
+		["shine"] = Color3.fromHex("FFFFFF"),
 	},
 	["gruvbox"] = {
-		["accent"] = Color3.fromRGB(215, 153, 33),
-		["active text"] = Color3.fromRGB(235, 219, 178),
-		["body text"] = Color3.fromRGB(168, 153, 132),
-		["hover text"] = Color3.fromRGB(213, 196, 161),
-		["separator"] = Color3.fromRGB(102, 92, 84),
-		["outer border"] = Color3.fromRGB(14, 14, 14),
-		["inner border"] = Color3.fromRGB(60, 56, 54),
-		["container top"] = Color3.fromRGB(38, 36, 35),
-		["container bottom"] = Color3.fromRGB(28, 26, 26),
-		["child top"] = Color3.fromRGB(33, 31, 30),
-		["child bottom"] = Color3.fromRGB(24, 23, 23),
-		["tab top"] = Color3.fromRGB(40, 38, 36),
-		["tab bottom"] = Color3.fromRGB(29, 28, 27),
-		["active tab top"] = Color3.fromRGB(62, 57, 54),
-		["active tab bottom"] = Color3.fromRGB(44, 41, 39),
-		["shine"] = Color3.fromRGB(255, 255, 255),
+		["accent"] = Color3.fromHex("D79921"),
+		["active text"] = Color3.fromHex("EBDBB2"),
+		["body text"] = Color3.fromHex("A89984"),
+		["hover text"] = Color3.fromHex("D5C4A1"),
+		["separator"] = Color3.fromHex("665C54"),
+		["outer border"] = Color3.fromHex("090909"),
+		["inner border"] = Color3.fromHex("3C3836"),
+		["container top"] = Color3.fromHex("262423"),
+		["container bottom"] = Color3.fromHex("1C1B1A"),
+		["child top"] = Color3.fromHex("211F1E"),
+		["child bottom"] = Color3.fromHex("171615"),
+		["tab top"] = Color3.fromHex("252322"),
+		["tab bottom"] = Color3.fromHex("1B1A19"),
+		["active tab top"] = Color3.fromHex("34302E"),
+		["active tab bottom"] = Color3.fromHex("1D1C1B"),
+		["shine"] = Color3.fromHex("FFFFFF"),
 	},
 	["tokyo night"] = {
-		["accent"] = Color3.fromRGB(122, 162, 247),
-		["active text"] = Color3.fromRGB(192, 202, 245),
-		["body text"] = Color3.fromRGB(130, 140, 180),
-		["hover text"] = Color3.fromRGB(169, 177, 214),
-		["separator"] = Color3.fromRGB(86, 95, 137),
-		["outer border"] = Color3.fromRGB(12, 13, 19),
-		["inner border"] = Color3.fromRGB(41, 46, 66),
-		["container top"] = Color3.fromRGB(26, 27, 38),
-		["container bottom"] = Color3.fromRGB(19, 20, 29),
-		["child top"] = Color3.fromRGB(22, 23, 33),
-		["child bottom"] = Color3.fromRGB(16, 17, 25),
-		["tab top"] = Color3.fromRGB(28, 29, 41),
-		["tab bottom"] = Color3.fromRGB(20, 21, 30),
-		["active tab top"] = Color3.fromRGB(44, 48, 68),
-		["active tab bottom"] = Color3.fromRGB(30, 33, 48),
-		["shine"] = Color3.fromRGB(255, 255, 255),
+		["accent"] = Color3.fromHex("7AA2F7"),
+		["active text"] = Color3.fromHex("C0CAF5"),
+		["body text"] = Color3.fromHex("828BB8"),
+		["hover text"] = Color3.fromHex("A9B1D6"),
+		["separator"] = Color3.fromHex("565F89"),
+		["outer border"] = Color3.fromHex("08090D"),
+		["inner border"] = Color3.fromHex("363B54"),
+		["container top"] = Color3.fromHex("1E202E"),
+		["container bottom"] = Color3.fromHex("161722"),
+		["child top"] = Color3.fromHex("1A1B27"),
+		["child bottom"] = Color3.fromHex("12131C"),
+		["tab top"] = Color3.fromHex("1D1F2C"),
+		["tab bottom"] = Color3.fromHex("151621"),
+		["active tab top"] = Color3.fromHex("272A3C"),
+		["active tab bottom"] = Color3.fromHex("161722"),
+		["shine"] = Color3.fromHex("FFFFFF"),
 	},
 	["catppuccin mocha"] = {
-		["accent"] = Color3.fromRGB(203, 166, 247),
-		["active text"] = Color3.fromRGB(205, 214, 244),
-		["body text"] = Color3.fromRGB(147, 153, 178),
-		["hover text"] = Color3.fromRGB(186, 194, 222),
-		["separator"] = Color3.fromRGB(88, 91, 112),
-		["outer border"] = Color3.fromRGB(14, 14, 22),
-		["inner border"] = Color3.fromRGB(49, 50, 68),
-		["container top"] = Color3.fromRGB(30, 30, 46),
-		["container bottom"] = Color3.fromRGB(22, 22, 34),
-		["child top"] = Color3.fromRGB(26, 26, 40),
-		["child bottom"] = Color3.fromRGB(18, 18, 28),
-		["tab top"] = Color3.fromRGB(32, 32, 49),
-		["tab bottom"] = Color3.fromRGB(24, 24, 37),
-		["active tab top"] = Color3.fromRGB(52, 53, 74),
-		["active tab bottom"] = Color3.fromRGB(36, 37, 54),
-		["shine"] = Color3.fromRGB(255, 255, 255),
+		["accent"] = Color3.fromHex("CBA6F7"),
+		["active text"] = Color3.fromHex("CDD6F4"),
+		["body text"] = Color3.fromHex("9399B2"),
+		["hover text"] = Color3.fromHex("BAC2DE"),
+		["separator"] = Color3.fromHex("585B70"),
+		["outer border"] = Color3.fromHex("0B0B11"),
+		["inner border"] = Color3.fromHex("3B3C52"),
+		["container top"] = Color3.fromHex("212133"),
+		["container bottom"] = Color3.fromHex("181825"),
+		["child top"] = Color3.fromHex("1D1D2C"),
+		["child bottom"] = Color3.fromHex("14141F"),
+		["tab top"] = Color3.fromHex("202030"),
+		["tab bottom"] = Color3.fromHex("171724"),
+		["active tab top"] = Color3.fromHex("2D2D44"),
+		["active tab bottom"] = Color3.fromHex("181825"),
+		["shine"] = Color3.fromHex("FFFFFF"),
 	},
 	["one dark"] = {
-		["accent"] = Color3.fromRGB(97, 175, 239),
-		["active text"] = Color3.fromRGB(220, 224, 232),
-		["body text"] = Color3.fromRGB(140, 148, 162),
-		["hover text"] = Color3.fromRGB(185, 192, 206),
-		["separator"] = Color3.fromRGB(84, 90, 102),
-		["outer border"] = Color3.fromRGB(14, 16, 20),
-		["inner border"] = Color3.fromRGB(48, 53, 63),
-		["container top"] = Color3.fromRGB(32, 35, 42),
-		["container bottom"] = Color3.fromRGB(24, 26, 32),
-		["child top"] = Color3.fromRGB(28, 31, 38),
-		["child bottom"] = Color3.fromRGB(20, 22, 27),
-		["tab top"] = Color3.fromRGB(34, 38, 46),
-		["tab bottom"] = Color3.fromRGB(25, 28, 34),
-		["active tab top"] = Color3.fromRGB(52, 57, 68),
-		["active tab bottom"] = Color3.fromRGB(36, 40, 48),
-		["shine"] = Color3.fromRGB(255, 255, 255),
+		["accent"] = Color3.fromHex("61AFEF"),
+		["active text"] = Color3.fromHex("DCE0E8"),
+		["body text"] = Color3.fromHex("8C94A2"),
+		["hover text"] = Color3.fromHex("B9C0CE"),
+		["separator"] = Color3.fromHex("545A66"),
+		["outer border"] = Color3.fromHex("090B0E"),
+		["inner border"] = Color3.fromHex("383E4A"),
+		["container top"] = Color3.fromHex("21252C"),
+		["container bottom"] = Color3.fromHex("181B20"),
+		["child top"] = Color3.fromHex("1C2027"),
+		["child bottom"] = Color3.fromHex("14161B"),
+		["tab top"] = Color3.fromHex("20242B"),
+		["tab bottom"] = Color3.fromHex("171A1F"),
+		["active tab top"] = Color3.fromHex("2D323C"),
+		["active tab bottom"] = Color3.fromHex("181B20"),
+		["shine"] = Color3.fromHex("FFFFFF"),
 	},
 }
 
@@ -221,15 +244,18 @@ end
 
 Library.ThemeSettings = {
 	CurrentPreset = "columba (default)",
-	Font = Enum.Font.Code,
-	TextSize = 13,
+	FontMode = "ProggyClean",
+	Font = Enum.Font.RobotoMono,
+	TextSize = 12,
 	AccentShine = true,
 	ShineSpeed = 1.65,
 	FadeSpeed = 1.0,
+	GlowEnabled = true,
+	GlowAmount = 0.25,
 	SliderMotionBlur = true,
 	WavyWatermark = true,
 	WaveSpeed = 3.6,
-	WaveAmplitude = 2.0,
+	WaveAmplitude = 1.8,
 	RainbowAccent = false,
 	RainbowSpeed = 0.2,
 	MenuBlur = false,
@@ -238,23 +264,14 @@ Library.ThemeSettings = {
 	DimOpacity = 0.35,
 	OpeningLogo = true,
 	DeckVisible = true,
-	WatermarkVisible = true,
-	NotifySide = "Bottom",
+	NotifySide = "bottom",
 	NotifyDuration = 4,
 	MenuKey = Enum.KeyCode.RightShift,
 	CustomCursor = false,
 	DpiScale = 1,
-	ContainerAlpha = 0,
 }
 
 local MemoryFiles = {}
-
-local function SafeCall(fn, ...)
-	if type(fn) ~= "function" then
-		return false
-	end
-	return pcall(fn, ...)
-end
 
 local function FsExists(path)
 	if type(isfile) == "function" then
@@ -340,6 +357,109 @@ end
 FsMakeDir(Library.Folder)
 FsMakeDir(Library.Folder .. "/configs")
 FsMakeDir(Library.Folder .. "/themes")
+FsMakeDir(Library.Folder .. "/fonts")
+
+local ProggyCleanFont = nil
+do
+	local ttfPath = Library.Folder .. "/fonts/ProggyClean.ttf"
+	local descPath = Library.Folder .. "/fonts/ProggyClean.font"
+	local fontUrl = "https://github.com/networph-private874612748471/curly-octo-memory/raw/refs/heads/main/fs-tahoma-8px.ttf"
+	local okAsset = false
+	if type(getcustomasset) == "function" and type(writefile) == "function" then
+		pcall(function()
+			if not FsExists(ttfPath) then
+				local raw = game:HttpGet(fontUrl)
+				if type(raw) == "string" and #raw > 1000 then
+					writefile(ttfPath, raw)
+				end
+			end
+			if FsExists(ttfPath) then
+				if FsExists(descPath) and type(delfile) == "function" then
+					pcall(delfile, descPath)
+				end
+				writefile(descPath, HttpService:JSONEncode({
+					name = "ProggyClean",
+					faces = {
+						{
+							name = "Regular",
+							weight = 400,
+							style = "normal",
+							assetId = getcustomasset(ttfPath),
+						},
+					},
+				}))
+				local loaded = Font.new(getcustomasset(descPath), Enum.FontWeight.Regular, Enum.FontStyle.Normal)
+				if loaded then
+					ProggyCleanFont = loaded
+					okAsset = true
+				end
+			end
+		end)
+	end
+	if not okAsset then
+		ProggyCleanFont = nil
+	end
+end
+
+local function ParentGuiSafe(gui)
+	if type(protect_gui) == "function" then
+		pcall(protect_gui, gui)
+	elseif type(syn) == "table" and type(syn.protect_gui) == "function" then
+		pcall(syn.protect_gui, gui)
+	end
+	local parentOk = false
+	if type(gethui) == "function" then
+		local ok, target = pcall(gethui)
+		if ok and typeof(target) == "Instance" then
+			gui.Parent = target
+			parentOk = true
+		end
+	end
+	if not parentOk then
+		local ok = pcall(function()
+			gui.Parent = CoreGui
+		end)
+		parentOk = ok
+	end
+	if not parentOk then
+		gui.Parent = LocalPlayer:WaitForChild("PlayerGui")
+	end
+end
+
+function Library:ApplyFont(inst)
+	if not inst then
+		return
+	end
+	if self.ThemeSettings.FontMode == "ProggyClean" and ProggyCleanFont then
+		inst.FontFace = ProggyCleanFont
+	else
+		inst.Font = self.ThemeSettings.Font
+	end
+end
+
+function Library:RegisterFontTarget(inst)
+	table.insert(self.FontTargets, inst)
+	self:ApplyFont(inst)
+	return inst
+end
+
+function Library:MeasureText(text, textSize)
+	textSize = textSize or self.ThemeSettings.TextSize
+	if self.ThemeSettings.FontMode == "ProggyClean" and ProggyCleanFont and typeof(Instance.new("GetTextBoundsParams")) == "Instance" then
+		local ok, bounds = pcall(function()
+			local p = Instance.new("GetTextBoundsParams")
+			p.Text = text
+			p.Font = ProggyCleanFont
+			p.Size = textSize
+			p.Width = 2000
+			return TextService:GetTextBoundsAsync(p)
+		end)
+		if ok and bounds then
+			return bounds
+		end
+	end
+	return TextService:GetTextSize(text, textSize, self.ThemeSettings.Font, Vector2.new(2000, 100))
+end
 
 function Library:AddConnection(signal, fn)
 	local conn = signal:Connect(fn)
@@ -398,15 +518,6 @@ function Library:RegisterGradient(gradient, topKey, bottomKey)
 	local c2 = type(bottomKey) == "function" and bottomKey(self.Theme) or self.Theme[bottomKey]
 	gradient.Color = ColorSequence.new(c1, c2)
 	return entry
-end
-
-local function ApplyAlphaToInstance(entry, alpha)
-	local obj = entry.Object
-	if not obj or not obj.Parent then
-		return
-	end
-	local target = 1 - (1 - entry.Base) * alpha
-	obj[entry.Property] = math.clamp(target, 0, 1)
 end
 
 function Library:RegisterFade(panel, obj, role)
@@ -535,24 +646,29 @@ function Library:CreateBox(parent, opts)
 	return outer, inner, fill, grad
 end
 
-function Library:CreateAccentLine(parent, position, size, zIndex)
-	local outer = self:Create("Frame", {
-		Name = "AccentLineOuter",
-		Position = position,
-		Size = size,
-		BorderSizePixel = 0,
-		ZIndex = zIndex or 2,
-	}, parent)
-	self:RegisterTheme(outer, "BackgroundColor3", "outer border")
+function Library:CreateAccentLine(parent, position, size, zIndex, includeBorder)
+	local barParent = parent
+	local outer
+	if includeBorder ~= false then
+		outer = self:Create("Frame", {
+			Name = "AccentLineOuter",
+			Position = position,
+			Size = size,
+			BorderSizePixel = 0,
+			ZIndex = zIndex or 2,
+		}, parent)
+		self:RegisterTheme(outer, "BackgroundColor3", "outer border")
+		barParent = outer
+	end
 
 	local bar = self:Create("Frame", {
 		Name = "AccentLineBar",
-		Position = UDim2.fromOffset(1, 1),
-		Size = UDim2.new(1, -2, 1, -2),
+		Position = includeBorder ~= false and UDim2.fromOffset(1, 1) or position,
+		Size = includeBorder ~= false and UDim2.new(1, -2, 1, -2) or size,
 		BackgroundColor3 = Color3.new(1, 1, 1),
 		BorderSizePixel = 0,
 		ZIndex = zIndex or 2,
-	}, outer)
+	}, barParent)
 
 	local grad = self:Create("UIGradient", {
 		Rotation = 0,
@@ -584,7 +700,7 @@ function Library:CreateAccentLine(parent, position, size, zIndex)
 		Gradient = grad,
 		Update = updateGrad,
 	})
-	return outer, bar, grad
+	return outer or bar, bar, grad
 end
 
 function Library:RefreshTheme()
@@ -618,6 +734,20 @@ function Library:RefreshTheme()
 			table.remove(self.AccentLines, i)
 		else
 			entry.Update()
+		end
+	end
+	for i = #self.SectionCovers, 1, -1 do
+		local fn = self.SectionCovers[i]
+		if fn then
+			fn()
+		end
+	end
+	for i = #self.FontTargets, 1, -1 do
+		local obj = self.FontTargets[i]
+		if not obj or not obj.Parent then
+			table.remove(self.FontTargets, i)
+		else
+			self:ApplyFont(obj)
 		end
 	end
 	if self.OnThemeRefresh then
@@ -670,32 +800,11 @@ function Library:InitRoot()
 	local gui = self:Create("ScreenGui", {
 		Name = "ColumbaUI",
 		ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
-		DisplayOrder = 100,
+		DisplayOrder = 9990,
 		ResetOnSpawn = false,
 		IgnoreGuiInset = true,
 	})
-	if type(protect_gui) == "function" then
-		pcall(protect_gui, gui)
-	elseif type(syn) == "table" and type(syn.protect_gui) == "function" then
-		pcall(syn.protect_gui, gui)
-	end
-	local parentOk = false
-	if type(gethui) == "function" then
-		local ok, target = pcall(gethui)
-		if ok and typeof(target) == "Instance" then
-			gui.Parent = target
-			parentOk = true
-		end
-	end
-	if not parentOk then
-		local ok = pcall(function()
-			gui.Parent = CoreGui
-		end)
-		parentOk = ok
-	end
-	if not parentOk then
-		gui.Parent = LocalPlayer:WaitForChild("PlayerGui")
-	end
+	ParentGuiSafe(gui)
 	self.ScreenGui = gui
 
 	self.BackdropDimFrame = self:Create("Frame", {
@@ -714,14 +823,6 @@ function Library:InitRoot()
 		BackgroundTransparency = 1,
 		BorderSizePixel = 0,
 		ZIndex = 10,
-	}, gui)
-
-	self.DeckLayer = self:Create("Frame", {
-		Name = "DeckLayer",
-		Size = UDim2.fromScale(1, 1),
-		BackgroundTransparency = 1,
-		BorderSizePixel = 0,
-		ZIndex = 30,
 	}, gui)
 
 	self.PopupLayer = self:Create("Frame", {
@@ -831,7 +932,11 @@ function Library:CreateWindowShell(opts)
 	local startPos = opts.Position
 	if not startPos then
 		local vp = self:GetViewportSize()
-		startPos = Vector2.new(math.floor((vp.X - size.X) * 0.5), math.floor((vp.Y - size.Y) * 0.5))
+		local minY = math.max(56, GuiInset + 48)
+		startPos = Vector2.new(
+			math.floor((vp.X - size.X) * 0.5),
+			math.max(minY, math.floor((vp.Y - size.Y) * 0.5) + 16)
+		)
 	end
 
 	local outer, inner, fill, grad = self:CreateBox(self.WindowLayer, {
@@ -841,14 +946,28 @@ function Library:CreateWindowShell(opts)
 		TopKey = "container top",
 		BottomKey = "container bottom",
 		ZIndex = opts.ZIndex or 12,
-		ClipsDescendants = true,
+		ClipsDescendants = false,
 	})
+
+	local glowImg = self:Create("ImageLabel", {
+		Name = "GlowEffect",
+		Image = "rbxassetid://18245826428",
+		ScaleType = Enum.ScaleType.Slice,
+		SliceCenter = Rect.new(10, 10, 60, 60),
+		ImageTransparency = self.ThemeSettings.GlowEnabled and (1 - self.ThemeSettings.GlowAmount) or 1,
+		BackgroundTransparency = 1,
+		Size = UDim2.new(1, 36, 1, 36),
+		Position = UDim2.new(0, -18, 0, -18),
+		ZIndex = (opts.ZIndex or 12) - 1,
+	}, outer)
+	self:RegisterTheme(glowImg, "ImageColor3", "accent")
 
 	local shell = {
 		Frame = outer,
 		Inner = inner,
 		Fill = fill,
 		Gradient = grad,
+		GlowImage = glowImg,
 		Size = size,
 		IsOpen = opts.DefaultOpen ~= false,
 		_Progress = (opts.DefaultOpen ~= false) and 1 or 0,
@@ -870,6 +989,7 @@ function Library:CreateWindowShell(opts)
 	self:RegisterFade(shell, outer, "bg")
 	self:RegisterFade(shell, inner, "bg")
 	self:RegisterFade(shell, fill, "bg")
+	self:RegisterFade(shell, glowImg, "bg")
 
 	local header = self:Create("Frame", {
 		Name = "Header",
@@ -887,12 +1007,10 @@ function Library:CreateWindowShell(opts)
 		TextXAlignment = Enum.TextXAlignment.Left,
 		TextYAlignment = Enum.TextYAlignment.Center,
 		TextSize = self.ThemeSettings.TextSize,
-		TextStrokeTransparency = 0.45,
-		TextStrokeColor3 = Color3.new(0, 0, 0),
 		ZIndex = (opts.ZIndex or 12) + 2,
 	}, header)
 	self:RegisterTheme(titleLabel, "TextColor3", "active text")
-	self:RegisterTheme(titleLabel, "Font", "Font")
+	self:RegisterFontTarget(titleLabel)
 	self:RegisterFade(shell, titleLabel, "content")
 
 	local rightLabel
@@ -907,31 +1025,44 @@ function Library:CreateWindowShell(opts)
 			TextXAlignment = Enum.TextXAlignment.Right,
 			TextYAlignment = Enum.TextYAlignment.Center,
 			TextSize = self.ThemeSettings.TextSize,
-			TextStrokeTransparency = 0.45,
-			TextStrokeColor3 = Color3.new(0, 0, 0),
 			ZIndex = (opts.ZIndex or 12) + 2,
 		}, header)
 		self:RegisterTheme(rightLabel, "TextColor3", "active text")
-		self:RegisterTheme(rightLabel, "Font", "Font")
+		self:RegisterFontTarget(rightLabel)
 		self:RegisterFade(shell, rightLabel, "content")
 	end
 
 	local accentOuter, accentBar = self:CreateAccentLine(
 		fill,
-		UDim2.fromOffset(8, 25),
-		UDim2.new(1, -16, 0, 4),
-		(opts.ZIndex or 12) + 2
+		UDim2.fromOffset(6, 25),
+		UDim2.new(1, -12, 0, 3),
+		(opts.ZIndex or 12) + 2,
+		true
 	)
 	self:RegisterFade(shell, accentOuter, "content")
 	self:RegisterFade(shell, accentBar, "content")
 
+	local wellOuter, wellInner, wellFill = self:CreateBox(fill, {
+		Name = "ContentWell",
+		Position = UDim2.fromOffset(6, 32),
+		Size = UDim2.new(1, -12, 1, -38),
+		TopKey = function(t)
+			return t["child bottom"]:Lerp(t["container top"], 0.35)
+		end,
+		BottomKey = "child bottom",
+		ZIndex = (opts.ZIndex or 12) + 1,
+	})
+	self:RegisterFade(shell, wellOuter, "bg")
+	self:RegisterFade(shell, wellInner, "bg")
+	self:RegisterFade(shell, wellFill, "bg")
+
 	local contentHolder = self:Create("Frame", {
 		Name = "Content",
-		Position = UDim2.fromOffset(8, 34),
-		Size = UDim2.new(1, -16, 1, -42),
+		Position = UDim2.fromOffset(0, 0),
+		Size = UDim2.fromScale(1, 1),
 		BackgroundTransparency = 1,
 		ZIndex = (opts.ZIndex or 12) + 2,
-	}, fill)
+	}, wellFill)
 
 	local logoImage
 	if shell.UseOpeningLogo then
@@ -944,7 +1075,7 @@ function Library:CreateWindowShell(opts)
 			Image = self.LogoId,
 			ImageTransparency = 0,
 			ScaleType = Enum.ScaleType.Fit,
-			ZIndex = (opts.ZIndex or 12) + 1,
+			ZIndex = (opts.ZIndex or 12) + 5,
 		}, fill)
 		self:RegisterFade(shell, logoImage, "logo")
 		shell.LogoImage = logoImage
@@ -954,9 +1085,10 @@ function Library:CreateWindowShell(opts)
 	shell.TitleLabel = titleLabel
 	shell.RightLabel = rightLabel
 	shell.Content = contentHolder
+	shell.WellFill = wellFill
 
 	self:AddConnection(fill.DescendantAdded, function(desc)
-		if desc == logoImage or desc == outer or desc == inner or desc == fill then
+		if desc == logoImage or desc == outer or desc == inner or desc == fill or desc == glowImg or desc == wellOuter or desc == wellInner or desc == wellFill then
 			return
 		end
 		if desc:GetAttribute("NoAutoFade") then
@@ -1026,29 +1158,29 @@ function Library:CreateWindowShell(opts)
 			return
 		end
 		local speed = math.max(0.2, Library.ThemeSettings.FadeSpeed)
-		local duration = (self.UseOpeningLogo and 0.36 or 0.20) / speed
+		local duration = (self.UseOpeningLogo and 0.38 or 0.20) / speed
 		local dir = self.IsOpen and 1 or -1
 		self._Progress = math.clamp(self._Progress + (dt / duration) * dir, 0, 1)
 		local p = self._Progress
 
 		if self.UseOpeningLogo and Library.ThemeSettings.OpeningLogo then
-			local bgA = math.clamp(p / 0.45, 0, 1)
-			local contentA = math.clamp((p - 0.50) / 0.50, 0, 1)
+			local bgA = math.clamp(p / 0.42, 0, 1)
+			local contentA = math.clamp((p - 0.52) / 0.48, 0, 1)
 			local logoA = 0
 			if p > 0.04 and p < 0.96 then
-				if p < 0.46 then
-					logoA = math.clamp((p - 0.04) / 0.36, 0, 1)
+				if p < 0.42 then
+					logoA = math.clamp((p - 0.04) / 0.34, 0, 1)
 				elseif p <= 0.58 then
 					logoA = 1
 				else
-					logoA = math.clamp(1 - (p - 0.58) / 0.38, 0, 1)
+					logoA = math.clamp(1 - (p - 0.58) / 0.36, 0, 1)
 				end
 			end
 			if self.LogoImage then
 				local s = math.floor(82 + 18 * p)
 				self.LogoImage.Size = UDim2.fromOffset(s, s)
 			end
-			Library:ApplyPanelAlpha(self, bgA, contentA, logoA * 0.92)
+			Library:ApplyPanelAlpha(self, bgA, contentA, logoA * 0.94)
 		else
 			local eased = 1 - (1 - p) * (1 - p)
 			Library:ApplyPanelAlpha(self, eased, eased, 0)
@@ -1290,8 +1422,8 @@ function Library:OpenColorPickerPopup(anchorBtn, initialColor, initialAlpha, has
 	local hexOuter, _, hexFill = self:CreateBox(fill, {
 		Position = UDim2.fromOffset(8, 150),
 		Size = UDim2.new(1, -68, 0, 18),
-		TopKey = "child top",
-		BottomKey = "child bottom",
+		TopKey = "child bottom",
+		BottomKey = "child top",
 		ZIndex = 61,
 	})
 	local hexBox = self:Create("TextBox", {
@@ -1305,7 +1437,7 @@ function Library:OpenColorPickerPopup(anchorBtn, initialColor, initialAlpha, has
 		ZIndex = 62,
 	}, hexFill)
 	self:RegisterTheme(hexBox, "TextColor3", "active text")
-	self:RegisterTheme(hexBox, "Font", "Font")
+	self:RegisterFontTarget(hexBox)
 
 	local previewBox = self:Create("Frame", {
 		Position = UDim2.new(1, -54, 0, 150),
@@ -1316,11 +1448,11 @@ function Library:OpenColorPickerPopup(anchorBtn, initialColor, initialAlpha, has
 		ZIndex = 62,
 	}, fill)
 
-	local copyOuter, copyInner, copyFill = self:CreateBox(fill, {
+	local _, _, copyFill = self:CreateBox(fill, {
 		Position = UDim2.fromOffset(8, 172),
 		Size = UDim2.new(0.5, -10, 0, 16),
-		TopKey = "tab top",
-		BottomKey = "tab bottom",
+		TopKey = "child top",
+		BottomKey = "child bottom",
 		ZIndex = 61,
 	})
 	local copyBtn = self:Create("TextButton", {
@@ -1331,13 +1463,13 @@ function Library:OpenColorPickerPopup(anchorBtn, initialColor, initialAlpha, has
 		ZIndex = 62,
 	}, copyFill)
 	self:RegisterTheme(copyBtn, "TextColor3", "body text")
-	self:RegisterTheme(copyBtn, "Font", "Font")
+	self:RegisterFontTarget(copyBtn)
 
-	local pasteOuter, pasteInner, pasteFill = self:CreateBox(fill, {
+	local _, _, pasteFill = self:CreateBox(fill, {
 		Position = UDim2.new(0.5, 2, 0, 172),
 		Size = UDim2.new(0.5, -10, 0, 16),
-		TopKey = "tab top",
-		BottomKey = "tab bottom",
+		TopKey = "child top",
+		BottomKey = "child bottom",
 		ZIndex = 61,
 	})
 	local pasteBtn = self:Create("TextButton", {
@@ -1348,7 +1480,7 @@ function Library:OpenColorPickerPopup(anchorBtn, initialColor, initialAlpha, has
 		ZIndex = 62,
 	}, pasteFill)
 	self:RegisterTheme(pasteBtn, "TextColor3", "body text")
-	self:RegisterTheme(pasteBtn, "Font", "Font")
+	self:RegisterFontTarget(pasteBtn)
 
 	local function applyColor(updateHex)
 		local col = Color3.fromHSV(h, s, v)
@@ -1372,7 +1504,6 @@ function Library:OpenColorPickerPopup(anchorBtn, initialColor, initialAlpha, has
 
 	local function updateFromInput(pos)
 		local scaleVal = (self.ScaleObj and self.ScaleObj.Scale) or 1
-		local inset = GuiService:GetGuiInset()
 		local mx = pos.X / scaleVal
 		local my = pos.Y / scaleVal
 		if draggingSV then
@@ -1514,6 +1645,9 @@ function Library:AttachSectionMethods(section, shell)
 	local content = section.Content
 
 	function section:Label(opts)
+		if type(opts) == "string" then
+			opts = { Name = opts }
+		end
 		opts = opts or {}
 		local row = Library:Create("Frame", {
 			Name = "LabelRow",
@@ -1523,21 +1657,21 @@ function Library:AttachSectionMethods(section, shell)
 		}, content)
 
 		local lbl = Library:Create("TextLabel", {
-			Size = UDim2.new(1, 0, 1, 0),
+			AnchorPoint = Vector2.new(0, 0.5),
+			Position = UDim2.new(0, 0, 0.5, 0),
+			Size = UDim2.new(1, 0, 0, 14),
 			BackgroundTransparency = 1,
 			Text = opts.Name or opts.Text or "label",
 			TextXAlignment = Enum.TextXAlignment.Left,
 			TextYAlignment = Enum.TextYAlignment.Center,
 			TextSize = Library.ThemeSettings.TextSize,
-			TextStrokeTransparency = 0.45,
-			TextStrokeColor3 = Color3.new(0, 0, 0),
 		}, row)
 		Library:RegisterTheme(lbl, "TextColor3", opts.ColorKey or "body text")
-		Library:RegisterTheme(lbl, "Font", "Font")
+		Library:RegisterFontTarget(lbl)
 
 		local rightTray = Library:Create("Frame", {
-			AnchorPoint = Vector2.new(1, 0),
-			Position = UDim2.fromScale(1, 0),
+			AnchorPoint = Vector2.new(1, 0.5),
+			Position = UDim2.new(1, 0, 0.5, 0),
 			Size = UDim2.new(0, 0, 1, 0),
 			AutomaticSize = Enum.AutomaticSize.X,
 			BackgroundTransparency = 1,
@@ -1561,6 +1695,10 @@ function Library:AttachSectionMethods(section, shell)
 
 		function obj:ColorPicker(cpOpts)
 			return section:_CreateInlineColorPicker(rightTray, cpOpts)
+		end
+
+		function obj:Colorpicker(cpOpts)
+			return self:ColorPicker(cpOpts)
 		end
 
 		function obj:Keybind(kbOpts)
@@ -1595,7 +1733,7 @@ function Library:AttachSectionMethods(section, shell)
 
 		local outer = Library:Create("Frame", {
 			Name = "ColorSwatch",
-			Size = UDim2.fromOffset(22, 11),
+			Size = UDim2.fromOffset(22, 12),
 			BorderSizePixel = 0,
 			LayoutOrder = 10,
 		}, parentTray)
@@ -1614,6 +1752,10 @@ function Library:AttachSectionMethods(section, shell)
 			BackgroundColor3 = color,
 			BorderSizePixel = 0,
 		}, inner)
+		Library:Create("UIGradient", {
+			Rotation = 90,
+			Color = ColorSequence.new(Color3.new(1, 1, 1), Color3.fromRGB(190, 190, 190)),
+		}, fill)
 
 		local btn = Library:Create("TextButton", {
 			Size = UDim2.fromScale(1, 1),
@@ -1676,18 +1818,17 @@ function Library:AttachSectionMethods(section, shell)
 
 		local btn = Library:Create("TextButton", {
 			Name = "Keybind",
-			Size = UDim2.fromOffset(48, 15),
+			Size = UDim2.fromOffset(48, 14),
 			AutomaticSize = Enum.AutomaticSize.X,
 			BackgroundTransparency = 1,
 			Text = "[" .. FormatKeyName(curKey) .. "]",
 			TextXAlignment = Enum.TextXAlignment.Right,
+			TextYAlignment = Enum.TextYAlignment.Center,
 			TextSize = Library.ThemeSettings.TextSize,
-			TextStrokeTransparency = 0.45,
-			TextStrokeColor3 = Color3.new(0, 0, 0),
 			LayoutOrder = 20,
 		}, parentTray)
 		Library:RegisterTheme(btn, "TextColor3", "body text")
-		Library:RegisterTheme(btn, "Font", "Font")
+		Library:RegisterFontTarget(btn)
 
 		local kbObj = {
 			Type = "Keybind",
@@ -1776,8 +1917,8 @@ function Library:AttachSectionMethods(section, shell)
 			local outer, _, fill = Library:CreateBox(Library.PopupLayer, {
 				Position = UDim2.fromOffset(ap.X + asz.X - popW, ap.Y + asz.Y + 3),
 				Size = UDim2.fromOffset(popW, 0),
-				TopKey = "container top",
-				BottomKey = "container bottom",
+				TopKey = "child top",
+				BottomKey = "child bottom",
 				InnerBorderKey = "accent",
 				ZIndex = 60,
 				ClipsDescendants = true,
@@ -1801,7 +1942,7 @@ function Library:AttachSectionMethods(section, shell)
 					TextColor3 = (kbObj.Mode == m) and Library.Theme["accent"] or Library.Theme["body text"],
 					ZIndex = 62,
 				}, fill)
-				Library:RegisterTheme(mBtn, "Font", "Font")
+				Library:RegisterFontTarget(mBtn)
 				mBtn.MouseButton1Click:Connect(function()
 					kbObj:Set(nil, m)
 					popup:Close()
@@ -1909,6 +2050,10 @@ function Library:AttachSectionMethods(section, shell)
 		return lblObj:ColorPicker(opts)
 	end
 
+	function section:Colorpicker(opts)
+		return self:ColorPicker(opts)
+	end
+
 	function section:Keybind(opts)
 		opts = opts or {}
 		local lblObj = self:Label({ Name = opts.Name or "keybind", ColorKey = "body text" })
@@ -1929,8 +2074,9 @@ function Library:AttachSectionMethods(section, shell)
 		}, content)
 
 		local boxOuter = Library:Create("Frame", {
-			Position = UDim2.fromOffset(0, 2),
-			Size = UDim2.fromOffset(11, 11),
+			AnchorPoint = Vector2.new(0, 0.5),
+			Position = UDim2.new(0, 0, 0.5, 0),
+			Size = UDim2.fromOffset(13, 13),
 			BorderSizePixel = 0,
 		}, row)
 		Library:RegisterTheme(boxOuter, "BackgroundColor3", "outer border")
@@ -1942,35 +2088,43 @@ function Library:AttachSectionMethods(section, shell)
 		}, boxOuter)
 		Library:RegisterTheme(boxInner, "BackgroundColor3", "inner border")
 
-		local boxFill = Library:Create("Frame", {
+		local boxInside = Library:Create("Frame", {
 			Position = UDim2.fromOffset(1, 1),
 			Size = UDim2.new(1, -2, 1, -2),
-			BackgroundColor3 = state and Library.Theme["accent"] or Library.Theme["tab bottom"],
 			BorderSizePixel = 0,
 		}, boxInner)
+		Library:RegisterTheme(boxInside, "BackgroundColor3", "child bottom")
 
-		local boxGrad = Library:Create("UIGradient", {
+		local boxFill = Library:Create("Frame", {
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.fromScale(0.5, 0.5),
+			Size = state and UDim2.new(1, -2, 1, -2) or UDim2.fromOffset(0, 0),
+			BackgroundColor3 = Library.Theme["accent"],
+			BackgroundTransparency = state and 0 or 1,
+			BorderSizePixel = 0,
+		}, boxInside)
+		Library:RegisterTheme(boxFill, "BackgroundColor3", "accent")
+		Library:Create("UIGradient", {
 			Rotation = 90,
 			Color = ColorSequence.new(Color3.new(1, 1, 1), Color3.fromRGB(205, 205, 205)),
 		}, boxFill)
 
 		local label = Library:Create("TextLabel", {
-			Position = UDim2.fromOffset(17, 0),
-			Size = UDim2.new(1, -70, 1, 0),
+			AnchorPoint = Vector2.new(0, 0.5),
+			Position = UDim2.new(0, 18, 0.5, -1),
+			Size = UDim2.new(1, -76, 0, 14),
 			BackgroundTransparency = 1,
 			Text = opts.Name or "toggle",
 			TextXAlignment = Enum.TextXAlignment.Left,
 			TextYAlignment = Enum.TextYAlignment.Center,
 			TextSize = Library.ThemeSettings.TextSize,
 			TextColor3 = state and Library.Theme["active text"] or Library.Theme["body text"],
-			TextStrokeTransparency = 0.45,
-			TextStrokeColor3 = Color3.new(0, 0, 0),
 		}, row)
-		Library:RegisterTheme(label, "Font", "Font")
+		Library:RegisterFontTarget(label)
 
 		local rightTray = Library:Create("Frame", {
-			AnchorPoint = Vector2.new(1, 0),
-			Position = UDim2.fromScale(1, 0),
+			AnchorPoint = Vector2.new(1, 0.5),
+			Position = UDim2.new(1, 0, 0.5, 0),
 			Size = UDim2.new(0, 0, 1, 0),
 			AutomaticSize = Enum.AutomaticSize.X,
 			BackgroundTransparency = 1,
@@ -1998,29 +2152,18 @@ function Library:AttachSectionMethods(section, shell)
 			Callback = opts.Callback,
 		}
 
-		local function refreshVisual(instant)
-			local targetFill = toggleObj.Value and Library.Theme["accent"] or Library.Theme["tab bottom"]
-			local targetText = toggleObj.Value and Library.Theme["active text"] or (hovering and Library.Theme["hover text"] or Library.Theme["body text"])
-			if instant then
-				boxFill.BackgroundColor3 = targetFill
-				label.TextColor3 = targetText
-			else
-				Library:Tween(boxFill, TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
-					BackgroundColor3 = targetFill,
-				})
-				Library:Tween(label, TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
-					TextColor3 = targetText,
-				})
-			end
+		local function refreshVisual()
+			local on = toggleObj.Value
+			local targetText = on and Library.Theme["active text"] or (hovering and Library.Theme["hover text"] or Library.Theme["body text"])
+			Library:Tween(boxFill, TweenInfo.new(on and 0.16 or 0.12, on and Enum.EasingStyle.Cubic or Enum.EasingStyle.Quad, on and Enum.EasingDirection.Out or Enum.EasingDirection.In), {
+				Size = on and UDim2.new(1, -2, 1, -2) or UDim2.fromOffset(0, 0),
+			})
+			Library:SetFadeBase(shell, boxFill, "BackgroundTransparency", on and 0 or 1)
+			Library:Tween(label, TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+				TextColor3 = targetText,
+			})
 		end
 
-		table.insert(Library.ThemeRegistry, {
-			Object = boxFill,
-			Property = "BackgroundColor3",
-			Key = function(t)
-				return toggleObj.Value and t["accent"] or t["tab bottom"]
-			end,
-		})
 		table.insert(Library.ThemeRegistry, {
 			Object = label,
 			Property = "TextColor3",
@@ -2032,7 +2175,7 @@ function Library:AttachSectionMethods(section, shell)
 		function toggleObj:Set(val, skipCb)
 			val = not not val
 			self.Value = val
-			refreshVisual(false)
+			refreshVisual()
 			if flag then
 				Library.Flags[flag] = val
 			end
@@ -2049,8 +2192,16 @@ function Library:AttachSectionMethods(section, shell)
 			return section:_CreateInlineKeybind(rightTray, kbOpts, self)
 		end
 
+		function toggleObj:AddKeybind(kbOpts)
+			return self:Keybind(kbOpts)
+		end
+
 		function toggleObj:ColorPicker(cpOpts)
 			return section:_CreateInlineColorPicker(rightTray, cpOpts)
+		end
+
+		function toggleObj:Colorpicker(cpOpts)
+			return self:ColorPicker(cpOpts)
 		end
 
 		hitBtn.MouseEnter:Connect(function()
@@ -2089,7 +2240,7 @@ function Library:AttachSectionMethods(section, shell)
 		local minVal = opts.Min or 0
 		local maxVal = opts.Max or 100
 		local decimals = opts.Decimals
-		local increment = opts.Increment
+		local increment = opts.Increment or opts.Step
 		if decimals == nil then
 			if increment and increment < 1 then
 				local str = tostring(increment)
@@ -2120,11 +2271,9 @@ function Library:AttachSectionMethods(section, shell)
 			TextXAlignment = Enum.TextXAlignment.Left,
 			TextYAlignment = Enum.TextYAlignment.Center,
 			TextSize = Library.ThemeSettings.TextSize,
-			TextStrokeTransparency = 0.45,
-			TextStrokeColor3 = Color3.new(0, 0, 0),
 		}, holder)
 		Library:RegisterTheme(titleLbl, "TextColor3", "body text")
-		Library:RegisterTheme(titleLbl, "Font", "Font")
+		Library:RegisterFontTarget(titleLbl)
 
 		local valueLbl = Library:Create("TextLabel", {
 			AnchorPoint = Vector2.new(1, 0),
@@ -2134,12 +2283,10 @@ function Library:AttachSectionMethods(section, shell)
 			TextXAlignment = Enum.TextXAlignment.Right,
 			TextYAlignment = Enum.TextYAlignment.Center,
 			TextSize = Library.ThemeSettings.TextSize,
-			TextStrokeTransparency = 0.45,
-			TextStrokeColor3 = Color3.new(0, 0, 0),
 			ZIndex = 3,
 		}, holder)
 		Library:RegisterTheme(valueLbl, "TextColor3", "active text")
-		Library:RegisterTheme(valueLbl, "Font", "Font")
+		Library:RegisterFontTarget(valueLbl)
 
 		local ghostValueLbl = Library:Create("TextLabel", {
 			AnchorPoint = Vector2.new(1, 0),
@@ -2150,14 +2297,13 @@ function Library:AttachSectionMethods(section, shell)
 			TextYAlignment = Enum.TextYAlignment.Center,
 			TextSize = Library.ThemeSettings.TextSize,
 			TextTransparency = 1,
-			TextStrokeTransparency = 1,
 			ZIndex = 2,
 		}, holder)
-		Library:RegisterTheme(ghostValueLbl, "Font", "Font")
+		Library:RegisterFontTarget(ghostValueLbl)
 
 		local trackOuter = Library:Create("Frame", {
-			Position = UDim2.fromOffset(0, 16),
-			Size = UDim2.new(1, 0, 0, 8),
+			Position = UDim2.fromOffset(0, 15),
+			Size = UDim2.new(1, 0, 0, 10),
 			BorderSizePixel = 0,
 		}, holder)
 		Library:RegisterTheme(trackOuter, "BackgroundColor3", "outer border")
@@ -2359,107 +2505,49 @@ function Library:AttachSectionMethods(section, shell)
 
 	function section:Button(opts)
 		opts = opts or {}
-		local outer, inner, fill, grad = Library:CreateBox(content, {
-			Name = "Button",
-			Size = UDim2.new(1, 0, 0, 20),
-			TopKey = "tab top",
-			BottomKey = "tab bottom",
-			LayoutOrder = section:NextOrder(),
-		})
-
-		local lbl = Library:Create("TextLabel", {
-			Size = UDim2.fromScale(1, 1),
-			BackgroundTransparency = 1,
-			Text = opts.Name or "button",
-			TextSize = Library.ThemeSettings.TextSize,
-			TextStrokeTransparency = 0.45,
-			TextStrokeColor3 = Color3.new(0, 0, 0),
-			ZIndex = 2,
-		}, fill)
-		Library:RegisterTheme(lbl, "TextColor3", "body text")
-		Library:RegisterTheme(lbl, "Font", "Font")
-
-		local btn = Library:Create("TextButton", {
-			Size = UDim2.fromScale(1, 1),
-			BackgroundTransparency = 1,
-			Text = "",
-			ZIndex = 3,
-		}, outer)
-
-		local hovering = false
-		local function setHover(state)
-			hovering = state
-			local targetBorder = state and Library.Theme["inner border"]:Lerp(Library.Theme["accent"], 0.65) or Library.Theme["inner border"]
-			local targetText = state and Library.Theme["active text"] or Library.Theme["body text"]
-			local targetFillTop = state and Library.Theme["active tab top"]:Lerp(Library.Theme["accent"], 0.14) or Library.Theme["tab top"]
-			local targetFillBot = state and Library.Theme["active tab bottom"]:Lerp(Library.Theme["accent"], 0.08) or Library.Theme["tab bottom"]
-			Library:Tween(inner, TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
-				BackgroundColor3 = targetBorder,
-			})
-			Library:Tween(lbl, TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
-				TextColor3 = targetText,
-			})
-			grad.Color = ColorSequence.new(targetFillTop, targetFillBot)
-		end
-
-		btn.MouseEnter:Connect(function()
-			setHover(true)
-		end)
-		btn.MouseLeave:Connect(function()
-			setHover(false)
-		end)
-		btn.MouseButton1Down:Connect(function()
-			inner.BackgroundColor3 = Library.Theme["accent"]
-			grad.Color = ColorSequence.new(
-				Library.Theme["active tab top"]:Lerp(Library.Theme["accent"], 0.25),
-				Library.Theme["active tab bottom"]:Lerp(Library.Theme["accent"], 0.18)
-			)
-		end)
-		btn.MouseButton1Up:Connect(function()
-			setHover(hovering)
-		end)
-		btn.MouseButton1Click:Connect(function()
-			if opts.Callback then
-				task.spawn(opts.Callback)
-			end
-		end)
-
-		local btnObj = {
-			Frame = outer,
-			SetText = function(_, txt)
-				lbl.Text = txt
-			end,
-		}
-		return btnObj
-	end
-
-	function section:DoubleButton(opts)
-		opts = opts or {}
-		local holder = Library:Create("Frame", {
-			Name = "DoubleButton",
-			Size = UDim2.new(1, 0, 0, 20),
+		local row = Library:Create("Frame", {
+			Name = "ButtonRow",
+			Size = UDim2.new(1, 0, 0, 21),
 			BackgroundTransparency = 1,
 			LayoutOrder = section:NextOrder(),
 		}, content)
+		Library:Create("UIListLayout", {
+			FillDirection = Enum.FillDirection.Horizontal,
+			SortOrder = Enum.SortOrder.LayoutOrder,
+			Padding = UDim.new(0, 4),
+		}, row)
 
-		local function makeHalf(cfg, pos, size)
-			local outer, inner, _, grad = Library:CreateBox(holder, {
-				Position = pos,
-				Size = size,
-				TopKey = "tab top",
-				BottomKey = "tab bottom",
+		local entries = {}
+		local function relayout()
+			local n = #entries
+			if n == 0 then
+				return
+			end
+			local gap = 4 * (n - 1)
+			for _, e in ipairs(entries) do
+				e.Outer.Size = UDim2.new(1 / n, -(gap / n), 1, 0)
+			end
+		end
+
+		local function addSubBtn(bOpts)
+			bOpts = bOpts or {}
+			local bName = bOpts.Name or "button"
+			local outer, inner, fill, grad = Library:CreateBox(row, {
+				Name = "Btn_" .. bName,
+				TopKey = "child top",
+				BottomKey = "child bottom",
+				LayoutOrder = #entries + 1,
 			})
 			local lbl = Library:Create("TextLabel", {
 				Size = UDim2.fromScale(1, 1),
 				BackgroundTransparency = 1,
-				Text = cfg.Name or "button",
+				Text = bName,
 				TextSize = Library.ThemeSettings.TextSize,
-				TextStrokeTransparency = 0.45,
-				TextStrokeColor3 = Color3.new(0, 0, 0),
 				ZIndex = 2,
-			}, inner)
-			Library:RegisterTheme(lbl, "TextColor3", "body text")
-			Library:RegisterTheme(lbl, "Font", "Font")
+			}, fill)
+			Library:RegisterTheme(lbl, "TextColor3", "active text")
+			Library:RegisterFontTarget(lbl)
+
 			local btn = Library:Create("TextButton", {
 				Size = UDim2.fromScale(1, 1),
 				BackgroundTransparency = 1,
@@ -2468,38 +2556,314 @@ function Library:AttachSectionMethods(section, shell)
 			}, outer)
 
 			local hovering = false
+			local confirming = false
+			local token = 0
+
 			local function setHover(state)
 				hovering = state
 				local targetBorder = state and Library.Theme["inner border"]:Lerp(Library.Theme["accent"], 0.65) or Library.Theme["inner border"]
-				local targetText = state and Library.Theme["active text"] or Library.Theme["body text"]
-				local tTop = state and Library.Theme["active tab top"]:Lerp(Library.Theme["accent"], 0.14) or Library.Theme["tab top"]
-				local tBot = state and Library.Theme["active tab bottom"]:Lerp(Library.Theme["accent"], 0.08) or Library.Theme["tab bottom"]
+				local targetText = confirming and Library.Theme["accent"] or (state and Library.Theme["active text"] or Library.Theme["hover text"])
+				local targetFillTop = state and Library.Theme["active tab top"]:Lerp(Library.Theme["accent"], 0.14) or Library.Theme["child top"]
+				local targetFillBot = state and Library.Theme["active tab bottom"]:Lerp(Library.Theme["accent"], 0.08) or Library.Theme["child bottom"]
 				Library:Tween(inner, TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
 					BackgroundColor3 = targetBorder,
 				})
 				Library:Tween(lbl, TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
 					TextColor3 = targetText,
 				})
-				grad.Color = ColorSequence.new(tTop, tBot)
+				grad.Color = ColorSequence.new(targetFillTop, targetFillBot)
 			end
-			btn.MouseEnter:Connect(function() setHover(true) end)
-			btn.MouseLeave:Connect(function() setHover(false) end)
+
+			btn.MouseEnter:Connect(function()
+				setHover(true)
+			end)
+			btn.MouseLeave:Connect(function()
+				setHover(false)
+			end)
 			btn.MouseButton1Down:Connect(function()
 				inner.BackgroundColor3 = Library.Theme["accent"]
+				grad.Color = ColorSequence.new(
+					Library.Theme["active tab top"]:Lerp(Library.Theme["accent"], 0.25),
+					Library.Theme["active tab bottom"]:Lerp(Library.Theme["accent"], 0.18)
+				)
 			end)
 			btn.MouseButton1Up:Connect(function()
 				setHover(hovering)
 			end)
 			btn.MouseButton1Click:Connect(function()
-				if cfg.Callback then
-					task.spawn(cfg.Callback)
+				if bOpts.Confirm then
+					if confirming then
+						confirming = false
+						token += 1
+						lbl.Text = bName
+						setHover(hovering)
+						if bOpts.Callback then
+							task.spawn(bOpts.Callback)
+						end
+					else
+						confirming = true
+						token += 1
+						local mine = token
+						lbl.Text = "confirm?"
+						Library:Tween(lbl, TweenInfo.new(0.1, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+							TextColor3 = Library.Theme["accent"],
+						})
+						task.delay(3, function()
+							if token == mine and lbl and lbl.Parent then
+								confirming = false
+								lbl.Text = bName
+								setHover(hovering)
+							end
+						end)
+					end
+				else
+					Library:Tween(lbl, TweenInfo.new(0.1, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+						TextColor3 = Library.Theme["accent"],
+					})
+					task.delay(0.12, function()
+						if lbl and lbl.Parent then
+							setHover(hovering)
+						end
+					end)
+					if bOpts.Callback then
+						task.spawn(bOpts.Callback)
+					end
 				end
 			end)
+
+			local item = { Outer = outer, Label = lbl }
+			table.insert(entries, item)
+			relayout()
+			return item
 		end
 
-		makeHalf(opts.Left or {}, UDim2.fromOffset(0, 0), UDim2.new(0.5, -2, 1, 0))
-		makeHalf(opts.Right or {}, UDim2.new(0.5, 2, 0, 0), UDim2.new(0.5, -2, 1, 0))
-		return holder
+		addSubBtn(opts)
+
+		local btnObj = { Frame = row }
+		function btnObj:Button(moreOpts)
+			addSubBtn(moreOpts)
+			return self
+		end
+		function btnObj:SetText(txt)
+			if entries[1] then
+				entries[1].Label.Text = txt
+			end
+		end
+		return btnObj
+	end
+
+	function section:DoubleButton(opts)
+		opts = opts or {}
+		local b = self:Button(opts.Left or {})
+		b:Button(opts.Right or {})
+		return b
+	end
+
+	function section:List(opts)
+		opts = opts or {}
+		local name = opts.Name
+		local optionsList = {}
+		for _, v in ipairs(opts.Options or {}) do
+			table.insert(optionsList, tostring(v))
+		end
+		local height = tonumber(opts.Height) or 92
+		local isMulti = opts.Multi == true
+		local flag = opts.Flag
+
+		local value
+		if isMulti then
+			value = {}
+			if type(opts.Default) == "table" then
+				for _, v in ipairs(opts.Default) do
+					value[tostring(v)] = true
+				end
+			end
+		else
+			value = opts.Default ~= nil and tostring(opts.Default) or (optionsList[1] or "")
+		end
+
+		local holder = Library:Create("Frame", {
+			Name = "ListRow",
+			Size = UDim2.new(1, 0, 0, name and (height + 16) or height),
+			BackgroundTransparency = 1,
+			LayoutOrder = section:NextOrder(),
+		}, content)
+
+		if name then
+			local lbl = Library:Create("TextLabel", {
+				Size = UDim2.new(1, 0, 0, 14),
+				BackgroundTransparency = 1,
+				Text = name,
+				TextXAlignment = Enum.TextXAlignment.Left,
+				TextSize = Library.ThemeSettings.TextSize,
+			}, holder)
+			Library:RegisterTheme(lbl, "TextColor3", "active text")
+			Library:RegisterFontTarget(lbl)
+		end
+
+		local _, _, boxFill = Library:CreateBox(holder, {
+			Position = UDim2.fromOffset(0, name and 15 or 0),
+			Size = UDim2.new(1, 0, 0, height),
+			TopKey = "child top",
+			BottomKey = "child bottom",
+		})
+
+		local scroller = Library:Create("ScrollingFrame", {
+			Position = UDim2.fromOffset(2, 2),
+			Size = UDim2.new(1, -4, 1, -4),
+			BackgroundTransparency = 1,
+			BorderSizePixel = 0,
+			ScrollBarThickness = 2,
+			TopImage = "rbxasset://textures/ui/Scroll/scroll-middle.png",
+			BottomImage = "rbxasset://textures/ui/Scroll/scroll-middle.png",
+			MidImage = "rbxasset://textures/ui/Scroll/scroll-middle.png",
+			AutomaticCanvasSize = Enum.AutomaticSize.Y,
+			CanvasSize = UDim2.fromOffset(0, 0),
+		}, boxFill)
+		Library:RegisterTheme(scroller, "ScrollBarImageColor3", "accent")
+		Library:Create("UIListLayout", {
+			SortOrder = Enum.SortOrder.LayoutOrder,
+			Padding = UDim.new(0, 1),
+		}, scroller)
+
+		local rowBtns = {}
+		local function isSel(opt)
+			if isMulti then
+				return value[opt] == true
+			end
+			return value == opt
+		end
+
+		local function refreshColors()
+			for _, b in ipairs(rowBtns) do
+				local sel = isSel(b.Opt)
+				Library:Tween(b.Label, TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+					TextColor3 = sel and Library.Theme["accent"] or Library.Theme["body text"],
+				})
+				b.Bar.Visible = sel
+			end
+		end
+
+		local listObj = {
+			Type = "List",
+			Value = value,
+			Flag = flag,
+			Callback = opts.Callback,
+		}
+
+		local function buildRows()
+			for _, ch in ipairs(scroller:GetChildren()) do
+				if ch:IsA("GuiObject") then
+					ch:Destroy()
+				end
+			end
+			table.clear(rowBtns)
+			for i, optName in ipairs(optionsList) do
+				local rBtn = Library:Create("TextButton", {
+					Size = UDim2.new(1, 0, 0, 16),
+					BackgroundColor3 = Library.Theme["active tab top"],
+					BackgroundTransparency = 1,
+					BorderSizePixel = 0,
+					Text = "",
+					AutoButtonColor = false,
+					LayoutOrder = i,
+				}, scroller)
+				local bar = Library:Create("Frame", {
+					Position = UDim2.fromOffset(0, 2),
+					Size = UDim2.new(0, 2, 1, -4),
+					BorderSizePixel = 0,
+					Visible = isSel(optName),
+				}, rBtn)
+				Library:RegisterTheme(bar, "BackgroundColor3", "accent")
+				local txt = Library:Create("TextLabel", {
+					Position = UDim2.fromOffset(6, 0),
+					Size = UDim2.new(1, -10, 1, 0),
+					BackgroundTransparency = 1,
+					Text = optName,
+					TextXAlignment = Enum.TextXAlignment.Left,
+					TextYAlignment = Enum.TextYAlignment.Center,
+					TextSize = Library.ThemeSettings.TextSize,
+					TextColor3 = isSel(optName) and Library.Theme["accent"] or Library.Theme["body text"],
+				}, rBtn)
+				Library:RegisterFontTarget(txt)
+
+				rBtn.MouseEnter:Connect(function()
+					if not isSel(optName) then
+						Library:Tween(txt, TweenInfo.new(0.1, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+							TextColor3 = Library.Theme["hover text"],
+						})
+					end
+				end)
+				rBtn.MouseLeave:Connect(function()
+					if not isSel(optName) then
+						Library:Tween(txt, TweenInfo.new(0.1, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+							TextColor3 = Library.Theme["body text"],
+						})
+					end
+				end)
+				rBtn.MouseButton1Click:Connect(function()
+					listObj:Set(optName)
+				end)
+				table.insert(rowBtns, { Opt = optName, Label = txt, Bar = bar })
+			end
+		end
+
+		function listObj:Set(v, skipCb)
+			if isMulti then
+				if type(v) == "table" then
+					value = {}
+					for _, k in ipairs(v) do
+						value[tostring(k)] = true
+					end
+				else
+					local s = tostring(v)
+					value[s] = (not value[s]) or nil
+				end
+			else
+				value = tostring(v or "")
+			end
+			self.Value = value
+			refreshColors()
+			if flag then
+				Library.Flags[flag] = value
+			end
+			if not skipCb and self.Callback then
+				task.spawn(self.Callback, value)
+			end
+		end
+
+		function listObj:Get()
+			return value
+		end
+
+		function listObj:SetOptions(newOpts)
+			table.clear(optionsList)
+			for _, v in ipairs(newOpts or {}) do
+				table.insert(optionsList, tostring(v))
+			end
+			if not isMulti and not table.find(optionsList, value) then
+				value = optionsList[1] or ""
+				self.Value = value
+			end
+			buildRows()
+		end
+
+		table.insert(Library.ThemeRegistry, {
+			Object = holder,
+			Property = "BackgroundTransparency",
+			Key = function()
+				refreshColors()
+				return 1
+			end,
+		})
+
+		buildRows()
+		if flag then
+			Library.Flags[flag] = value
+			Library.Options[flag] = listObj
+			Library.FlagObjects[flag] = listObj
+		end
+		return listObj
 	end
 
 	function section:Textbox(opts)
@@ -2509,7 +2873,7 @@ function Library:AttachSectionMethods(section, shell)
 
 		local holder = Library:Create("Frame", {
 			Name = "TextboxRow",
-			Size = UDim2.new(1, 0, 0, opts.Name and 34 or 20),
+			Size = UDim2.new(1, 0, 0, opts.Name and 35 or 20),
 			BackgroundTransparency = 1,
 			LayoutOrder = section:NextOrder(),
 		}, content)
@@ -2521,18 +2885,16 @@ function Library:AttachSectionMethods(section, shell)
 				Text = opts.Name,
 				TextXAlignment = Enum.TextXAlignment.Left,
 				TextSize = Library.ThemeSettings.TextSize,
-				TextStrokeTransparency = 0.45,
-				TextStrokeColor3 = Color3.new(0, 0, 0),
 			}, holder)
-			Library:RegisterTheme(titleLbl, "TextColor3", "body text")
-			Library:RegisterTheme(titleLbl, "Font", "Font")
+			Library:RegisterTheme(titleLbl, "TextColor3", "active text")
+			Library:RegisterFontTarget(titleLbl)
 		end
 
-		local outer, inner, fill = Library:CreateBox(holder, {
+		local _, inner, fill = Library:CreateBox(holder, {
 			Position = UDim2.fromOffset(0, opts.Name and 15 or 0),
-			Size = UDim2.new(1, 0, 0, 19),
-			TopKey = "child bottom",
-			BottomKey = "child top",
+			Size = UDim2.new(1, 0, 0, 20),
+			TopKey = "child top",
+			BottomKey = "child bottom",
 		})
 
 		local tb = Library:Create("TextBox", {
@@ -2544,12 +2906,10 @@ function Library:AttachSectionMethods(section, shell)
 			TextXAlignment = Enum.TextXAlignment.Left,
 			TextSize = Library.ThemeSettings.TextSize,
 			ClearTextOnFocus = opts.ClearOnFocus == true,
-			TextStrokeTransparency = 0.45,
-			TextStrokeColor3 = Color3.new(0, 0, 0),
 		}, fill)
 		Library:RegisterTheme(tb, "TextColor3", "active text")
 		Library:RegisterTheme(tb, "PlaceholderColor3", "separator")
-		Library:RegisterTheme(tb, "Font", "Font")
+		Library:RegisterFontTarget(tb)
 
 		local tbObj = {
 			Type = "Textbox",
@@ -2661,7 +3021,7 @@ function Library:AttachSectionMethods(section, shell)
 
 		local holder = Library:Create("Frame", {
 			Name = "DropdownRow",
-			Size = UDim2.new(1, 0, 0, opts.Name and 34 or 20),
+			Size = UDim2.new(1, 0, 0, opts.Name and 35 or 20),
 			BackgroundTransparency = 1,
 			LayoutOrder = section:NextOrder(),
 		}, content)
@@ -2673,33 +3033,50 @@ function Library:AttachSectionMethods(section, shell)
 				Text = opts.Name,
 				TextXAlignment = Enum.TextXAlignment.Left,
 				TextSize = Library.ThemeSettings.TextSize,
-				TextStrokeTransparency = 0.45,
-				TextStrokeColor3 = Color3.new(0, 0, 0),
 			}, holder)
 			Library:RegisterTheme(titleLbl, "TextColor3", "body text")
-			Library:RegisterTheme(titleLbl, "Font", "Font")
+			Library:RegisterFontTarget(titleLbl)
 		end
 
 		local outer, inner, fill = Library:CreateBox(holder, {
 			Position = UDim2.fromOffset(0, opts.Name and 15 or 0),
-			Size = UDim2.new(1, 0, 0, 19),
-			TopKey = "tab top",
-			BottomKey = "tab bottom",
+			Size = UDim2.new(1, 0, 0, 20),
+			TopKey = "child top",
+			BottomKey = "child bottom",
 		})
 
 		local valueText = Library:Create("TextLabel", {
 			Position = UDim2.fromOffset(6, 0),
-			Size = UDim2.new(1, -12, 1, 0),
+			Size = UDim2.new(1, -20, 1, 0),
 			BackgroundTransparency = 1,
 			TextXAlignment = Enum.TextXAlignment.Left,
 			TextYAlignment = Enum.TextYAlignment.Center,
 			TextTruncate = Enum.TextTruncate.AtEnd,
 			TextSize = Library.ThemeSettings.TextSize,
-			TextStrokeTransparency = 0.45,
-			TextStrokeColor3 = Color3.new(0, 0, 0),
 		}, fill)
 		Library:RegisterTheme(valueText, "TextColor3", "active text")
-		Library:RegisterTheme(valueText, "Font", "Font")
+		Library:RegisterFontTarget(valueText)
+
+		local arrowFrame = Library:Create("Frame", {
+			AnchorPoint = Vector2.new(1, 0.5),
+			Position = UDim2.new(1, -5, 0.5, 0),
+			Size = UDim2.fromOffset(7, 7),
+			BackgroundTransparency = 1,
+		}, fill)
+		local arrowH = Library:Create("Frame", {
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.fromScale(0.5, 0.5),
+			Size = UDim2.fromOffset(7, 1),
+			BorderSizePixel = 0,
+		}, arrowFrame)
+		local arrowV = Library:Create("Frame", {
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.fromScale(0.5, 0.5),
+			Size = UDim2.fromOffset(1, 7),
+			BorderSizePixel = 0,
+		}, arrowFrame)
+		Library:RegisterTheme(arrowH, "BackgroundColor3", "body text")
+		Library:RegisterTheme(arrowV, "BackgroundColor3", "body text")
 
 		local clickBtn = Library:Create("TextButton", {
 			Size = UDim2.fromScale(1, 1),
@@ -2814,7 +3191,7 @@ function Library:AttachSectionMethods(section, shell)
 			local asz = outer.AbsoluteSize / scaleVal
 			local vp = Library:GetViewportSize()
 
-			local rowH = 18
+			local rowH = 17
 			local visCount = math.min(maxVisible, math.max(1, #optionsList))
 			local popH = visCount * rowH + 6
 			local popW = asz.X
@@ -2823,6 +3200,7 @@ function Library:AttachSectionMethods(section, shell)
 				py = math.max(8, ap.Y - popH - 2)
 			end
 
+			arrowV.Visible = false
 			Library:Tween(inner, TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
 				BackgroundColor3 = Library.Theme["accent"],
 			})
@@ -2831,8 +3209,8 @@ function Library:AttachSectionMethods(section, shell)
 				Name = "DropdownPopup",
 				Position = UDim2.fromOffset(ap.X, py),
 				Size = UDim2.fromOffset(popW, 0),
-				TopKey = "container top",
-				BottomKey = "container bottom",
+				TopKey = "child top",
+				BottomKey = "child bottom",
 				InnerBorderKey = "inner border",
 				ZIndex = 60,
 				ClipsDescendants = true,
@@ -2890,10 +3268,9 @@ function Library:AttachSectionMethods(section, shell)
 					TextYAlignment = Enum.TextYAlignment.Center,
 					TextSize = Library.ThemeSettings.TextSize,
 					TextTransparency = 1,
-					TextStrokeTransparency = 1,
 					ZIndex = 64,
 				}, rFrame)
-				Library:RegisterTheme(rTxt, "Font", "Font")
+				Library:RegisterFontTarget(rTxt)
 
 				local function syncRowStyle(hovering)
 					local sel = ddObj:IsSelected(optName)
@@ -2910,7 +3287,6 @@ function Library:AttachSectionMethods(section, shell)
 				rTxt.TextColor3 = ddObj:IsSelected(optName) and Library.Theme["accent"] or Library.Theme["body text"]
 				Library:Tween(rTxt, TweenInfo.new(0.16, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
 					TextTransparency = 0,
-					TextStrokeTransparency = 0.45,
 				})
 
 				rFrame.MouseEnter:Connect(function()
@@ -2977,6 +3353,7 @@ function Library:AttachSectionMethods(section, shell)
 				end
 				self.IsOpen = false
 				activePopup = nil
+				arrowV.Visible = true
 				local idx = table.find(Library.ActiveDropdowns, self)
 				if idx then
 					table.remove(Library.ActiveDropdowns, idx)
@@ -2987,7 +3364,6 @@ function Library:AttachSectionMethods(section, shell)
 				for _, rw in ipairs(rowWidgets) do
 					Library:Tween(rw.Label, TweenInfo.new(0.1, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {
 						TextTransparency = 1,
-						TextStrokeTransparency = 1,
 					})
 				end
 				Library:Tween(pFill, TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {
@@ -3041,26 +3417,26 @@ function Library:CreateTabView(parent, shell, opts)
 	opts = opts or {}
 	local tabBar = self:Create("Frame", {
 		Name = "TabBar",
-		Size = UDim2.new(1, 0, 0, 22),
+		Size = UDim2.new(1, 0, 0, 23),
 		BackgroundTransparency = 1,
-		ZIndex = 3,
+		ZIndex = 4,
 	}, parent)
 
-	local bodyOuter, bodyInner, bodyFill = self:CreateBox(parent, {
-		Name = "TabBody",
-		Position = UDim2.fromOffset(0, 21),
-		Size = UDim2.new(1, 0, 1, -21),
-		TopKey = "container top",
-		BottomKey = "container bottom",
-		ZIndex = 2,
+	local pagesHolder = self:Create("Frame", {
+		Name = "PagesHolder",
+		Position = UDim2.fromOffset(0, 23),
+		Size = UDim2.new(1, 0, 1, -23),
+		BackgroundTransparency = 1,
+		ZIndex = 3,
 		ClipsDescendants = true,
-	})
+	}, parent)
 
 	local view = {
 		Tabs = {},
 		ActiveTab = nil,
 		OnTabChanged = opts.OnTabChanged,
 		Columns = opts.Columns or 2,
+		PagesHolder = pagesHolder,
 	}
 
 	local function layoutTabButtons()
@@ -3071,7 +3447,7 @@ function Library:CreateTabView(parent, shell, opts)
 		for i, tab in ipairs(view.Tabs) do
 			local w = 1 / count
 			tab.Outer.Position = UDim2.fromScale((i - 1) * w, 0)
-			tab.Outer.Size = UDim2.new(w, (i == count) and 0 or -2, 1, 0)
+			tab.Outer.Size = UDim2.new(w, 0, 1, 0)
 		end
 	end
 
@@ -3083,12 +3459,13 @@ function Library:CreateTabView(parent, shell, opts)
 		for _, t in ipairs(self.Tabs) do
 			local isAct = (t == tab)
 			t.Page.Visible = isAct
+			t.TopAccent.Visible = isAct
+			t.BottomCover.Visible = isAct
 			if isAct then
 				t.Gradient.Color = ColorSequence.new(Library.Theme["active tab top"], Library.Theme["active tab bottom"])
 				Library:Tween(t.Label, TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
 					TextColor3 = Library.Theme["active text"],
 				})
-				t.Inner.BackgroundColor3 = Library.Theme["inner border"]:Lerp(Library.Theme["accent"], 0.35)
 				t.Page.Position = UDim2.fromOffset(0, 4)
 				Library:Tween(t.Page, TweenInfo.new(0.16, Enum.EasingStyle.Quart, Enum.EasingDirection.Out), {
 					Position = UDim2.fromOffset(0, 0),
@@ -3098,7 +3475,6 @@ function Library:CreateTabView(parent, shell, opts)
 				Library:Tween(t.Label, TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
 					TextColor3 = Library.Theme["body text"],
 				})
-				t.Inner.BackgroundColor3 = Library.Theme["inner border"]
 			end
 		end
 		self.ActiveTab = tab
@@ -3114,29 +3490,60 @@ function Library:CreateTabView(parent, shell, opts)
 		tabOpts = tabOpts or {}
 		local tabName = tabOpts.Name or "tab"
 
-		local tOuter, tInner, tFill, tGrad = Library:CreateBox(tabBar, {
-			Name = "TabBtn_" .. tabName,
-			TopKey = "tab top",
-			BottomKey = "tab bottom",
-			ZIndex = 3,
-		})
+		local tOuter = Library:Create("Frame", {
+			Name = "TabOuter_" .. tabName,
+			BackgroundColor3 = Library.Theme["outer border"],
+			BorderSizePixel = 0,
+			ZIndex = 4,
+		}, tabBar)
+		Library:RegisterTheme(tOuter, "BackgroundColor3", "outer border")
+
+		local tFill = Library:Create("Frame", {
+			Name = "TabFill",
+			Position = UDim2.fromOffset(0, 0),
+			Size = UDim2.new(1, -1, 1, -1),
+			BackgroundColor3 = Color3.new(1, 1, 1),
+			BorderSizePixel = 0,
+			ZIndex = 4,
+		}, tOuter)
+		local tGrad = Library:Create("UIGradient", {
+			Rotation = 90,
+		}, tFill)
+		Library:RegisterGradient(tGrad, "tab top", "tab bottom")
+
+		local topAccent = Library:Create("Frame", {
+			Size = UDim2.new(1, 0, 0, 1),
+			BackgroundColor3 = Library.Theme["accent"],
+			BorderSizePixel = 0,
+			Visible = false,
+			ZIndex = 6,
+		}, tOuter)
+		Library:RegisterTheme(topAccent, "BackgroundColor3", "accent")
+
+		local bottomCover = Library:Create("Frame", {
+			AnchorPoint = Vector2.new(0, 1),
+			Position = UDim2.fromScale(0, 1),
+			Size = UDim2.new(1, -1, 0, 1),
+			BorderSizePixel = 0,
+			Visible = false,
+			ZIndex = 6,
+		}, tOuter)
+		Library:RegisterTheme(bottomCover, "BackgroundColor3", "active tab bottom")
 
 		local tLbl = Library:Create("TextLabel", {
 			Size = UDim2.fromScale(1, 1),
 			BackgroundTransparency = 1,
 			Text = tabName,
 			TextSize = Library.ThemeSettings.TextSize,
-			TextStrokeTransparency = 0.45,
-			TextStrokeColor3 = Color3.new(0, 0, 0),
-			ZIndex = 4,
+			ZIndex = 5,
 		}, tFill)
-		Library:RegisterTheme(tLbl, "Font", "Font")
+		Library:RegisterFontTarget(tLbl)
 
 		local tBtn = Library:Create("TextButton", {
 			Size = UDim2.fromScale(1, 1),
 			BackgroundTransparency = 1,
 			Text = "",
-			ZIndex = 5,
+			ZIndex = 7,
 		}, tOuter)
 
 		local page = Library:Create("Frame", {
@@ -3145,7 +3552,7 @@ function Library:CreateTabView(parent, shell, opts)
 			BackgroundTransparency = 1,
 			Visible = false,
 			ZIndex = 3,
-		}, bodyFill)
+		}, pagesHolder)
 
 		local columns = {}
 		if view.Columns == 1 then
@@ -3164,11 +3571,12 @@ function Library:CreateTabView(parent, shell, opts)
 			}, page)
 			Library:RegisterTheme(col, "ScrollBarImageColor3", "accent")
 			Library:Create("UIListLayout", {
-				Padding = UDim.new(0, 8),
+				Padding = UDim.new(0, 10),
 				SortOrder = Enum.SortOrder.LayoutOrder,
 			}, col)
 			Library:Create("UIPadding", {
-				PaddingBottom = UDim.new(0, 4),
+				PaddingTop = UDim.new(0, 5),
+				PaddingBottom = UDim.new(0, 6),
 				PaddingRight = UDim.new(0, 3),
 			}, col)
 			columns.Left = col
@@ -3189,11 +3597,12 @@ function Library:CreateTabView(parent, shell, opts)
 			}, page)
 			Library:RegisterTheme(leftCol, "ScrollBarImageColor3", "accent")
 			Library:Create("UIListLayout", {
-				Padding = UDim.new(0, 8),
+				Padding = UDim.new(0, 10),
 				SortOrder = Enum.SortOrder.LayoutOrder,
 			}, leftCol)
 			Library:Create("UIPadding", {
-				PaddingBottom = UDim.new(0, 4),
+				PaddingTop = UDim.new(0, 5),
+				PaddingBottom = UDim.new(0, 6),
 				PaddingRight = UDim.new(0, 3),
 			}, leftCol)
 
@@ -3212,11 +3621,12 @@ function Library:CreateTabView(parent, shell, opts)
 			}, page)
 			Library:RegisterTheme(rightCol, "ScrollBarImageColor3", "accent")
 			Library:Create("UIListLayout", {
-				Padding = UDim.new(0, 8),
+				Padding = UDim.new(0, 10),
 				SortOrder = Enum.SortOrder.LayoutOrder,
 			}, rightCol)
 			Library:Create("UIPadding", {
-				PaddingBottom = UDim.new(0, 4),
+				PaddingTop = UDim.new(0, 5),
+				PaddingBottom = UDim.new(0, 6),
 				PaddingRight = UDim.new(0, 3),
 			}, rightCol)
 
@@ -3228,10 +3638,11 @@ function Library:CreateTabView(parent, shell, opts)
 			Name = tabName,
 			EspPreview = tabOpts.EspPreview,
 			Outer = tOuter,
-			Inner = tInner,
 			Fill = tFill,
 			Gradient = tGrad,
 			Label = tLbl,
+			TopAccent = topAccent,
+			BottomCover = bottomCover,
 			Page = page,
 			Columns = columns,
 			_SectionCount = 0,
@@ -3242,13 +3653,6 @@ function Library:CreateTabView(parent, shell, opts)
 			Property = "TextColor3",
 			Key = function(t)
 				return (view.ActiveTab == tabObj) and t["active text"] or t["body text"]
-			end,
-		})
-		table.insert(Library.ThemeRegistry, {
-			Object = tInner,
-			Property = "BackgroundColor3",
-			Key = function(t)
-				return (view.ActiveTab == tabObj) and t["inner border"]:Lerp(t["accent"], 0.35) or t["inner border"]
 			end,
 		})
 		table.insert(Library.GradientRegistry, {
@@ -3284,36 +3688,102 @@ function Library:CreateTabView(parent, shell, opts)
 				secOpts = { Name = secOpts }
 			end
 			secOpts = secOpts or {}
+			local secName = secOpts.Name or "section"
 			local side = (secOpts.Side and string.lower(secOpts.Side) == "right") and columns.Right or columns.Left
 			tabObj._SectionCount += 1
 
-			local secOuter, secInner, secFill = Library:CreateBox(side, {
-				Name = "Section_" .. (secOpts.Name or "section"),
+			local secOuter = Library:Create("Frame", {
+				Name = "Section_" .. secName,
 				Size = UDim2.new(1, 0, 0, 32),
-				TopKey = "child top",
-				BottomKey = "child bottom",
+				BackgroundTransparency = 1,
+				BorderSizePixel = 0,
 				LayoutOrder = tabObj._SectionCount,
-			})
+			}, side)
+
+			local function makeEdge(anchor, pos, sz, colKey, z)
+				local f = Library:Create("Frame", {
+					AnchorPoint = anchor,
+					Position = pos,
+					Size = sz,
+					BorderSizePixel = 0,
+					ZIndex = z or 5,
+				}, secOuter)
+				Library:RegisterTheme(f, "BackgroundColor3", colKey)
+				return f
+			end
+
+			makeEdge(Vector2.new(0, 0), UDim2.new(0, 0, 0, 0), UDim2.new(1, 0, 0, 1), "outer border", 5)
+			local topAccentBar = Library:Create("Frame", {
+				Name = "TopAccent",
+				Position = UDim2.new(0, 1, 0, 1),
+				Size = UDim2.new(1, -2, 0, 1),
+				BackgroundColor3 = Color3.new(1, 1, 1),
+				BorderSizePixel = 0,
+				ZIndex = 5,
+			}, secOuter)
+			local topGrad = Library:Create("UIGradient", {
+				Rotation = 0,
+			}, topAccentBar)
+			Library:RegisterGradient(topGrad, "accent", function(t)
+				return t["inner border"]:Lerp(t["accent"], 0.35)
+			end)
+
+			makeEdge(Vector2.new(0, 1), UDim2.new(0, 0, 1, 0), UDim2.new(1, 0, 0, 1), "outer border", 5)
+			makeEdge(Vector2.new(0, 1), UDim2.new(0, 1, 1, -1), UDim2.new(1, -2, 0, 1), "inner border", 5)
+			makeEdge(Vector2.new(0, 0), UDim2.new(0, 0, 0, 0), UDim2.new(0, 1, 1, 0), "outer border", 5)
+			makeEdge(Vector2.new(0, 0), UDim2.new(0, 1, 0, 2), UDim2.new(0, 1, 1, -3), "inner border", 5)
+			makeEdge(Vector2.new(1, 0), UDim2.new(1, 0, 0, 0), UDim2.new(0, 1, 1, 0), "outer border", 5)
+			makeEdge(Vector2.new(1, 0), UDim2.new(1, -1, 0, 2), UDim2.new(0, 1, 1, -3), "inner border", 5)
+
+			local titleCover = Library:Create("Frame", {
+				Name = "TitleCover",
+				Position = UDim2.new(0, 7, 0, 0),
+				Size = UDim2.new(0, 40, 0, 2),
+				BorderSizePixel = 0,
+				ZIndex = 6,
+			}, secOuter)
 
 			local secTitle = Library:Create("TextLabel", {
-				Position = UDim2.fromOffset(7, 4),
-				Size = UDim2.new(1, -14, 0, 14),
+				Name = "Title",
+				AnchorPoint = Vector2.new(0, 0.5),
+				Position = UDim2.new(0, 11, 0, 1),
+				AutomaticSize = Enum.AutomaticSize.X,
+				Size = UDim2.new(0, 0, 0, 14),
 				BackgroundTransparency = 1,
-				Text = secOpts.Name or "section",
+				Text = secName,
 				TextXAlignment = Enum.TextXAlignment.Left,
+				TextYAlignment = Enum.TextYAlignment.Center,
 				TextSize = Library.ThemeSettings.TextSize,
-				TextStrokeTransparency = 0.45,
-				TextStrokeColor3 = Color3.new(0, 0, 0),
-			}, secFill)
+				ZIndex = 7,
+			}, secOuter)
 			Library:RegisterTheme(secTitle, "TextColor3", "active text")
-			Library:RegisterTheme(secTitle, "Font", "Font")
+			Library:RegisterFontTarget(secTitle)
+
+			local function updateCover()
+				if not titleCover or not titleCover.Parent then
+					return
+				end
+				local w = math.max(12, Library:MeasureText(secTitle.Text, Library.ThemeSettings.TextSize).X + 8)
+				titleCover.Size = UDim2.new(0, w, 0, 2)
+				local wellTop = Library.Theme["child bottom"]:Lerp(Library.Theme["container top"], 0.35)
+				local wellBot = Library.Theme["child bottom"]
+				local t = 0
+				if shell.WellFill and shell.WellFill.AbsoluteSize.Y > 0 then
+					t = math.clamp((titleCover.AbsolutePosition.Y - shell.WellFill.AbsolutePosition.Y) / shell.WellFill.AbsoluteSize.Y, 0, 1)
+				end
+				titleCover.BackgroundColor3 = wellTop:Lerp(wellBot, t)
+			end
+			table.insert(Library.SectionCovers, updateCover)
+			titleCover:GetPropertyChangedSignal("AbsolutePosition"):Connect(updateCover)
+			secTitle:GetPropertyChangedSignal("AbsoluteSize"):Connect(updateCover)
+			task.defer(updateCover)
 
 			local secContent = Library:Create("Frame", {
 				Name = "SectionContent",
-				Position = UDim2.fromOffset(7, 21),
-				Size = UDim2.new(1, -14, 0, 0),
+				Position = UDim2.fromOffset(8, 12),
+				Size = UDim2.new(1, -16, 0, 0),
 				BackgroundTransparency = 1,
-			}, secFill)
+			}, secOuter)
 
 			local listLayout = Library:Create("UIListLayout", {
 				Padding = UDim.new(0, 5),
@@ -3322,8 +3792,8 @@ function Library:CreateTabView(parent, shell, opts)
 
 			local function syncSectionHeight()
 				local h = listLayout.AbsoluteContentSize.Y
-				secContent.Size = UDim2.new(1, -14, 0, h)
-				secOuter.Size = UDim2.new(1, 0, 0, h + 32)
+				secContent.Size = UDim2.new(1, -16, 0, h)
+				secOuter.Size = UDim2.new(1, 0, 0, h + 21)
 			end
 			listLayout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(syncSectionHeight)
 			task.defer(syncSectionHeight)
@@ -3356,7 +3826,7 @@ end
 
 Library.EspPreviewState = {
 	Box = true,
-	BoxColor = Color3.fromRGB(130, 172, 226),
+	BoxColor = Color3.fromHex("99bcff"),
 	HealthBar = true,
 	HealthBarColor = Color3.fromRGB(95, 225, 115),
 	Name = true,
@@ -3364,7 +3834,7 @@ Library.EspPreviewState = {
 	Distance = true,
 	DistanceColor = Color3.fromRGB(190, 196, 206),
 	Tool = true,
-	ToolColor = Color3.fromRGB(130, 172, 226),
+	ToolColor = Color3.fromHex("99bcff"),
 	Chams = false,
 	ChamsColor = Color3.fromRGB(165, 130, 245),
 	ChamsTransparency = 0.45,
@@ -3380,7 +3850,7 @@ function Library:CreateEspPreview()
 	end
 	local mainPos = self.MainWindow and self.MainWindow._BasePos or Vector2.new(300, 200)
 	local mainSize = self.MainWindow and self.MainWindow.Size or Vector2.new(560, 510)
-	local prevSize = Vector2.new(270, 360)
+	local prevSize = Vector2.new(258, 344)
 	local shell = self:CreateWindowShell({
 		Name = "EspPreviewWindow",
 		Title = "preview",
@@ -3396,37 +3866,83 @@ function Library:CreateEspPreview()
 		end,
 	})
 
-	local secOuter, _, secFill = self:CreateBox(shell.Content, {
-		Name = "PlayerPreviewBox",
-		Size = UDim2.fromScale(1, 1),
-		TopKey = "child top",
-		BottomKey = "child bottom",
+	local secOuter = self:Create("Frame", {
+		Name = "Section_player",
+		Position = UDim2.fromOffset(8, 12),
+		Size = UDim2.new(1, -16, 1, -20),
+		BackgroundTransparency = 1,
+		BorderSizePixel = 0,
 		ZIndex = 13,
-	})
+	}, shell.Content)
 
+	local function mkEdge(anchor, pos, sz, colKey)
+		local f = self:Create("Frame", {
+			AnchorPoint = anchor,
+			Position = pos,
+			Size = sz,
+			BorderSizePixel = 0,
+			ZIndex = 14,
+		}, secOuter)
+		self:RegisterTheme(f, "BackgroundColor3", colKey)
+	end
+	mkEdge(Vector2.new(0, 0), UDim2.new(0, 0, 0, 0), UDim2.new(1, 0, 0, 1), "outer border")
+	local topAccent = self:Create("Frame", {
+		Position = UDim2.new(0, 1, 0, 1),
+		Size = UDim2.new(1, -2, 0, 1),
+		BackgroundColor3 = Color3.new(1, 1, 1),
+		BorderSizePixel = 0,
+		ZIndex = 14,
+	}, secOuter)
+	local topGrad = self:Create("UIGradient", { Rotation = 0 }, topAccent)
+	self:RegisterGradient(topGrad, "accent", function(t)
+		return t["inner border"]:Lerp(t["accent"], 0.35)
+	end)
+	mkEdge(Vector2.new(0, 1), UDim2.new(0, 0, 1, 0), UDim2.new(1, 0, 0, 1), "outer border")
+	mkEdge(Vector2.new(0, 1), UDim2.new(0, 1, 1, -1), UDim2.new(1, -2, 0, 1), "inner border")
+	mkEdge(Vector2.new(0, 0), UDim2.new(0, 0, 0, 0), UDim2.new(0, 1, 1, 0), "outer border")
+	mkEdge(Vector2.new(0, 0), UDim2.new(0, 1, 0, 2), UDim2.new(0, 1, 1, -3), "inner border")
+	mkEdge(Vector2.new(1, 0), UDim2.new(1, 0, 0, 0), UDim2.new(0, 1, 1, 0), "outer border")
+	mkEdge(Vector2.new(1, 0), UDim2.new(1, -1, 0, 2), UDim2.new(0, 1, 1, -3), "inner border")
+
+	local titleCover = self:Create("Frame", {
+		Position = UDim2.new(0, 7, 0, 0),
+		Size = UDim2.new(0, 44, 0, 2),
+		BorderSizePixel = 0,
+		ZIndex = 15,
+	}, secOuter)
 	local secTitle = self:Create("TextLabel", {
-		Position = UDim2.fromOffset(8, 5),
-		Size = UDim2.new(1, -16, 0, 14),
+		AnchorPoint = Vector2.new(0, 0.5),
+		Position = UDim2.new(0, 11, 0, 1),
+		AutomaticSize = Enum.AutomaticSize.X,
+		Size = UDim2.new(0, 0, 0, 14),
 		BackgroundTransparency = 1,
 		Text = "player",
 		TextXAlignment = Enum.TextXAlignment.Left,
 		TextSize = self.ThemeSettings.TextSize,
-		TextStrokeTransparency = 0.45,
-		TextStrokeColor3 = Color3.new(0, 0, 0),
-		ZIndex = 14,
-	}, secFill)
+		ZIndex = 16,
+	}, secOuter)
 	self:RegisterTheme(secTitle, "TextColor3", "active text")
-	self:RegisterTheme(secTitle, "Font", "Font")
+	self:RegisterFontTarget(secTitle)
+
+	local function updatePrevCover()
+		if not titleCover or not titleCover.Parent then
+			return
+		end
+		titleCover.Size = UDim2.new(0, math.max(16, self:MeasureText("player", self.ThemeSettings.TextSize).X + 8), 0, 2)
+		titleCover.BackgroundColor3 = self.Theme["child bottom"]:Lerp(self.Theme["container top"], 0.32)
+	end
+	table.insert(self.SectionCovers, updatePrevCover)
+	task.defer(updatePrevCover)
 
 	local viewport = self:Create("ViewportFrame", {
-		Position = UDim2.fromOffset(6, 22),
-		Size = UDim2.new(1, -12, 1, -28),
+		Position = UDim2.fromOffset(6, 14),
+		Size = UDim2.new(1, -12, 1, -20),
 		BackgroundTransparency = 1,
 		Ambient = Color3.fromRGB(165, 170, 180),
 		LightColor = Color3.fromRGB(255, 255, 255),
 		LightDirection = Vector3.new(-0.4, -0.8, -0.6),
 		ZIndex = 14,
-	}, secFill)
+	}, secOuter)
 
 	local worldModel = self:Create("WorldModel", {}, viewport)
 	local cam = self:Create("Camera", {
@@ -3496,16 +4012,16 @@ function Library:CreateEspPreview()
 
 	local overlay = self:Create("Frame", {
 		Name = "EspOverlay",
-		Position = UDim2.fromOffset(6, 22),
-		Size = UDim2.new(1, -12, 1, -28),
+		Position = UDim2.fromOffset(6, 14),
+		Size = UDim2.new(1, -12, 1, -20),
 		BackgroundTransparency = 1,
 		ZIndex = 16,
-	}, secFill)
+	}, secOuter)
 
 	local boxFrame = self:Create("Frame", {
 		AnchorPoint = Vector2.new(0.5, 0.5),
 		Position = UDim2.fromScale(0.5, 0.51),
-		Size = UDim2.fromOffset(114, 186),
+		Size = UDim2.fromOffset(108, 178),
 		BackgroundTransparency = 1,
 		ZIndex = 17,
 	}, overlay)
@@ -3552,7 +4068,7 @@ function Library:CreateEspPreview()
 		TextStrokeColor3 = Color3.new(0, 0, 0),
 		ZIndex = 18,
 	}, boxFrame)
-	self:RegisterTheme(nameLbl, "Font", "Font")
+	self:RegisterFontTarget(nameLbl)
 
 	local distLbl = self:Create("TextLabel", {
 		AnchorPoint = Vector2.new(0.5, 0),
@@ -3565,7 +4081,7 @@ function Library:CreateEspPreview()
 		TextStrokeColor3 = Color3.new(0, 0, 0),
 		ZIndex = 18,
 	}, boxFrame)
-	self:RegisterTheme(distLbl, "Font", "Font")
+	self:RegisterFontTarget(distLbl)
 
 	local toolLbl = self:Create("TextLabel", {
 		AnchorPoint = Vector2.new(0.5, 0),
@@ -3578,7 +4094,7 @@ function Library:CreateEspPreview()
 		TextStrokeColor3 = Color3.new(0, 0, 0),
 		ZIndex = 18,
 	}, boxFrame)
-	self:RegisterTheme(toolLbl, "Font", "Font")
+	self:RegisterFontTarget(toolLbl)
 
 	function shell:RefreshEspOverlay()
 		local st = Library.EspPreviewState
@@ -3664,14 +4180,14 @@ function Library:RepositionNotifications()
 		yBottom -= 6
 	end
 
-	local yRight = 16
+	local yRight = math.max(16, GuiInset + 10)
 	for _, n in ipairs(groups.right) do
 		local targetPos = UDim2.fromOffset(vp.X - n.Width - 16, yRight)
 		n:MoveTo(targetPos)
 		yRight += n.Height + 6
 	end
 
-	local yLeft = 16
+	local yLeft = math.max(16, GuiInset + 10)
 	for _, n in ipairs(groups.left) do
 		local targetPos = UDim2.fromOffset(16, yLeft)
 		n:MoveTo(targetPos)
@@ -3699,17 +4215,18 @@ function Library:Notify(arg1, arg2, arg3)
 	end
 
 	local maxTextW = 240
-	local descBounds = TextService:GetTextSize(desc, self.ThemeSettings.TextSize, self.ThemeSettings.Font, Vector2.new(maxTextW, 400))
-	local titleBounds = TextService:GetTextSize(title, self.ThemeSettings.TextSize, self.ThemeSettings.Font, Vector2.new(maxTextW, 30))
-	local width = math.clamp(math.max(descBounds.X, titleBounds.X) + 22, 165, 290)
-	local height = math.max(44, math.ceil(descBounds.Y) + 32)
+	local descBounds = self:MeasureText(desc, self.ThemeSettings.TextSize)
+	local titleBounds = self:MeasureText(title, self.ThemeSettings.TextSize)
+	local width = math.clamp(math.max(math.min(descBounds.X, maxTextW), titleBounds.X) + 22, 165, 290)
+	local wrappedLines = math.max(1, math.ceil(descBounds.X / maxTextW))
+	local height = math.max(44, wrappedLines * 14 + 32)
 
 	local vp = self:GetViewportSize()
 	local startPos
 	if side == "right" then
-		startPos = UDim2.fromOffset(vp.X + 42, 16)
+		startPos = UDim2.fromOffset(vp.X + 42, math.max(16, GuiInset + 10))
 	elseif side == "left" then
-		startPos = UDim2.fromOffset(-width - 42, 16)
+		startPos = UDim2.fromOffset(-width - 42, math.max(16, GuiInset + 10))
 	else
 		startPos = UDim2.fromOffset(math.floor((vp.X - width) * 0.5), vp.Y + 32)
 	end
@@ -3731,12 +4248,10 @@ function Library:Notify(arg1, arg2, arg3)
 		Text = title,
 		TextXAlignment = Enum.TextXAlignment.Left,
 		TextSize = self.ThemeSettings.TextSize,
-		TextStrokeTransparency = 0.45,
-		TextStrokeColor3 = Color3.new(0, 0, 0),
 		ZIndex = 73,
 	}, fill)
 	self:RegisterTheme(titleLbl, "TextColor3", "accent")
-	self:RegisterTheme(titleLbl, "Font", "Font")
+	self:RegisterFontTarget(titleLbl)
 
 	local lineBg = self:Create("Frame", {
 		Position = UDim2.fromOffset(8, 21),
@@ -3762,12 +4277,10 @@ function Library:Notify(arg1, arg2, arg3)
 		TextXAlignment = Enum.TextXAlignment.Left,
 		TextYAlignment = Enum.TextYAlignment.Top,
 		TextSize = self.ThemeSettings.TextSize,
-		TextStrokeTransparency = 0.45,
-		TextStrokeColor3 = Color3.new(0, 0, 0),
 		ZIndex = 73,
 	}, fill)
 	self:RegisterTheme(bodyLbl, "TextColor3", "active text")
-	self:RegisterTheme(bodyLbl, "Font", "Font")
+	self:RegisterFontTarget(bodyLbl)
 
 	local notif = {
 		Active = true,
@@ -3776,7 +4289,6 @@ function Library:Notify(arg1, arg2, arg3)
 		Height = height,
 		Outer = outer,
 		_TargetPos = startPos,
-		_FadeAlpha = 0,
 	}
 
 	local fadeTargets = {
@@ -3784,11 +4296,9 @@ function Library:Notify(arg1, arg2, arg3)
 		{ Obj = inner, Prop = "BackgroundTransparency", Base = 0 },
 		{ Obj = fill, Prop = "BackgroundTransparency", Base = 0 },
 		{ Obj = titleLbl, Prop = "TextTransparency", Base = 0 },
-		{ Obj = titleLbl, Prop = "TextStrokeTransparency", Base = 0.45 },
 		{ Obj = lineBg, Prop = "BackgroundTransparency", Base = 0 },
 		{ Obj = lineFill, Prop = "BackgroundTransparency", Base = 0 },
 		{ Obj = bodyLbl, Prop = "TextTransparency", Base = 0 },
-		{ Obj = bodyLbl, Prop = "TextStrokeTransparency", Base = 0.45 },
 	}
 
 	local function applyNotifAlpha(a)
@@ -3870,125 +4380,179 @@ function Library:Notify(arg1, arg2, arg3)
 	return notif
 end
 
+function Library:SetDeckVisible(state)
+	self.ThemeSettings.DeckVisible = not not state
+	if self.DeckGui then
+		self.DeckGui.Enabled = self.ThemeSettings.DeckVisible
+	end
+end
+
 function Library:CreateDeck()
 	if self.DeckFrame then
 		return self.DeckFrame
 	end
-	self:InitRoot()
 
-	local outer, inner, fill = self:CreateBox(self.DeckLayer, {
+	local deckGui = self:Create("ScreenGui", {
+		Name = "ColumbaDeckGui",
+		ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
+		DisplayOrder = 9999,
+		ResetOnSpawn = false,
+		IgnoreGuiInset = true,
+		Enabled = self.ThemeSettings.DeckVisible,
+	})
+	ParentGuiSafe(deckGui)
+	self.DeckGui = deckGui
+
+	local topY = math.max(12, GuiInset + 8)
+	local outer = self:Create("Frame", {
 		Name = "LibraryDeck",
 		AnchorPoint = Vector2.new(0.5, 0),
-		Position = UDim2.new(0.5, 0, 0, 10),
-		Size = UDim2.fromOffset(480, 30),
-		TopKey = "container top",
-		BottomKey = "container bottom",
-		ZIndex = 32,
-	})
+		Position = UDim2.new(0.5, 0, 0, topY),
+		Size = UDim2.fromOffset(0, 30),
+		AutomaticSize = Enum.AutomaticSize.X,
+		BorderSizePixel = 0,
+		ZIndex = 1,
+	}, deckGui)
+	self:RegisterTheme(outer, "BackgroundColor3", "outer border")
+	self:Create("UIPadding", {
+		PaddingLeft = UDim.new(0, 1),
+		PaddingRight = UDim.new(0, 1),
+		PaddingTop = UDim.new(0, 1),
+		PaddingBottom = UDim.new(0, 1),
+	}, outer)
 	self.DeckFrame = outer
 
-	local row = self:Create("Frame", {
-		Position = UDim2.fromOffset(6, 0),
-		Size = UDim2.new(1, -12, 1, 0),
-		BackgroundTransparency = 1,
-		ZIndex = 33,
-	}, fill)
+	local inner = self:Create("Frame", {
+		Size = UDim2.new(0, 0, 1, 0),
+		AutomaticSize = Enum.AutomaticSize.X,
+		BorderSizePixel = 0,
+		ZIndex = 2,
+	}, outer)
+	self:RegisterTheme(inner, "BackgroundColor3", "inner border")
+	self:Create("UIPadding", {
+		PaddingLeft = UDim.new(0, 1),
+		PaddingRight = UDim.new(0, 1),
+		PaddingTop = UDim.new(0, 1),
+		PaddingBottom = UDim.new(0, 1),
+	}, inner)
 
-	local rowLayout = self:Create("UIListLayout", {
+	local fill = self:Create("Frame", {
+		Size = UDim2.new(0, 0, 1, 0),
+		AutomaticSize = Enum.AutomaticSize.X,
+		BackgroundColor3 = Color3.new(1, 1, 1),
+		BorderSizePixel = 0,
+		ZIndex = 3,
+	}, inner)
+	local fillGrad = self:Create("UIGradient", { Rotation = 90 }, fill)
+	self:RegisterGradient(fillGrad, "container top", "container bottom")
+
+	local topLine = self:Create("Frame", {
+		Position = UDim2.fromOffset(0, -1),
+		Size = UDim2.new(1, 0, 0, 1),
+		BackgroundColor3 = Color3.new(1, 1, 1),
+		BorderSizePixel = 0,
+		ZIndex = 6,
+	}, inner)
+	local topGrad = self:Create("UIGradient", { Rotation = 0 }, topLine)
+	self:RegisterGradient(topGrad, "accent", function(t)
+		return t["inner border"]:Lerp(t["accent"], 0.35)
+	end)
+
+	self:Create("UIPadding", {
+		PaddingLeft = UDim.new(0, 8),
+		PaddingRight = UDim.new(0, 8),
+	}, fill)
+	self:Create("UIListLayout", {
 		FillDirection = Enum.FillDirection.Horizontal,
 		VerticalAlignment = Enum.VerticalAlignment.Center,
 		Padding = UDim.new(0, 6),
 		SortOrder = Enum.SortOrder.LayoutOrder,
-	}, row)
+	}, fill)
 
-	local logoImg = self:Create("ImageLabel", {
-		Size = UDim2.fromOffset(18, 18),
+	self:Create("ImageLabel", {
+		Size = UDim2.fromOffset(16, 16),
 		BackgroundTransparency = 1,
 		Image = self.LogoId,
 		ScaleType = Enum.ScaleType.Fit,
 		LayoutOrder = 1,
-		ZIndex = 34,
-	}, row)
+		ZIndex = 4,
+	}, fill)
 
 	local titleStr = self.Name
 	local waveContainer = self:Create("Frame", {
-		Size = UDim2.fromOffset(10, 20),
+		Size = UDim2.fromOffset(64, 18),
 		BackgroundTransparency = 1,
 		LayoutOrder = 2,
-		ZIndex = 34,
-	}, row)
+		ZIndex = 4,
+	}, fill)
 
 	local waveChars = {}
 	local charX = 0
 	for i = 1, #titleStr do
 		local ch = titleStr:sub(i, i)
-		local sz = TextService:GetTextSize(ch, 13, self.ThemeSettings.Font, Vector2.new(40, 20))
+		local sz = self:MeasureText(ch, 12)
+		local cw = math.max(4, math.ceil(sz.X))
 		local chLbl = self:Create("TextLabel", {
 			Position = UDim2.fromOffset(charX, 0),
-			Size = UDim2.fromOffset(sz.X + 1, 20),
+			Size = UDim2.fromOffset(cw + 1, 18),
 			BackgroundTransparency = 1,
 			Text = ch,
-			TextSize = 13,
+			TextSize = 12,
 			TextXAlignment = Enum.TextXAlignment.Center,
 			TextYAlignment = Enum.TextYAlignment.Center,
-			TextStrokeTransparency = 0.4,
-			TextStrokeColor3 = Color3.new(0, 0, 0),
-			ZIndex = 34,
+			ZIndex = 4,
 		}, waveContainer)
-		self:RegisterTheme(chLbl, "Font", "Font")
+		self:RegisterFontTarget(chLbl)
 		table.insert(waveChars, { Label = chLbl, BaseX = charX, Index = i })
-		charX += sz.X
+		charX += cw
 	end
-	waveContainer.Size = UDim2.fromOffset(charX, 20)
+	waveContainer.Size = UDim2.fromOffset(math.max(20, charX), 18)
 
 	local function makeSlash(order)
 		local s = self:Create("TextLabel", {
 			Size = UDim2.fromOffset(8, 18),
 			BackgroundTransparency = 1,
 			Text = "\\",
-			TextSize = 13,
+			TextSize = 12,
 			TextXAlignment = Enum.TextXAlignment.Center,
-			TextStrokeTransparency = 0.45,
-			TextStrokeColor3 = Color3.new(0, 0, 0),
+			TextYAlignment = Enum.TextYAlignment.Center,
 			LayoutOrder = order,
-			ZIndex = 34,
-		}, row)
+			ZIndex = 4,
+		}, fill)
 		self:RegisterTheme(s, "TextColor3", "separator")
-		self:RegisterTheme(s, "Font", "Font")
+		self:RegisterFontTarget(s)
 		return s
 	end
 
 	makeSlash(3)
 
 	local dateLbl = self:Create("TextLabel", {
-		Size = UDim2.fromOffset(70, 18),
+		Size = UDim2.fromOffset(0, 18),
 		AutomaticSize = Enum.AutomaticSize.X,
 		BackgroundTransparency = 1,
 		Text = os.date("%m/%d/%Y"),
-		TextSize = 13,
-		TextStrokeTransparency = 0.45,
-		TextStrokeColor3 = Color3.new(0, 0, 0),
+		TextSize = 12,
+		TextYAlignment = Enum.TextYAlignment.Center,
 		LayoutOrder = 4,
-		ZIndex = 34,
-	}, row)
+		ZIndex = 4,
+	}, fill)
 	self:RegisterTheme(dateLbl, "TextColor3", "active text")
-	self:RegisterTheme(dateLbl, "Font", "Font")
+	self:RegisterFontTarget(dateLbl)
 
 	makeSlash(5)
 
 	local timeLbl = self:Create("TextLabel", {
-		Size = UDim2.fromOffset(58, 18),
+		Size = UDim2.fromOffset(0, 18),
 		AutomaticSize = Enum.AutomaticSize.X,
 		BackgroundTransparency = 1,
 		Text = os.date("%H:%M:%S"),
-		TextSize = 13,
-		TextStrokeTransparency = 0.45,
-		TextStrokeColor3 = Color3.new(0, 0, 0),
+		TextSize = 12,
+		TextYAlignment = Enum.TextYAlignment.Center,
 		LayoutOrder = 6,
-		ZIndex = 34,
-	}, row)
+		ZIndex = 4,
+	}, fill)
 	self:RegisterTheme(timeLbl, "TextColor3", "active text")
-	self:RegisterTheme(timeLbl, "Font", "Font")
+	self:RegisterFontTarget(timeLbl)
 
 	makeSlash(7)
 
@@ -4003,32 +4567,30 @@ function Library:CreateDeck()
 	}
 
 	for idx, def in ipairs(buttonDefs) do
-		local txtSize = TextService:GetTextSize(def.Label, 13, self.ThemeSettings.Font, Vector2.new(200, 20))
-		local bW = math.ceil(txtSize.X) + 16
-		local bOuter, bInner, bFill, bGrad = self:CreateBox(row, {
+		local txtSize = self:MeasureText(def.Label, 12)
+		local bW = math.max(36, math.ceil(txtSize.X) + 14)
+		local bOuter, bInner, bFill, bGrad = self:CreateBox(fill, {
 			Name = "DeckBtn_" .. def.Id,
 			Size = UDim2.fromOffset(bW, 20),
 			TopKey = "tab top",
 			BottomKey = "tab bottom",
 			LayoutOrder = 10 + idx,
-			ZIndex = 34,
+			ZIndex = 4,
 		})
 		local bLbl = self:Create("TextLabel", {
 			Size = UDim2.fromScale(1, 1),
 			BackgroundTransparency = 1,
 			Text = def.Label,
-			TextSize = 13,
-			TextStrokeTransparency = 0.45,
-			TextStrokeColor3 = Color3.new(0, 0, 0),
-			ZIndex = 35,
+			TextSize = 12,
+			ZIndex = 5,
 		}, bFill)
-		self:RegisterTheme(bLbl, "Font", "Font")
+		self:RegisterFontTarget(bLbl)
 
 		local bBtn = self:Create("TextButton", {
 			Size = UDim2.fromScale(1, 1),
 			BackgroundTransparency = 1,
 			Text = "",
-			ZIndex = 36,
+			ZIndex = 6,
 		}, bOuter)
 
 		local entry = {
@@ -4136,26 +4698,19 @@ function Library:CreateDeck()
 		end
 	end
 
-	local function syncDeckWidth()
-		local w = rowLayout.AbsoluteContentSize.X + 16
-		outer.Size = UDim2.fromOffset(w, 30)
-	end
-	rowLayout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(syncDeckWidth)
-	task.defer(syncDeckWidth)
-
 	local dragging = false
 	local dragStart, startPos
 	self:AddConnection(fill.InputBegan, function(inp)
 		if inp.UserInputType == Enum.UserInputType.MouseButton1 then
 			dragging = true
 			dragStart = self:GetMouseLocation()
-			startPos = Vector2.new(outer.Position.X.Offset, outer.Position.Y.Offset)
 			if outer.AnchorPoint.X ~= 0 then
-				local scaleVal = (self.ScaleObj and self.ScaleObj.Scale) or 1
-				local abs = outer.AbsolutePosition / scaleVal
+				local abs = outer.AbsolutePosition
 				outer.AnchorPoint = Vector2.new(0, 0)
 				outer.Position = UDim2.fromOffset(abs.X, abs.Y)
 				startPos = abs
+			else
+				startPos = Vector2.new(outer.Position.X.Offset, outer.Position.Y.Offset)
 			end
 		end
 	end)
@@ -4173,7 +4728,7 @@ function Library:CreateDeck()
 
 	local lastSec = ""
 	self:AddConnection(RunService.RenderStepped, function()
-		if not outer or not outer.Parent or not outer.Visible then
+		if not outer or not outer.Parent or not deckGui.Enabled then
 			return
 		end
 		local t = os.clock()
@@ -4211,6 +4766,90 @@ function Library:CreateDeck()
 	return outer
 end
 
+function Library:ParseThemeTable(tbl)
+	local parsed = {}
+	for _, key in ipairs(self.ColorKeys) do
+		local rawVal = tbl[key]
+		if type(rawVal) == "string" then
+			local ok, c = pcall(Color3.fromHex, rawVal:gsub("#", ""))
+			if ok and c then
+				parsed[key] = c
+			end
+		elseif typeof(rawVal) == "Color3" then
+			parsed[key] = rawVal
+		end
+	end
+	if next(parsed) then
+		for _, key in ipairs(self.ColorKeys) do
+			if not parsed[key] then
+				parsed[key] = self.Presets["columba (default)"][key]
+			end
+		end
+		return parsed
+	end
+	return nil
+end
+
+function Library:FetchGitHubThemes(url)
+	url = tostring(url or self.GitHubThemeRepo or "")
+	if url == "" then
+		self:Notify({ Title = self.Name, Description = "enter a github themes url", Duration = 2.5 })
+		return 0
+	end
+	if url:find("github.com/") and url:find("/blob/") then
+		url = url:gsub("https://github.com/", "https://raw.githubusercontent.com/"):gsub("/blob/", "/")
+	end
+	local ok, body = pcall(function()
+		return game:HttpGet(url)
+	end)
+	if not ok or type(body) ~= "string" or body == "" then
+		self:Notify({ Title = self.Name, Description = "failed to fetch github themes", Duration = 3 })
+		return 0
+	end
+	local jOk, decoded = pcall(HttpService.JSONDecode, HttpService, body)
+	if not jOk or type(decoded) ~= "table" then
+		self:Notify({ Title = self.Name, Description = "invalid theme json format", Duration = 3 })
+		return 0
+	end
+
+	local added = 0
+	local single = self:ParseThemeTable(decoded)
+	if single then
+		local tName = tostring(decoded.name or decoded.Name or url:match("([^/]+)%.json$") or "github theme")
+		self.Presets[tName] = single
+		if not table.find(self.PresetOrder, tName) then
+			table.insert(self.PresetOrder, tName)
+		end
+		self:SetPreset(tName)
+		added = 1
+	else
+		for k, v in pairs(decoded) do
+			if type(v) == "table" then
+				local tName = type(k) == "string" and k or tostring(v.name or v.Name or ("theme_" .. tostring(k)))
+				local colorsTbl = v.colors or v.Colors or v
+				local p = self:ParseThemeTable(colorsTbl)
+				if p then
+					self.Presets[tName] = p
+					if not table.find(self.PresetOrder, tName) then
+						table.insert(self.PresetOrder, tName)
+					end
+					added += 1
+				end
+			end
+		end
+	end
+
+	if self.RefreshThemePresetList then
+		self.RefreshThemePresetList()
+	end
+	self:Notify({
+		Title = self.Name,
+		Description = added > 0 and ("loaded " .. tostring(added) .. " github theme(s)") or "no valid themes in json",
+		Duration = 3,
+	})
+	return added
+end
+
 function Library:CreateThemeWindow()
 	if self.ThemeWindow then
 		return self.ThemeWindow
@@ -4219,8 +4858,8 @@ function Library:CreateThemeWindow()
 	local shell = self:CreateWindowShell({
 		Name = "ThemeManagerWindow",
 		Title = "theme",
-		Size = Vector2.new(286, 466),
-		Position = Vector2.new(math.max(16, math.floor(vp.X * 0.5 - 590)), 140),
+		Size = Vector2.new(294, 480),
+		Position = Vector2.new(math.max(16, math.floor(vp.X * 0.5 - 596)), math.max(58, GuiInset + 48)),
 		DefaultOpen = false,
 		ZIndex = 14,
 		OnStateChanged = function(open)
@@ -4269,57 +4908,92 @@ function Library:CreateThemeWindow()
 		end,
 	})
 
-	colorsSec:DoubleButton({
-		Left = {
-			Name = "save",
-			Callback = function()
-				local data = {}
-				for _, key in ipairs(self.ColorKeys) do
-					data[key] = self.Theme[key]:ToHex()
-				end
-				FsWrite(self.Folder .. "/themes/" .. (self.ThemeSettings.CurrentPreset or "custom") .. ".json", HttpService:JSONEncode(data))
-				self:Notify({ Title = self.Name, Description = "saved theme preset", Duration = 2.5 })
-			end,
-		},
-		Right = {
-			Name = "load",
-			Callback = function()
-				local path = self.Folder .. "/themes/" .. (self.ThemeSettings.CurrentPreset or "custom") .. ".json"
-				local raw = FsRead(path)
-				if raw then
-					local ok, parsed = pcall(HttpService.JSONDecode, HttpService, raw)
-					if ok and type(parsed) == "table" then
-						for _, key in ipairs(self.ColorKeys) do
-							if parsed[key] then
-								self.Theme[key] = Color3.fromHex(parsed[key])
-							end
+	function self.RefreshThemePresetList()
+		presetDropdown:Refresh(self.PresetOrder, true)
+	end
+
+	colorsSec:Button({
+		Name = "save",
+		Callback = function()
+			local data = {}
+			for _, key in ipairs(self.ColorKeys) do
+				data[key] = self.Theme[key]:ToHex()
+			end
+			FsWrite(self.Folder .. "/themes/" .. (self.ThemeSettings.CurrentPreset or "custom") .. ".json", HttpService:JSONEncode(data))
+			self:Notify({ Title = self.Name, Description = "saved theme preset", Duration = 2.5 })
+		end,
+	}):Button({
+		Name = "load",
+		Callback = function()
+			local path = self.Folder .. "/themes/" .. (self.ThemeSettings.CurrentPreset or "custom") .. ".json"
+			local raw = FsRead(path)
+			if raw then
+				local ok, parsed = pcall(HttpService.JSONDecode, HttpService, raw)
+				if ok and type(parsed) == "table" then
+					for _, key in ipairs(self.ColorKeys) do
+						if parsed[key] then
+							self.Theme[key] = Color3.fromHex(parsed[key])
 						end
-						self:RefreshTheme()
-						self.SyncThemeColorPickers()
-						self:Notify({ Title = self.Name, Description = "loaded saved theme", Duration = 2.5 })
-						return
 					end
+					self:RefreshTheme()
+					self.SyncThemeColorPickers()
+					self:Notify({ Title = self.Name, Description = "loaded saved theme", Duration = 2.5 })
+					return
 				end
-				self:SetPreset(presetDropdown:Get())
-				self:Notify({ Title = self.Name, Description = "applied preset: " .. tostring(presetDropdown:Get()), Duration = 2.5 })
-			end,
-		},
+			end
+			self:SetPreset(presetDropdown:Get())
+			self:Notify({ Title = self.Name, Description = "applied preset: " .. tostring(presetDropdown:Get()), Duration = 2.5 })
+		end,
+	})
+
+	local ghSec = colorsTab:Section({ Name = "github themes" })
+	local ghUrlBox = ghSec:Textbox({
+		Name = "raw json url",
+		Default = self.GitHubThemeRepo,
+		Placeholder = "https://raw.githubusercontent.com/.../themes.json",
+		Callback = function(v)
+			self.GitHubThemeRepo = v
+		end,
+	})
+	ghSec:Button({
+		Name = "fetch github themes",
+		Callback = function()
+			self:FetchGitHubThemes(ghUrlBox:Get())
+		end,
+	}):Button({
+		Name = "copy theme json",
+		Callback = function()
+			local out = {}
+			for _, key in ipairs(self.ColorKeys) do
+				out[key] = "#" .. self.Theme[key]:ToHex()
+			end
+			local json = HttpService:JSONEncode(out)
+			if type(setclipboard) == "function" then
+				pcall(setclipboard, json)
+			end
+			self:Notify({ Title = self.Name, Description = "copied theme json", Duration = 2.5 })
+		end,
 	})
 
 	local panelsSec = panelsTab:Section({ Name = "panels" })
 	panelsSec:Dropdown({
 		Name = "font",
-		Options = { "Code", "RobotoMono", "Gotham", "SourceSans", "Ubuntu" },
-		Default = "Code",
+		Options = { "ProggyClean", "Code", "RobotoMono", "Gotham", "SourceSans", "Ubuntu" },
+		Default = "ProggyClean",
 		Callback = function(val)
-			local map = {
-				Code = Enum.Font.Code,
-				RobotoMono = Enum.Font.RobotoMono,
-				Gotham = Enum.Font.Gotham,
-				SourceSans = Enum.Font.SourceSans,
-				Ubuntu = Enum.Font.Ubuntu,
-			}
-			self.ThemeSettings.Font = map[val] or Enum.Font.Code
+			if val == "ProggyClean" then
+				self.ThemeSettings.FontMode = "ProggyClean"
+			else
+				self.ThemeSettings.FontMode = "Enum"
+				local map = {
+					Code = Enum.Font.Code,
+					RobotoMono = Enum.Font.RobotoMono,
+					Gotham = Enum.Font.Gotham,
+					SourceSans = Enum.Font.SourceSans,
+					Ubuntu = Enum.Font.Ubuntu,
+				}
+				self.ThemeSettings.Font = map[val] or Enum.Font.RobotoMono
+			end
 			self:RefreshTheme()
 		end,
 	})
@@ -4360,6 +5034,36 @@ function Library:CreateThemeWindow()
 		Suffix = "x",
 		Callback = function(v)
 			self.ThemeSettings.ShineSpeed = v
+		end,
+	})
+	effectsSec:Toggle({
+		Name = "window glow",
+		Default = self.ThemeSettings.GlowEnabled,
+		Callback = function(v)
+			self.ThemeSettings.GlowEnabled = v
+			for _, win in ipairs(self.Windows) do
+				if win.GlowImage then
+					self:SetFadeBase(win, win.GlowImage, "ImageTransparency", v and (1 - self.ThemeSettings.GlowAmount) or 1)
+				end
+			end
+		end,
+	})
+	effectsSec:Slider({
+		Name = "glow amount",
+		Min = 5,
+		Max = 80,
+		Default = self.ThemeSettings.GlowAmount * 100,
+		Decimals = 0,
+		Suffix = "%",
+		Callback = function(v)
+			self.ThemeSettings.GlowAmount = v / 100
+			if self.ThemeSettings.GlowEnabled then
+				for _, win in ipairs(self.Windows) do
+					if win.GlowImage then
+						self:SetFadeBase(win, win.GlowImage, "ImageTransparency", 1 - self.ThemeSettings.GlowAmount)
+					end
+				end
+			end
 		end,
 	})
 	effectsSec:Slider({
@@ -4416,6 +5120,13 @@ function Library:CreateThemeWindow()
 		Default = self.ThemeSettings.OpeningLogo,
 		Callback = function(v)
 			self.ThemeSettings.OpeningLogo = v
+		end,
+	})
+	backdropSec:Toggle({
+		Name = "deck / watermark",
+		Default = self.ThemeSettings.DeckVisible,
+		Callback = function(v)
+			self:SetDeckVisible(v)
 		end,
 	})
 	backdropSec:Toggle({
@@ -4520,7 +5231,7 @@ function Library:SerializeFlags()
 	local out = {}
 	for flag, obj in pairs(self.FlagObjects) do
 		if type(flag) == "string" and flag:sub(1, 1) ~= "_" then
-			if obj.Type == "Toggle" or obj.Type == "Slider" or obj.Type == "Textbox" or obj.Type == "Dropdown" then
+			if obj.Type == "Toggle" or obj.Type == "Slider" or obj.Type == "Textbox" or obj.Type == "Dropdown" or obj.Type == "List" then
 				out[flag] = { Type = obj.Type, Value = obj.Value }
 			elseif obj.Type == "ColorPicker" then
 				out[flag] = { Type = "ColorPicker", Hex = obj.Value:ToHex(), Alpha = obj.Alpha }
@@ -4611,8 +5322,8 @@ function Library:CreateConfigWindow()
 	local shell = self:CreateWindowShell({
 		Name = "ConfigManagerWindow",
 		Title = "config",
-		Size = Vector2.new(280, 370),
-		Position = Vector2.new(math.min(vp.X - 296, math.floor(vp.X * 0.5 + 300)), 140),
+		Size = Vector2.new(274, 374),
+		Position = Vector2.new(math.min(vp.X - 290, math.floor(vp.X * 0.5 + 300)), math.max(58, GuiInset + 48)),
 		DefaultOpen = false,
 		ZIndex = 14,
 		OnStateChanged = function(open)
@@ -4624,167 +5335,107 @@ function Library:CreateConfigWindow()
 
 	local tabView = self:CreateTabView(shell.Content, shell, { Columns = 1 })
 	local cfgTab = tabView:AddTab("profiles")
-	local sec = cfgTab:Section({ Name = "config manager" })
+	local sec = cfgTab:Section({ Name = "Configuration" })
 
-	local selectedCfg = ""
+	local function listConfigNames()
+		local out = {}
+		for _, fname in ipairs(FsList(self.Folder .. "/configs")) do
+			local nm = fname:match("^(.+)%.json$")
+			if nm and nm ~= "" then
+				table.insert(out, nm)
+			end
+		end
+		if #out == 0 then
+			table.insert(out, "default")
+		end
+		return out
+	end
+
+	local configList = sec:List({
+		Name = "Configs",
+		Options = listConfigNames(),
+		Default = "default",
+		Height = 90,
+	})
+
 	local cfgNameBox = sec:Textbox({
-		Name = "config name",
-		Placeholder = "default",
-	})
-
-	local listOuter, _, listFill = self:CreateBox(sec.Content, {
-		Name = "ConfigListFrame",
-		Size = UDim2.new(1, 0, 0, 118),
-		TopKey = "child bottom",
-		BottomKey = "child top",
-		LayoutOrder = sec:NextOrder(),
-	})
-
-	local listScroll = self:Create("ScrollingFrame", {
-		Position = UDim2.fromOffset(3, 3),
-		Size = UDim2.new(1, -6, 1, -6),
-		BackgroundTransparency = 1,
-		BorderSizePixel = 0,
-		ScrollBarThickness = 2,
-		TopImage = "rbxasset://textures/ui/Scroll/scroll-middle.png",
-		BottomImage = "rbxasset://textures/ui/Scroll/scroll-middle.png",
-		MidImage = "rbxasset://textures/ui/Scroll/scroll-middle.png",
-		AutomaticCanvasSize = Enum.AutomaticSize.Y,
-		CanvasSize = UDim2.fromOffset(0, 0),
-	}, listFill)
-	self:RegisterTheme(listScroll, "ScrollBarImageColor3", "accent")
-	self:Create("UIListLayout", {
-		Padding = UDim.new(0, 2),
-		SortOrder = Enum.SortOrder.LayoutOrder,
-	}, listScroll)
-
-	local function refreshList()
-		for _, ch in ipairs(listScroll:GetChildren()) do
-			if ch:IsA("GuiObject") then
-				ch:Destroy()
-			end
-		end
-		local files = FsList(self.Folder .. "/configs")
-		local count = 0
-		for _, fname in ipairs(files) do
-			local cfgName = fname:match("^(.+)%.json$")
-			if cfgName then
-				count += 1
-				local rowBtn = self:Create("TextButton", {
-					Size = UDim2.new(1, 0, 0, 18),
-					BackgroundColor3 = self.Theme["active tab top"],
-					BackgroundTransparency = (selectedCfg == cfgName) and 0.55 or 1,
-					BorderSizePixel = 0,
-					Text = "",
-					AutoButtonColor = false,
-					LayoutOrder = count,
-				}, listScroll)
-				local bar = self:Create("Frame", {
-					Position = UDim2.fromOffset(0, 2),
-					Size = UDim2.new(0, 2, 1, -4),
-					BorderSizePixel = 0,
-					Visible = (selectedCfg == cfgName),
-				}, rowBtn)
-				self:RegisterTheme(bar, "BackgroundColor3", "accent")
-				local txt = self:Create("TextLabel", {
-					Position = UDim2.fromOffset(7, 0),
-					Size = UDim2.new(1, -10, 1, 0),
-					BackgroundTransparency = 1,
-					Text = cfgName,
-					TextXAlignment = Enum.TextXAlignment.Left,
-					TextSize = self.ThemeSettings.TextSize,
-					TextColor3 = (selectedCfg == cfgName) and self.Theme["accent"] or self.Theme["body text"],
-					TextStrokeTransparency = 0.45,
-					TextStrokeColor3 = Color3.new(0, 0, 0),
-				}, rowBtn)
-				self:RegisterTheme(txt, "Font", "Font")
-				rowBtn.MouseButton1Click:Connect(function()
-					selectedCfg = cfgName
-					cfgNameBox:Set(cfgName, true)
-					refreshList()
-				end)
-			end
-		end
-		if count == 0 then
-			local emptyLbl = self:Create("TextLabel", {
-				Size = UDim2.new(1, 0, 0, 110),
-				BackgroundTransparency = 1,
-				Text = "no saved configs",
-				TextSize = 12,
-				TextStrokeTransparency = 0.45,
-				TextStrokeColor3 = Color3.new(0, 0, 0),
-			}, listScroll)
-			self:RegisterTheme(emptyLbl, "TextColor3", "separator")
-			self:RegisterTheme(emptyLbl, "Font", "Font")
-		end
-	end
-
-	local autoloadLbl = sec:Label({ Name = "autoload: none", ColorKey = "separator" })
-	local function updateAutoloadLabel()
-		local auto = FsRead(self.Folder .. "/configs/_autoload.txt")
-		if auto and auto ~= "" then
-			autoloadLbl:Set("autoload: " .. auto)
-		else
-			autoloadLbl:Set("autoload: none")
-		end
-	end
-	updateAutoloadLabel()
-
-	sec:DoubleButton({
-		Left = {
-			Name = "create / save",
-			Callback = function()
-				local target = cfgNameBox:Get()
-				if target == "" then
-					target = selectedCfg
-				end
-				if self:SaveConfig(target) then
-					selectedCfg = target
-					refreshList()
-				end
-			end,
-		},
-		Right = {
-			Name = "load",
-			Callback = function()
-				local target = selectedCfg ~= "" and selectedCfg or cfgNameBox:Get()
-				self:LoadConfig(target)
-			end,
-		},
-	})
-
-	sec:DoubleButton({
-		Left = {
-			Name = "delete",
-			Callback = function()
-				local target = selectedCfg ~= "" and selectedCfg or cfgNameBox:Get()
-				if self:DeleteConfig(target) then
-					if selectedCfg == target then
-						selectedCfg = ""
-					end
-					refreshList()
-				end
-			end,
-		},
-		Right = {
-			Name = "set autoload",
-			Callback = function()
-				local target = selectedCfg ~= "" and selectedCfg or cfgNameBox:Get()
-				if target ~= "" then
-					FsWrite(self.Folder .. "/configs/_autoload.txt", target)
-					updateAutoloadLabel()
-					self:Notify({ Title = self.Name, Description = "autoload set: " .. target, Duration = 2.5 })
-				end
-			end,
-		},
+		Name = "Config Name",
+		Placeholder = "name...",
+		Callback = function()
+		end,
 	})
 
 	sec:Button({
-		Name = "refresh list",
-		Callback = refreshList,
+		Name = "Save",
+		Callback = function()
+			local target = cfgNameBox:Get()
+			if target == "" then
+				target = configList:Get()
+			end
+			if self:SaveConfig(target) then
+				configList:SetOptions(listConfigNames())
+				configList:Set(target, true)
+			end
+		end,
+	}):Button({
+		Name = "Load",
+		Callback = function()
+			local target = configList:Get()
+			if target == "" then
+				target = cfgNameBox:Get()
+			end
+			self:LoadConfig(target)
+		end,
 	})
 
-	refreshList()
+	sec:Button({
+		Name = "Delete",
+		Confirm = true,
+		Callback = function()
+			local target = configList:Get()
+			if self:DeleteConfig(target) then
+				configList:SetOptions(listConfigNames())
+			end
+		end,
+	}):Button({
+		Name = "Refresh",
+		Callback = function()
+			configList:SetOptions(listConfigNames())
+			self:Notify({ Title = self.Name, Description = "refreshed configs", Duration = 2 })
+		end,
+	})
+
+	sec:Button({
+		Name = "Set As Auto Load",
+		Callback = function()
+			local target = configList:Get()
+			if target ~= "" then
+				FsWrite(self.Folder .. "/configs/_autoload.txt", target)
+				self:Notify({ Title = self.Name, Description = "auto-load: " .. target, Duration = 2.5 })
+			end
+		end,
+	})
+
+	sec:Button({
+		Name = "Remove Auto Load",
+		Confirm = true,
+		Callback = function()
+			FsWrite(self.Folder .. "/configs/_autoload.txt", "")
+			self:Notify({ Title = self.Name, Description = "auto-load cleared", Duration = 2.5 })
+		end,
+	})
+
+	sec:Button({
+		Name = "Test Notification",
+		Callback = function()
+			self:Notify({
+				Title = self.Name,
+				Description = "notification spot: " .. tostring(self.ThemeSettings.NotifySide),
+				Duration = self.ThemeSettings.NotifyDuration,
+			})
+		end,
+	})
+
 	self.ConfigWindow = shell
 	return shell
 end
@@ -4804,8 +5455,8 @@ function Library:CreatePlayersWindow()
 	local shell = self:CreateWindowShell({
 		Name = "PlayerListWindow",
 		Title = "players",
-		Size = Vector2.new(296, 386),
-		Position = Vector2.new(math.min(vp.X - 312, math.floor(vp.X * 0.5 + 300)), 140),
+		Size = Vector2.new(290, 386),
+		Position = Vector2.new(math.min(vp.X - 306, math.floor(vp.X * 0.5 + 300)), math.max(58, GuiInset + 48)),
 		DefaultOpen = false,
 		ZIndex = 14,
 		OnStateChanged = function(open)
@@ -4817,14 +5468,14 @@ function Library:CreatePlayersWindow()
 
 	local tabView = self:CreateTabView(shell.Content, shell, { Columns = 1 })
 	local pTab = tabView:AddTab("player list")
-	local sec = pTab:Section({ Name = "players" })
+	local sec = pTab:Section({ Name = "Players" })
 
 	local selectedPlayer = nil
 	local searchQuery = ""
 	local refreshPlayers
 
 	sec:Textbox({
-		Name = "search",
+		Name = "Search",
 		Placeholder = "username...",
 		Callback = function(v)
 			searchQuery = v
@@ -4834,11 +5485,11 @@ function Library:CreatePlayersWindow()
 		end,
 	})
 
-	local listOuter, _, listFill = self:CreateBox(sec.Content, {
+	local _, _, listFill = self:CreateBox(sec.Content, {
 		Name = "PlayersScrollBox",
-		Size = UDim2.new(1, 0, 0, 178),
-		TopKey = "child bottom",
-		BottomKey = "child top",
+		Size = UDim2.new(1, 0, 0, 174),
+		TopKey = "child top",
+		BottomKey = "child bottom",
 		LayoutOrder = sec:NextOrder(),
 	})
 
@@ -4879,7 +5530,7 @@ function Library:CreatePlayersWindow()
 				local rel = (plr == LocalPlayer) and "you" or self:GetPlayerRelation(plr)
 
 				local rowBtn = self:Create("TextButton", {
-					Size = UDim2.new(1, 0, 0, 20),
+					Size = UDim2.new(1, 0, 0, 19),
 					BackgroundColor3 = self.Theme["active tab top"],
 					BackgroundTransparency = isSel and 0.55 or 1,
 					BorderSizePixel = 0,
@@ -4905,10 +5556,8 @@ function Library:CreatePlayersWindow()
 					TextTruncate = Enum.TextTruncate.AtEnd,
 					TextSize = self.ThemeSettings.TextSize,
 					TextColor3 = isSel and self.Theme["accent"] or self.Theme["active text"],
-					TextStrokeTransparency = 0.45,
-					TextStrokeColor3 = Color3.new(0, 0, 0),
 				}, rowBtn)
-				self:RegisterTheme(nameTxt, "Font", "Font")
+				self:RegisterFontTarget(nameTxt)
 
 				local badgeCol = self.Theme["separator"]
 				if rel == "priority" then
@@ -4922,16 +5571,14 @@ function Library:CreatePlayersWindow()
 				local badgeTxt = self:Create("TextLabel", {
 					AnchorPoint = Vector2.new(1, 0),
 					Position = UDim2.new(1, -6, 0, 0),
-					Size = UDim2.fromOffset(64, 20),
+					Size = UDim2.fromOffset(64, 19),
 					BackgroundTransparency = 1,
 					Text = rel,
 					TextXAlignment = Enum.TextXAlignment.Right,
 					TextSize = 11,
 					TextColor3 = badgeCol,
-					TextStrokeTransparency = 0.45,
-					TextStrokeColor3 = Color3.new(0, 0, 0),
 				}, rowBtn)
-				self:RegisterTheme(badgeTxt, "Font", "Font")
+				self:RegisterFontTarget(badgeTxt)
 
 				rowBtn.MouseButton1Click:Connect(function()
 					selectedPlayer = plr
@@ -4941,64 +5588,58 @@ function Library:CreatePlayersWindow()
 		end
 	end
 
-	sec:DoubleButton({
-		Left = {
-			Name = "priority",
-			Callback = function()
-				if not selectedPlayer or selectedPlayer == LocalPlayer then
-					return
-				end
-				local cur = self:GetPlayerRelation(selectedPlayer)
-				local nextRel = (cur == "priority") and "neutral" or "priority"
-				self.PlayerRelations[selectedPlayer.UserId] = nextRel
-				refreshPlayers()
-				if self.OnPlayerAction then
-					task.spawn(self.OnPlayerAction, "relation", selectedPlayer, nextRel)
-				end
-			end,
-		},
-		Right = {
-			Name = "whitelist",
-			Callback = function()
-				if not selectedPlayer or selectedPlayer == LocalPlayer then
-					return
-				end
-				local cur = self:GetPlayerRelation(selectedPlayer)
-				local nextRel = (cur == "whitelist") and "neutral" or "whitelist"
-				self.PlayerRelations[selectedPlayer.UserId] = nextRel
-				refreshPlayers()
-				if self.OnPlayerAction then
-					task.spawn(self.OnPlayerAction, "relation", selectedPlayer, nextRel)
-				end
-			end,
-		},
+	sec:Button({
+		Name = "Priority",
+		Callback = function()
+			if not selectedPlayer or selectedPlayer == LocalPlayer then
+				return
+			end
+			local cur = self:GetPlayerRelation(selectedPlayer)
+			local nextRel = (cur == "priority") and "neutral" or "priority"
+			self.PlayerRelations[selectedPlayer.UserId] = nextRel
+			refreshPlayers()
+			if self.OnPlayerAction then
+				task.spawn(self.OnPlayerAction, "relation", selectedPlayer, nextRel)
+			end
+		end,
+	}):Button({
+		Name = "Whitelist",
+		Callback = function()
+			if not selectedPlayer or selectedPlayer == LocalPlayer then
+				return
+			end
+			local cur = self:GetPlayerRelation(selectedPlayer)
+			local nextRel = (cur == "whitelist") and "neutral" or "whitelist"
+			self.PlayerRelations[selectedPlayer.UserId] = nextRel
+			refreshPlayers()
+			if self.OnPlayerAction then
+				task.spawn(self.OnPlayerAction, "relation", selectedPlayer, nextRel)
+			end
+		end,
 	})
 
-	sec:DoubleButton({
-		Left = {
-			Name = "spectate",
-			Callback = function()
-				if selectedPlayer and self.OnPlayerAction then
-					task.spawn(self.OnPlayerAction, "spectate", selectedPlayer)
-				elseif selectedPlayer and selectedPlayer.Character then
-					local hum = selectedPlayer.Character:FindFirstChildOfClass("Humanoid")
-					if hum and workspace.CurrentCamera then
-						workspace.CurrentCamera.CameraSubject = hum
-					end
+	sec:Button({
+		Name = "Spectate",
+		Callback = function()
+			if selectedPlayer and self.OnPlayerAction then
+				task.spawn(self.OnPlayerAction, "spectate", selectedPlayer)
+			elseif selectedPlayer and selectedPlayer.Character then
+				local hum = selectedPlayer.Character:FindFirstChildOfClass("Humanoid")
+				if hum and workspace.CurrentCamera then
+					workspace.CurrentCamera.CameraSubject = hum
 				end
-			end,
-		},
-		Right = {
-			Name = "copy userid",
-			Callback = function()
-				if selectedPlayer then
-					if type(setclipboard) == "function" then
-						pcall(setclipboard, tostring(selectedPlayer.UserId))
-					end
-					self:Notify({ Title = self.Name, Description = "copied id: " .. tostring(selectedPlayer.UserId), Duration = 2.5 })
+			end
+		end,
+	}):Button({
+		Name = "Copy UserID",
+		Callback = function()
+			if selectedPlayer then
+				if type(setclipboard) == "function" then
+					pcall(setclipboard, tostring(selectedPlayer.UserId))
 				end
-			end,
-		},
+				self:Notify({ Title = self.Name, Description = "copied id: " .. tostring(selectedPlayer.UserId), Duration = 2.5 })
+			end
+		end,
 	})
 
 	self:AddConnection(Players.PlayerAdded, refreshPlayers)
@@ -5022,8 +5663,8 @@ function Library:CreateCloudWindow()
 	local shell = self:CreateWindowShell({
 		Name = "CloudWindow",
 		Title = "cloud",
-		Size = Vector2.new(280, 332),
-		Position = Vector2.new(math.min(vp.X - 296, math.floor(vp.X * 0.5 + 300)), 140),
+		Size = Vector2.new(274, 332),
+		Position = Vector2.new(math.min(vp.X - 290, math.floor(vp.X * 0.5 + 300)), math.max(58, GuiInset + 48)),
 		DefaultOpen = false,
 		ZIndex = 14,
 		OnStateChanged = function(open)
@@ -5035,11 +5676,11 @@ function Library:CreateCloudWindow()
 
 	local tabView = self:CreateTabView(shell.Content, shell, { Columns = 1 })
 	local cloudTab = tabView:AddTab("premade configs")
-	local sec = cloudTab:Section({ Name = "cloud repository" })
+	local sec = cloudTab:Section({ Name = "Cloud" })
 
 	local query = ""
 	sec:Textbox({
-		Name = "search",
+		Name = "Search",
 		Placeholder = "search premade configs...",
 		Callback = function(v)
 			query = v
@@ -5049,11 +5690,11 @@ function Library:CreateCloudWindow()
 		end,
 	})
 
-	local listOuter, _, listFill = self:CreateBox(sec.Content, {
+	local _, _, listFill = self:CreateBox(sec.Content, {
 		Name = "CloudListFrame",
-		Size = UDim2.new(1, 0, 0, 152),
-		TopKey = "child bottom",
-		BottomKey = "child top",
+		Size = UDim2.new(1, 0, 0, 148),
+		TopKey = "child top",
+		BottomKey = "child bottom",
 		LayoutOrder = sec:NextOrder(),
 	})
 
@@ -5086,7 +5727,7 @@ function Library:CreateCloudWindow()
 			local title = tostring(item.Name or "config")
 			if query == "" or string.lower(title):find(string.lower(query), 1, true) then
 				visibleCount += 1
-				local cOuter, _, cFill = self:CreateBox(scroll, {
+				local _, _, cFill = self:CreateBox(scroll, {
 					Size = UDim2.new(1, 0, 0, 38),
 					TopKey = "tab top",
 					BottomKey = "tab bottom",
@@ -5098,12 +5739,10 @@ function Library:CreateCloudWindow()
 					BackgroundTransparency = 1,
 					Text = title,
 					TextXAlignment = Enum.TextXAlignment.Left,
-					TextSize = 13,
-					TextStrokeTransparency = 0.45,
-					TextStrokeColor3 = Color3.new(0, 0, 0),
+					TextSize = 12,
 				}, cFill)
 				self:RegisterTheme(nameLbl, "TextColor3", "active text")
-				self:RegisterTheme(nameLbl, "Font", "Font")
+				self:RegisterFontTarget(nameLbl)
 
 				local authorLbl = self:Create("TextLabel", {
 					Position = UDim2.fromOffset(7, 18),
@@ -5112,13 +5751,11 @@ function Library:CreateCloudWindow()
 					Text = "by " .. tostring(item.Author or "columba"),
 					TextXAlignment = Enum.TextXAlignment.Left,
 					TextSize = 11,
-					TextStrokeTransparency = 0.45,
-					TextStrokeColor3 = Color3.new(0, 0, 0),
 				}, cFill)
 				self:RegisterTheme(authorLbl, "TextColor3", "body text")
-				self:RegisterTheme(authorLbl, "Font", "Font")
+				self:RegisterFontTarget(authorLbl)
 
-				local lOuter, _, lFill = self:CreateBox(cFill, {
+				local _, _, lFill = self:CreateBox(cFill, {
 					AnchorPoint = Vector2.new(1, 0.5),
 					Position = UDim2.new(1, -6, 0.5, 0),
 					Size = UDim2.fromOffset(48, 20),
@@ -5130,11 +5767,9 @@ function Library:CreateCloudWindow()
 					BackgroundTransparency = 1,
 					Text = "load",
 					TextSize = 12,
-					TextStrokeTransparency = 0.45,
-					TextStrokeColor3 = Color3.new(0, 0, 0),
 				}, lFill)
 				self:RegisterTheme(lBtn, "TextColor3", "accent")
-				self:RegisterTheme(lBtn, "Font", "Font")
+				self:RegisterFontTarget(lBtn)
 				lBtn.MouseButton1Click:Connect(function()
 					if item.Data then
 						self:DeserializeFlags(item.Data)
@@ -5148,20 +5783,18 @@ function Library:CreateCloudWindow()
 
 		if visibleCount == 0 then
 			local emptyLbl = self:Create("TextLabel", {
-				Size = UDim2.new(1, 0, 0, 142),
+				Size = UDim2.new(1, 0, 0, 140),
 				BackgroundTransparency = 1,
 				Text = "no cloud configs available",
 				TextSize = 12,
-				TextStrokeTransparency = 0.45,
-				TextStrokeColor3 = Color3.new(0, 0, 0),
 			}, scroll)
 			self:RegisterTheme(emptyLbl, "TextColor3", "separator")
-			self:RegisterTheme(emptyLbl, "Font", "Font")
+			self:RegisterFontTarget(emptyLbl)
 		end
 	end
 
 	sec:Button({
-		Name = "refresh cloud",
+		Name = "Refresh",
 		Callback = function()
 			refreshCloud()
 			self:Notify({ Title = self.Name, Description = "cloud catalog is empty", Duration = 2 })
@@ -5194,6 +5827,9 @@ function Library:Window(opts)
 	end
 	if opts.Title then
 		self.Name = opts.Title
+	end
+	if opts.ThemeRepo then
+		self.GitHubThemeRepo = opts.ThemeRepo
 	end
 
 	local autoShow = opts.AutoShow ~= false
@@ -5365,6 +6001,9 @@ function Library:Unload()
 	end
 	if self.ScreenGui and self.ScreenGui.Parent then
 		self.ScreenGui:Destroy()
+	end
+	if self.DeckGui and self.DeckGui.Parent then
+		self.DeckGui:Destroy()
 	end
 end
 
