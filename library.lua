@@ -1,4 +1,4 @@
---6
+--7
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
@@ -51,8 +51,6 @@ local Library = {
 	Moderators = {},
 	PlayerRelations = {},
 	OnPlayerAction = nil,
-	OnModAction = nil,
-	OnModRefresh = nil,
 	Unloaded = false,
 	MenuOpen = true,
 }
@@ -257,6 +255,7 @@ Library.ThemeSettings = {
 	GlowEnabled = true,
 	GlowAmount = 0.25,
 	KeybindListVisible = true,
+	ModListVisible = true,
 	WavyWatermark = true,
 	WaveSpeed = 3.6,
 	WaveAmplitude = 1.8,
@@ -4052,6 +4051,7 @@ function Library:CreateTabView(parent, shell, opts)
 			Size = UDim2.fromScale(1, 1),
 			BackgroundTransparency = 1,
 			Text = tabName,
+			TextColor3 = Library.Theme["body text"],
 			TextSize = Library.ThemeSettings.TextSize,
 			ZIndex = 7,
 		}, tOuter)
@@ -5832,6 +5832,13 @@ function Library:CreateThemeWindow()
 		end,
 	})
 	backdropSec:Toggle({
+		Name = "mod list",
+		Default = self.ThemeSettings.ModListVisible,
+		Callback = function(v)
+			self:SetModListVisible(v)
+		end,
+	})
+	backdropSec:Toggle({
 		Name = "menu blur",
 		Default = self.ThemeSettings.MenuBlur,
 		Callback = function(v)
@@ -6534,304 +6541,139 @@ function Library:CreateModListWindow()
 	if self.ModListWindow then
 		return self.ModListWindow
 	end
-	local vp = self:GetViewportSize()
+	self:InitRoot()
+
+	local width = 186
 	local shell = self:CreateWindowShell({
 		Name = "ModListWindow",
-		Title = "mod list",
-		Size = Vector2.new(290, 386),
-		Position = Vector2.new(math.min(vp.X - 306, math.floor(vp.X * 0.5 + 328)), math.max(58, GuiInset + 48)),
-		DefaultOpen = false,
-		Tabbed = true,
-		Resizable = true,
-		MinSize = Vector2.new(250, 300),
-		ZIndex = 14,
+		Title = "moderators",
+		Size = Vector2.new(width, 72),
+		Position = Vector2.new(16, math.max(204, GuiInset + 204)),
+		DefaultOpen = self.ThemeSettings.ModListVisible,
+		ZIndex = 15,
 		OnStateChanged = function(open)
+			self.ThemeSettings.ModListVisible = open
 			if self.DeckSyncState then
 				self.DeckSyncState("mod list", open)
 			end
 		end,
 	})
 
-	local tabView = self:CreateTabView(shell.Content, shell, { Columns = 1 })
-	local mTab = tabView:AddTab("moderators")
-	local sec = mTab:Section({ Name = "Moderators" })
-
-	local selectedMod = nil
-	local searchQuery = ""
-	local refreshMods
-	local modSpectateRow
-
-	local statusLbl = sec:Label({
-		Name = "status: 0 moderators in server",
-		ColorKey = "body text",
-	})
-
-	sec:Textbox({
-		Name = "Search",
-		Placeholder = "username or role...",
-		Callback = function(v)
-			searchQuery = v
-			if refreshMods then
-				refreshMods()
-			end
-		end,
-	})
-
-	local _, _, listFill = self:CreateBox(sec.Content, {
-		Name = "ModListScrollBox",
-		Size = UDim2.new(1, 0, 0, 166),
-		TopKey = "child top",
-		BottomKey = "child bottom",
-		LayoutOrder = sec:NextOrder(),
-	})
-
-	local scroll = self:Create("ScrollingFrame", {
-		Position = UDim2.fromOffset(3, 3),
-		Size = UDim2.new(1, -6, 1, -6),
+	local listHolder = self:Create("Frame", {
+		Position = UDim2.fromOffset(7, 5),
+		Size = UDim2.new(1, -14, 1, -10),
 		BackgroundTransparency = 1,
-		BorderSizePixel = 0,
-		ScrollBarThickness = 2,
-		TopImage = "rbxasset://textures/ui/Scroll/scroll-middle.png",
-		BottomImage = "rbxasset://textures/ui/Scroll/scroll-middle.png",
-		MidImage = "rbxasset://textures/ui/Scroll/scroll-middle.png",
-		AutomaticCanvasSize = Enum.AutomaticSize.Y,
-		CanvasSize = UDim2.fromOffset(0, 0),
-	}, listFill)
-	self:RegisterTheme(scroll, "ScrollBarImageColor3", "separator")
+		ZIndex = 17,
+	}, shell.Content)
+
 	self:Create("UIListLayout", {
 		Padding = UDim.new(0, 2),
+		VerticalAlignment = Enum.VerticalAlignment.Center,
 		SortOrder = Enum.SortOrder.LayoutOrder,
-	}, scroll)
+	}, listHolder)
 
-	local function resolveModPlayer(entry)
-		if not entry then
-			return nil
-		end
-		if entry.Player and entry.Player.Parent == Players then
-			return entry.Player
-		end
-		if entry.UserId and entry.UserId ~= 0 then
-			local byId = Players:GetPlayerByUserId(entry.UserId)
-			if byId then
-				entry.Player = byId
-				return byId
-			end
-		end
-		if entry.Name then
-			local byName = Players:FindFirstChild(entry.Name)
-			if byName and byName:IsA("Player") then
-				entry.Player = byName
-				return byName
-			end
-		end
-		return nil
-	end
-
-	local function stopModSpectate(silent)
-		if not self._SpectatingPlayer then
+	local function refreshMods()
+		if not listHolder or not listHolder.Parent then
 			return
 		end
-		local prev = self._SpectatingPlayer
-		self._SpectatingPlayer = nil
-		if LocalPlayer and LocalPlayer.Character and workspace.CurrentCamera then
-			local myHum = LocalPlayer.Character:FindFirstChildOfClass("Humanoid")
-			if myHum then
-				workspace.CurrentCamera.CameraSubject = myHum
-			end
-		end
-		if self._SpectateButtons then
-			for _, sb in ipairs(self._SpectateButtons) do
-				sb:SetText("Spectate")
-			end
-		elseif modSpectateRow then
-			modSpectateRow:SetText("Spectate")
-		end
-		if self.OnModAction then
-			task.spawn(self.OnModAction, "unspectate", prev)
-		end
-		if not silent then
-			self:Notify({ Title = self.Name, Description = "stopped spectating", Duration = 2.2 })
-		end
-	end
-
-	refreshMods = function()
-		for _, ch in ipairs(scroll:GetChildren()) do
+		for _, ch in ipairs(listHolder:GetChildren()) do
 			if ch:IsA("GuiObject") then
 				ch:Destroy()
 			end
 		end
 
-		local total = #self.Moderators
-		statusLbl:Set("status: " .. tostring(total) .. " moderator" .. (total == 1 and "" or "s") .. " in server")
-		if statusLbl.Label then
-			statusLbl.Label.TextColor3 = total > 0 and Color3.fromRGB(235, 95, 95) or self.Theme["body text"]
-		end
-
-		local visibleCount = 0
+		local count = 0
 		for _, mod in ipairs(self.Moderators) do
-			local matchText = string.lower(tostring(mod.Name or "") .. " " .. tostring(mod.DisplayName or "") .. " " .. tostring(mod.Role or ""))
-			if searchQuery == "" or matchText:find(string.lower(searchQuery), 1, true) then
-				visibleCount += 1
-				local isSel = (selectedMod == mod)
+			count += 1
+			local row = self:Create("Frame", {
+				Size = UDim2.new(1, 0, 0, 15),
+				BackgroundTransparency = 1,
+				LayoutOrder = count,
+				ZIndex = 18,
+			}, listHolder)
 
-				local rowBtn = self:Create("TextButton", {
-					Size = UDim2.new(1, 0, 0, 19),
-					BackgroundColor3 = self.Theme["active tab top"],
-					BackgroundTransparency = isSel and 0.55 or 1,
-					BorderSizePixel = 0,
-					Text = "",
-					AutoButtonColor = false,
-					LayoutOrder = visibleCount,
-				}, scroll)
+			local nameLbl = self:Create("TextLabel", {
+				Size = UDim2.new(1, -56, 1, 0),
+				BackgroundTransparency = 1,
+				Text = tostring(mod.Name or "unknown"),
+				TextXAlignment = Enum.TextXAlignment.Left,
+				TextYAlignment = Enum.TextYAlignment.Center,
+				TextTruncate = Enum.TextTruncate.AtEnd,
+				TextSize = self.ThemeSettings.TextSize,
+				TextColor3 = self.Theme["active text"],
+				ZIndex = 18,
+			}, row)
+			self:RegisterFontTarget(nameLbl)
 
-				local bar = self:Create("Frame", {
-					Position = UDim2.fromOffset(0, 2),
-					Size = UDim2.new(0, 2, 1, -4),
-					BackgroundColor3 = Color3.fromRGB(235, 95, 95),
-					BorderSizePixel = 0,
-					Visible = isSel,
-				}, rowBtn)
-
-				local nameTxt = self:Create("TextLabel", {
-					Position = UDim2.fromOffset(7, 0),
-					Size = UDim2.new(1, -80, 1, 0),
-					BackgroundTransparency = 1,
-					Text = tostring(mod.Name or "unknown"),
-					TextXAlignment = Enum.TextXAlignment.Left,
-					TextYAlignment = Enum.TextYAlignment.Center,
-					TextTruncate = Enum.TextTruncate.AtEnd,
-					TextSize = self.ThemeSettings.TextSize,
-					TextColor3 = isSel and self.Theme["accent"] or self.Theme["active text"],
-				}, rowBtn)
-				self:RegisterFontTarget(nameTxt)
-
-				local roleStr = tostring(mod.Role or "mod")
-				local roleLower = string.lower(roleStr)
-				local badgeCol = Color3.fromRGB(235, 95, 95)
-				if roleLower:find("owner") or roleLower:find("dev") or roleLower:find("admin") then
-					badgeCol = Color3.fromRGB(235, 95, 95)
-				elseif roleLower:find("mod") or roleLower:find("staff") or roleLower:find("helper") then
-					badgeCol = Color3.fromRGB(238, 164, 40)
-				else
-					badgeCol = self.Theme["accent"]
-				end
-
-				local badgeTxt = self:Create("TextLabel", {
-					AnchorPoint = Vector2.new(1, 0),
-					Position = UDim2.new(1, -6, 0, 0),
-					Size = UDim2.fromOffset(70, 19),
-					BackgroundTransparency = 1,
-					Text = roleStr,
-					TextXAlignment = Enum.TextXAlignment.Right,
-					TextYAlignment = Enum.TextYAlignment.Center,
-					TextTruncate = Enum.TextTruncate.AtEnd,
-					TextSize = 11,
-					TextColor3 = badgeCol,
-				}, rowBtn)
-				self:RegisterFontTarget(badgeTxt)
-
-				rowBtn.MouseButton1Click:Connect(function()
-					selectedMod = mod
-					refreshMods()
-				end)
+			local roleStr = tostring(mod.Role or "mod")
+			local roleLower = string.lower(roleStr)
+			local roleCol = self.Theme["accent"]
+			if roleLower:find("owner") or roleLower:find("dev") or roleLower:find("admin") then
+				roleCol = Color3.fromRGB(235, 95, 95)
+			elseif roleLower:find("mod") or roleLower:find("staff") or roleLower:find("helper") then
+				roleCol = Color3.fromRGB(238, 164, 40)
 			end
+
+			local roleLbl = self:Create("TextLabel", {
+				AnchorPoint = Vector2.new(1, 0),
+				Position = UDim2.fromScale(1, 0),
+				Size = UDim2.new(0, 54, 1, 0),
+				BackgroundTransparency = 1,
+				Text = roleStr,
+				TextXAlignment = Enum.TextXAlignment.Right,
+				TextYAlignment = Enum.TextYAlignment.Center,
+				TextTruncate = Enum.TextTruncate.AtEnd,
+				TextSize = self.ThemeSettings.TextSize,
+				TextColor3 = roleCol,
+				ZIndex = 18,
+			}, row)
+			self:RegisterFontTarget(roleLbl)
 		end
 
-		if visibleCount == 0 then
+		if count == 0 then
 			local emptyLbl = self:Create("TextLabel", {
-				Size = UDim2.new(1, 0, 0, 150),
+				Size = UDim2.new(1, 0, 0, 15),
 				BackgroundTransparency = 1,
-				Text = total == 0 and "no moderators detected" or "no matching moderators",
+				Text = "no moderators",
 				TextXAlignment = Enum.TextXAlignment.Center,
 				TextYAlignment = Enum.TextYAlignment.Center,
 				TextSize = self.ThemeSettings.TextSize,
-			}, scroll)
-			self:RegisterTheme(emptyLbl, "TextColor3", "separator")
+				TextColor3 = self.Theme["separator"],
+				ZIndex = 18,
+			}, listHolder)
 			self:RegisterFontTarget(emptyLbl)
+			count = 1
 		end
+
+		local newH = count * 17 + 55
+		shell.Size = Vector2.new(width, newH)
+		shell.Frame.Size = UDim2.fromOffset(width, newH)
 	end
-
-	modSpectateRow = sec:Button({
-		Name = "Spectate",
-		Callback = function()
-			if self._SpectatingPlayer then
-				stopModSpectate(false)
-				return
-			end
-			local plr = resolveModPlayer(selectedMod)
-			if not plr or plr == LocalPlayer then
-				self:Notify({ Title = self.Name, Description = "select a moderator in server", Duration = 2.2 })
-				return
-			end
-			local hum = plr.Character and plr.Character:FindFirstChildOfClass("Humanoid")
-			if hum and workspace.CurrentCamera then
-				workspace.CurrentCamera.CameraSubject = hum
-			end
-			self._SpectatingPlayer = plr
-			if self._SpectateButtons then
-				for _, sb in ipairs(self._SpectateButtons) do
-					sb:SetText("Unspectate")
-				end
-			else
-				modSpectateRow:SetText("Unspectate")
-			end
-			self:Notify({ Title = self.Name, Description = "spectating: " .. plr.Name, Duration = 2.2 })
-			if self.OnModAction then
-				task.spawn(self.OnModAction, "spectate", selectedMod)
-			end
-		end,
-	}):Button({
-		Name = "Copy UserID",
-		Callback = function()
-			if selectedMod and selectedMod.UserId and selectedMod.UserId ~= 0 then
-				if type(setclipboard) == "function" then
-					pcall(setclipboard, tostring(selectedMod.UserId))
-				end
-				self:Notify({ Title = self.Name, Description = "copied id: " .. tostring(selectedMod.UserId), Duration = 2.5 })
-			else
-				self:Notify({ Title = self.Name, Description = "select a moderator first", Duration = 2.0 })
-			end
-		end,
-	})
-
-	self._SpectateButtons = self._SpectateButtons or {}
-	table.insert(self._SpectateButtons, modSpectateRow)
-	if self._SpectatingPlayer then
-		modSpectateRow:SetText("Unspectate")
-	end
-
-	sec:Button({
-		Name = "Refresh",
-		Callback = function()
-			if self.OnModRefresh then
-				task.spawn(self.OnModRefresh)
-			end
-			refreshMods()
-			self:Notify({ Title = self.Name, Description = "refreshed moderator list", Duration = 2.0 })
-		end,
-	}):Button({
-		Name = "Clear",
-		Confirm = true,
-		Callback = function()
-			selectedMod = nil
-			self:ClearModerators()
-			self:Notify({ Title = self.Name, Description = "cleared moderator list", Duration = 2.0 })
-		end,
-	})
-
-	self:AddConnection(Players.PlayerRemoving, function(plr)
-		if self._SpectatingPlayer == plr then
-			stopModSpectate(false)
-		end
-		if selectedMod and (selectedMod.Player == plr or selectedMod.UserId == plr.UserId) then
-			selectedMod = nil
-		end
-	end)
 
 	self.RefreshModList = refreshMods
+
+	table.insert(self.ThemeRegistry, {
+		Object = shell.Frame,
+		Property = "BorderSizePixel",
+		Key = function()
+			refreshMods()
+			return 0
+		end,
+	})
+
 	refreshMods()
+	if self.DeckSyncState then
+		self.DeckSyncState("mod list", shell.IsOpen)
+	end
 	self.ModListWindow = shell
 	return shell
+end
+
+function Library:SetModListVisible(state)
+	self.ThemeSettings.ModListVisible = not not state
+	if self.ModListWindow then
+		self.ModListWindow:SetVisible(self.ThemeSettings.ModListVisible)
+	end
 end
 
 function Library:CreateCloudWindow()
@@ -7204,6 +7046,7 @@ function Library:Window(opts)
 	self:CreateDeck()
 	self:CreateEspPreview()
 	self:CreateKeybindList()
+	self:CreateModListWindow()
 
 	if autoShow then
 		task.defer(function()
