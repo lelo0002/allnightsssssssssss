@@ -1,4 +1,4 @@
---3
+--4
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
@@ -1101,18 +1101,13 @@ function Library:CreateWindowShell(opts)
 		_WellAlpha = (opts.DefaultOpen ~= false) and 1 or 0,
 		_ContentAlpha = (opts.DefaultOpen ~= false) and 1 or 0,
 		_LogoAlpha = 0,
-		_DragProgress = 0,
 		_Dragging = false,
-		_DragVisual = false,
-		_ExternalDrag = false,
-		_DragAnimating = false,
 		_FadeMap = {},
 		_FadeList = {},
 		UseOpeningLogo = opts.UseOpeningLogo == true,
 		OnStateChanged = opts.OnStateChanged,
 		OnMoved = opts.OnMoved,
 		OnResized = opts.OnResized,
-		OnDragStateChanged = opts.OnDragStateChanged,
 		SlideOffset = opts.SlideOffset or 0,
 		_BasePos = startPos,
 		_Animating = false,
@@ -1222,9 +1217,9 @@ function Library:CreateWindowShell(opts)
 		BottomKey = "child bottom",
 		ZIndex = (opts.ZIndex or 12) + 1,
 	})
-	self:RegisterFade(shell, wellOuter, "well")
-	self:RegisterFade(shell, wellInner, "well")
-	self:RegisterFade(shell, wellFill, "well")
+	self:RegisterFade(shell, wellOuter, "bg")
+	self:RegisterFade(shell, wellInner, "bg")
+	self:RegisterFade(shell, wellFill, "bg")
 
 	local contentHolder = self:Create("Frame", {
 		Name = "Content",
@@ -1234,21 +1229,30 @@ function Library:CreateWindowShell(opts)
 		ZIndex = (opts.ZIndex or 12) + 2,
 	}, wellFill)
 
-	local logoSize = math.clamp(math.floor(math.min(size.X, size.Y) * 0.25), 34, 72)
-	local logoImage = self:Create("ImageLabel", {
-		Name = "CenterLogo",
-		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.fromScale(0.5, 0.5),
-		Size = UDim2.fromOffset(logoSize, logoSize),
-		BackgroundTransparency = 1,
-		Image = self.LogoId,
-		ImageTransparency = 0,
-		ScaleType = Enum.ScaleType.Fit,
-		ZIndex = (opts.ZIndex or 12) + 6,
-	}, fill)
-	self:RegisterFade(shell, logoImage, "logo")
-	shell.LogoImage = logoImage
-	shell._BaseLogoSize = logoSize
+	local logoHolder, logoMain, logoShadow
+	if opts.UseOpeningLogo then
+		local logoSize = math.clamp(math.floor(math.min(size.X, size.Y) * 0.22), 54, 96)
+		local logoTextSize = math.floor(logoSize * 0.82)
+		logoHolder, logoMain, logoShadow = self:CreateLogoGlyph(fill, {
+			Name = "CenterLogo",
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.fromScale(0.5, 0.5),
+			Width = logoSize,
+			Height = logoSize,
+			TextSize = logoTextSize,
+			Letter = "C",
+			ZIndex = (opts.ZIndex or 12) + 6,
+		})
+		logoHolder:SetAttribute("NoAutoFade", true)
+		logoMain:SetAttribute("NoAutoFade", true)
+		logoShadow:SetAttribute("NoAutoFade", true)
+		self:RegisterFade(shell, logoMain, "logo")
+		self:RegisterFade(shell, logoShadow, "logo")
+		shell.LogoGlyph = logoHolder
+		shell.LogoMain = logoMain
+		shell.LogoShadow = logoShadow
+		shell._BaseLogoTextSize = logoTextSize
+	end
 
 	shell.Header = header
 	shell.TitleLabel = titleLabel
@@ -1257,7 +1261,7 @@ function Library:CreateWindowShell(opts)
 	shell.WellFill = wellFill
 
 	self:AddConnection(fill.DescendantAdded, function(desc)
-		if desc == logoImage or desc == outer or desc == inner or desc == fill or desc == glowImg or desc == wellOuter or desc == wellInner or desc == wellFill then
+		if desc == logoHolder or desc == logoMain or desc == logoShadow or desc == outer or desc == inner or desc == fill or desc == glowImg or desc == wellOuter or desc == wellInner or desc == wellFill then
 			return
 		end
 		if desc:GetAttribute("NoAutoFade") then
@@ -1265,15 +1269,6 @@ function Library:CreateWindowShell(opts)
 		end
 		self:RegisterFade(shell, desc, "content")
 	end)
-
-	function shell:SetExternalDrag(active)
-		active = not not active
-		if self._ExternalDrag == active then
-			return
-		end
-		self._ExternalDrag = active
-		self._DragAnimating = true
-	end
 
 	if opts.Draggable ~= false then
 		local dragStart
@@ -1283,7 +1278,6 @@ function Library:CreateWindowShell(opts)
 			if input.UserInputType == Enum.UserInputType.MouseButton1 then
 				self:CloseAllPopups()
 				shell._Dragging = true
-				shell._DragVisual = false
 				dragStart = self:GetMouseLocation()
 				startPosVec = Vector2.new(outer.Position.X.Offset, outer.Position.Y.Offset)
 			end
@@ -1293,36 +1287,19 @@ function Library:CreateWindowShell(opts)
 			if shell._Dragging and input.UserInputType == Enum.UserInputType.MouseMovement then
 				local cur = self:GetMouseLocation()
 				local delta = cur - dragStart
-				if not shell._DragVisual and delta.Magnitude >= 3 then
-					shell._DragVisual = true
-					shell._DragAnimating = true
-					if shell.OnDragStateChanged then
-						shell.OnDragStateChanged(true)
-					end
-				end
-				if shell._DragVisual then
-					local nx = math.floor(startPosVec.X + delta.X)
-					local ny = math.floor(startPosVec.Y + delta.Y)
-					shell._BasePos = Vector2.new(nx, ny)
-					outer.Position = UDim2.fromOffset(nx, ny)
-					if shell.OnMoved then
-						shell.OnMoved(shell._BasePos)
-					end
+				local nx = math.floor(startPosVec.X + delta.X)
+				local ny = math.floor(startPosVec.Y + delta.Y)
+				shell._BasePos = Vector2.new(nx, ny)
+				outer.Position = UDim2.fromOffset(nx, ny)
+				if shell.OnMoved then
+					shell.OnMoved(shell._BasePos)
 				end
 			end
 		end)
 
 		self:AddConnection(UserInputService.InputEnded, function(input)
 			if input.UserInputType == Enum.UserInputType.MouseButton1 and shell._Dragging then
-				local wasVisual = shell._DragVisual
 				shell._Dragging = false
-				shell._DragVisual = false
-				if wasVisual then
-					shell._DragAnimating = true
-					if shell.OnDragStateChanged then
-						shell.OnDragStateChanged(false)
-					end
-				end
 			end
 		end)
 	end
@@ -1409,7 +1386,11 @@ function Library:CreateWindowShell(opts)
 				local newH = math.clamp(math.floor(startSz.Y + delta.Y), minSz.Y, maxH)
 				shell.Size = Vector2.new(newW, newH)
 				outer.Size = UDim2.fromOffset(newW, newH)
-				shell._BaseLogoSize = math.clamp(math.floor(math.min(newW, newH) * 0.25), 34, 72)
+				if shell.LogoGlyph then
+					local ls = math.clamp(math.floor(math.min(newW, newH) * 0.22), 54, 96)
+					shell.LogoGlyph.Size = UDim2.fromOffset(ls, ls)
+					shell._BaseLogoTextSize = math.floor(ls * 0.82)
+				end
 				if shell.OnMoved then
 					shell.OnMoved(shell._BasePos)
 				end
@@ -1449,25 +1430,13 @@ function Library:CreateWindowShell(opts)
 	end
 
 	function shell:StepAnimation(dt)
-		if not self._Animating and not self._DragAnimating then
+		if not self._Animating then
 			return
 		end
 		local speed = math.max(0.2, Library.ThemeSettings.FadeSpeed)
-		if self._Animating then
-			local duration = (self.UseOpeningLogo and 0.38 or 0.20) / speed
-			local dir = self.IsOpen and 1 or -1
-			self._Progress = math.clamp(self._Progress + (dt / duration) * dir, 0, 1)
-		end
-
-		local dragActive = self._DragVisual or self._ExternalDrag
-		if self._DragAnimating then
-			local dragDur = (dragActive and 0.18 or 0.20) / speed
-			local dragDir = dragActive and 1 or -1
-			self._DragProgress = math.clamp(self._DragProgress + (dt / dragDur) * dragDir, 0, 1)
-			if (dragActive and self._DragProgress >= 1) or (not dragActive and self._DragProgress <= 0) then
-				self._DragAnimating = false
-			end
-		end
+		local duration = (self.UseOpeningLogo and 0.38 or 0.20) / speed
+		local dir = self.IsOpen and 1 or -1
+		self._Progress = math.clamp(self._Progress + (dt / duration) * dir, 0, 1)
 
 		local p = self._Progress
 		local bgA, contentA, logoA
@@ -1491,34 +1460,22 @@ function Library:CreateWindowShell(opts)
 			logoA = 0
 		end
 
-		local dp = self._DragProgress
-		local dragEased = dp * dp * (3 - 2 * dp)
-		local finalBgA = bgA * (1 - 0.78 * dragEased)
-		local finalWellA = bgA * (1 - dragEased)
-		local finalContentA = contentA * (1 - dragEased)
-		local finalLogoA = math.max(logoA * 0.94, bgA * dragEased * 0.84)
-
-		if self.LogoImage then
-			local baseSz = self._BaseLogoSize or 64
-			local scaleMult = 1
-			if dp > 0 then
-				scaleMult = 0.90 + 0.10 * dragEased
-			elseif self.UseOpeningLogo then
-				scaleMult = 0.85 + 0.18 * p
-			end
-			local s = math.floor(baseSz * scaleMult)
-			self.LogoImage.Size = UDim2.fromOffset(s, s)
+		if self.LogoMain and self.LogoShadow then
+			local baseSz = self._BaseLogoTextSize or 68
+			local sz = math.floor(baseSz * (0.86 + 0.16 * p))
+			self.LogoMain.TextSize = sz
+			self.LogoShadow.TextSize = sz
 		end
 
-		Library:ApplyPanelAlpha(self, finalBgA, finalContentA, finalLogoA, finalWellA)
+		Library:ApplyPanelAlpha(self, bgA, contentA, logoA)
 
-		if self.SlideOffset ~= 0 and self._Animating then
+		if self.SlideOffset ~= 0 then
 			local slideP = 1 - (1 - p) * (1 - p)
 			local offsetX = math.floor((1 - slideP) * self.SlideOffset)
 			self.Frame.Position = UDim2.fromOffset(self._BasePos.X + offsetX, self._BasePos.Y)
 		end
 
-		if self._Animating and ((self.IsOpen and p >= 1) or (not self.IsOpen and p <= 0)) then
+		if (self.IsOpen and p >= 1) or (not self.IsOpen and p <= 0) then
 			self._Animating = false
 			if not self.IsOpen then
 				self.Frame.Visible = false
@@ -5133,16 +5090,9 @@ function Library:CreateDeck()
 		SortOrder = Enum.SortOrder.LayoutOrder,
 	}, fill)
 
-	local deckBgFade = {
-		{ Obj = outer, Prop = "BackgroundTransparency", Base = 0, DragMin = 0.22 },
-		{ Obj = inner, Prop = "BackgroundTransparency", Base = 0, DragMin = 0.22 },
-		{ Obj = fill, Prop = "BackgroundTransparency", Base = 0, DragMin = 0.22 },
-		{ Obj = topLine, Prop = "BackgroundTransparency", Base = 0, DragMin = 0.35 },
-	}
-	local deckContentFade = {}
 	local deckButtonBoxes = {}
 
-	local _, logoMain, logoShadow = self:CreateLogoGlyph(fill, {
+	self:CreateLogoGlyph(fill, {
 		Name = "LogoSlot",
 		Width = 20,
 		Height = 20,
@@ -5150,20 +5100,6 @@ function Library:CreateDeck()
 		Letter = "C",
 		LayoutOrder = 1,
 		ZIndex = 4,
-	})
-	table.insert(deckContentFade, { Obj = logoMain, Prop = "TextTransparency", Base = 0 })
-	table.insert(deckContentFade, { Obj = logoShadow, Prop = "TextTransparency", Base = 0.45 })
-
-	local _, dragMain, dragShadow = self:CreateLogoGlyph(inner, {
-		Name = "DragLogoGlyph",
-		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.fromScale(0.5, 0.5),
-		Width = 24,
-		Height = 22,
-		TextSize = 19,
-		Letter = "C",
-		InitialTransparency = 1,
-		ZIndex = 10,
 	})
 
 	local titleStr = self.Name
@@ -5191,7 +5127,6 @@ function Library:CreateDeck()
 			ZIndex = 4,
 		}, waveContainer)
 		self:RegisterFontTarget(chLbl)
-		table.insert(deckContentFade, { Obj = chLbl, Prop = "TextTransparency", Base = 0 })
 		table.insert(waveChars, { Label = chLbl, BaseX = charX, Index = i })
 		charX += cw
 	end
@@ -5210,7 +5145,6 @@ function Library:CreateDeck()
 		}, fill)
 		self:RegisterTheme(s, "TextColor3", "separator")
 		self:RegisterFontTarget(s)
-		table.insert(deckContentFade, { Obj = s, Prop = "TextTransparency", Base = 0 })
 		return s
 	end
 
@@ -5228,7 +5162,6 @@ function Library:CreateDeck()
 	}, fill)
 	self:RegisterTheme(dateLbl, "TextColor3", "active text")
 	self:RegisterFontTarget(dateLbl)
-	table.insert(deckContentFade, { Obj = dateLbl, Prop = "TextTransparency", Base = 0 })
 
 	makeSlash(5)
 
@@ -5244,7 +5177,6 @@ function Library:CreateDeck()
 	}, fill)
 	self:RegisterTheme(timeLbl, "TextColor3", "active text")
 	self:RegisterFontTarget(timeLbl)
-	table.insert(deckContentFade, { Obj = timeLbl, Prop = "TextTransparency", Base = 0 })
 
 	makeSlash(7)
 
@@ -5286,10 +5218,6 @@ function Library:CreateDeck()
 		}, bOuter)
 
 		table.insert(deckButtonBoxes, bOuter)
-		table.insert(deckContentFade, { Obj = bOuter, Prop = "BackgroundTransparency", Base = 0 })
-		table.insert(deckContentFade, { Obj = bInner, Prop = "BackgroundTransparency", Base = 0 })
-		table.insert(deckContentFade, { Obj = bFill, Prop = "BackgroundTransparency", Base = 0 })
-		table.insert(deckContentFade, { Obj = bLbl, Prop = "TextTransparency", Base = 0 })
 
 		local entry = {
 			Id = def.Id,
@@ -5397,8 +5325,6 @@ function Library:CreateDeck()
 	end
 
 	local dragging = false
-	local dragVisual = false
-	local deckDragProgress = 0
 	local dragStart, startPos
 
 	local function isOverDeckButton(screenPt)
@@ -5422,7 +5348,6 @@ function Library:CreateDeck()
 				return
 			end
 			dragging = true
-			dragVisual = false
 			dragStart = mPos
 			if outer.AnchorPoint.X ~= 0 then
 				local screenPos = outer.AbsolutePosition - deckGui.AbsolutePosition
@@ -5438,45 +5363,20 @@ function Library:CreateDeck()
 	end)
 	self:AddConnection(UserInputService.InputChanged, function(inp)
 		if dragging and inp.UserInputType == Enum.UserInputType.MouseMovement then
-			local cur = UserInputService:GetMouseLocation()
-			local delta = cur - dragStart
-			if not dragVisual and delta.Magnitude >= 3 then
-				dragVisual = true
-			end
-			if dragVisual then
-				outer.Position = UDim2.fromOffset(math.floor(startPos.X + delta.X), math.floor(startPos.Y + delta.Y))
-			end
+			local delta = UserInputService:GetMouseLocation() - dragStart
+			outer.Position = UDim2.fromOffset(math.floor(startPos.X + delta.X), math.floor(startPos.Y + delta.Y))
 		end
 	end)
 	self:AddConnection(UserInputService.InputEnded, function(inp)
 		if inp.UserInputType == Enum.UserInputType.MouseButton1 and dragging then
 			dragging = false
-			dragVisual = false
 		end
 	end)
 
 	local lastSec = ""
-	self:AddConnection(RunService.RenderStepped, function(dt)
+	self:AddConnection(RunService.RenderStepped, function()
 		if not outer or not outer.Parent or not deckGui.Enabled then
 			return
-		end
-		local targetDrag = dragVisual and 1 or 0
-		if deckDragProgress ~= targetDrag then
-			local speed = math.max(0.2, self.ThemeSettings.FadeSpeed)
-			local dur = (dragVisual and 0.18 or 0.20) / speed
-			local dir = dragVisual and 1 or -1
-			deckDragProgress = math.clamp(deckDragProgress + (dt / dur) * dir, 0, 1)
-			local d = deckDragProgress * deckDragProgress * (3 - 2 * deckDragProgress)
-			local contentA = 1 - d
-			for _, item in ipairs(deckBgFade) do
-				local a = 1 - (1 - item.DragMin) * d
-				item.Obj[item.Prop] = math.clamp(1 - (1 - item.Base) * a, 0, 1)
-			end
-			for _, item in ipairs(deckContentFade) do
-				item.Obj[item.Prop] = math.clamp(1 - (1 - item.Base) * contentA, 0, 1)
-			end
-			dragMain.TextTransparency = math.clamp(1 - 0.92 * d, 0, 1)
-			dragShadow.TextTransparency = math.clamp(1 - 0.50 * d, 0, 1)
 		end
 		local t = os.clock()
 		local sec = os.date("%H:%M:%S")
@@ -6811,11 +6711,6 @@ function Library:Window(opts)
 		OnMoved = function(newBasePos)
 			if self.EspPreviewWindow then
 				self.EspPreviewWindow:SyncPositionToMain(newBasePos)
-			end
-		end,
-		OnDragStateChanged = function(isDragging)
-			if self.EspPreviewWindow and self.EspPreviewWindow.IsOpen then
-				self.EspPreviewWindow:SetExternalDrag(isDragging)
 			end
 		end,
 	})
