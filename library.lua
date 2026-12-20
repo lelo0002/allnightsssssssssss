@@ -1,4 +1,4 @@
---2
+--3
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
@@ -558,7 +558,7 @@ function Library:RegisterFade(panel, obj, role)
 	}
 	panel._FadeMap[obj] = record
 	table.insert(panel._FadeList, record)
-	local alpha = (record.Role == "bg") and panel._BgAlpha or ((record.Role == "logo") and panel._LogoAlpha or panel._ContentAlpha)
+	local alpha = (record.Role == "bg") and panel._BgAlpha or ((record.Role == "well") and (panel._WellAlpha or panel._BgAlpha) or ((record.Role == "logo") and panel._LogoAlpha or panel._ContentAlpha))
 	for prop, base in pairs(props) do
 		obj[prop] = math.clamp(1 - (1 - base) * alpha, 0, 1)
 	end
@@ -578,12 +578,13 @@ function Library:SetFadeBase(panel, obj, prop, newBase)
 		return
 	end
 	rec.Props[prop] = newBase
-	local alpha = (rec.Role == "bg") and panel._BgAlpha or ((rec.Role == "logo") and panel._LogoAlpha or panel._ContentAlpha)
+	local alpha = (rec.Role == "bg") and panel._BgAlpha or ((rec.Role == "well") and (panel._WellAlpha or panel._BgAlpha) or ((rec.Role == "logo") and panel._LogoAlpha or panel._ContentAlpha))
 	obj[prop] = math.clamp(1 - (1 - newBase) * alpha, 0, 1)
 end
 
-function Library:ApplyPanelAlpha(panel, bgAlpha, contentAlpha, logoAlpha)
+function Library:ApplyPanelAlpha(panel, bgAlpha, contentAlpha, logoAlpha, wellAlpha)
 	panel._BgAlpha = bgAlpha
+	panel._WellAlpha = wellAlpha ~= nil and wellAlpha or bgAlpha
 	panel._ContentAlpha = contentAlpha
 	panel._LogoAlpha = logoAlpha or 0
 	local list = panel._FadeList
@@ -596,12 +597,69 @@ function Library:ApplyPanelAlpha(panel, bgAlpha, contentAlpha, logoAlpha)
 			end
 			table.remove(list, i)
 		else
-			local a = (rec.Role == "bg") and bgAlpha or ((rec.Role == "logo") and panel._LogoAlpha or contentAlpha)
+			local a = (rec.Role == "bg") and bgAlpha or ((rec.Role == "well") and panel._WellAlpha or ((rec.Role == "logo") and panel._LogoAlpha or contentAlpha))
 			for prop, base in pairs(rec.Props) do
 				obj[prop] = math.clamp(1 - (1 - base) * a, 0, 1)
 			end
 		end
 	end
+end
+
+function Library:CreateLogoGlyph(parent, opts)
+	opts = opts or {}
+	local slotW = opts.Width or opts.Size or 20
+	local slotH = opts.Height or opts.Size or 20
+	local textSize = opts.TextSize or 18
+	local z = opts.ZIndex or 4
+
+	local holder = self:Create("Frame", {
+		Name = opts.Name or "LogoGlyph",
+		AnchorPoint = opts.AnchorPoint or Vector2.new(0, 0),
+		Position = opts.Position or UDim2.fromOffset(0, 0),
+		Size = UDim2.fromOffset(slotW, slotH),
+		BackgroundTransparency = 1,
+		LayoutOrder = opts.LayoutOrder or 0,
+		ZIndex = z,
+	}, parent)
+
+	local shadow = self:Create("TextLabel", {
+		Name = "GlyphShadow",
+		Position = UDim2.fromOffset(1, 1),
+		Size = UDim2.fromScale(1, 1),
+		BackgroundTransparency = 1,
+		Text = opts.Letter or "C",
+		Font = Enum.Font.Michroma,
+		TextSize = textSize,
+		TextColor3 = Color3.new(0, 0, 0),
+		TextTransparency = opts.InitialTransparency or 0.45,
+		TextXAlignment = Enum.TextXAlignment.Center,
+		TextYAlignment = Enum.TextYAlignment.Center,
+		ZIndex = z,
+	}, holder)
+
+	local main = self:Create("TextLabel", {
+		Name = "GlyphMain",
+		Position = UDim2.fromOffset(0, 0),
+		Size = UDim2.fromScale(1, 1),
+		BackgroundTransparency = 1,
+		Text = opts.Letter or "C",
+		Font = Enum.Font.Michroma,
+		TextSize = textSize,
+		TextColor3 = Color3.new(1, 1, 1),
+		TextTransparency = opts.InitialTransparency or 0,
+		TextXAlignment = Enum.TextXAlignment.Center,
+		TextYAlignment = Enum.TextYAlignment.Center,
+		ZIndex = z + 1,
+	}, holder)
+
+	local grad = self:Create("UIGradient", {
+		Rotation = 55,
+	}, main)
+	self:RegisterGradient(grad, function(t)
+		return t["shine"]:Lerp(t["accent"], 0.22)
+	end, "accent")
+
+	return holder, main, shadow, grad
 end
 
 function Library:CreateBox(parent, opts)
@@ -866,10 +924,10 @@ function Library:InitRoot()
 	}, self.PopupLayer)
 
 	self.PopupClickCatcher.MouseButton1Down:Connect(function()
-		self:CloseAllPopups()
+		self:HandleGlobalClick()
 	end)
 	self.PopupClickCatcher.MouseButton2Down:Connect(function()
-		self:CloseAllPopups()
+		self:HandleGlobalClick()
 	end)
 
 	self.NotifyLayer = self:Create("Frame", {
@@ -943,6 +1001,14 @@ function Library:GetMouseLocation()
 	return loc / scale
 end
 
+function Library:GetScreenPos(guiObj)
+	local scale = (self.ScaleObj and self.ScaleObj.Scale) or 1
+	if self.PopupLayer and self.PopupLayer.Parent then
+		return (guiObj.AbsolutePosition - self.PopupLayer.AbsolutePosition) / scale
+	end
+	return (guiObj.AbsolutePosition + GuiService:GetGuiInset()) / scale
+end
+
 function Library:SyncPopupCatcher()
 	if self.PopupClickCatcher then
 		self.PopupClickCatcher.Visible = (#self.ActiveDropdowns > 0)
@@ -988,7 +1054,7 @@ end
 function Library:CreateWindowShell(opts)
 	self:InitRoot()
 	opts = opts or {}
-	local size = opts.Size or Vector2.new(560, 510)
+	local size = opts.Size or Vector2.new(630, 515)
 	local startPos = opts.Position
 	if not startPos then
 		local vp = self:GetViewportSize()
@@ -1032,16 +1098,21 @@ function Library:CreateWindowShell(opts)
 		IsOpen = opts.DefaultOpen ~= false,
 		_Progress = (opts.DefaultOpen ~= false) and 1 or 0,
 		_BgAlpha = (opts.DefaultOpen ~= false) and 1 or 0,
+		_WellAlpha = (opts.DefaultOpen ~= false) and 1 or 0,
 		_ContentAlpha = (opts.DefaultOpen ~= false) and 1 or 0,
 		_LogoAlpha = 0,
 		_DragProgress = 0,
 		_Dragging = false,
+		_DragVisual = false,
+		_ExternalDrag = false,
 		_DragAnimating = false,
 		_FadeMap = {},
 		_FadeList = {},
 		UseOpeningLogo = opts.UseOpeningLogo == true,
 		OnStateChanged = opts.OnStateChanged,
 		OnMoved = opts.OnMoved,
+		OnResized = opts.OnResized,
+		OnDragStateChanged = opts.OnDragStateChanged,
 		SlideOffset = opts.SlideOffset or 0,
 		_BasePos = startPos,
 		_Animating = false,
@@ -1134,7 +1205,7 @@ function Library:CreateWindowShell(opts)
 	local accentOuter, accentBar = self:CreateAccentLine(
 		fill,
 		UDim2.fromOffset(6, 25),
-		UDim2.new(1, -12, 0, 3),
+		UDim2.new(1, -12, 0, 4),
 		(opts.ZIndex or 12) + 2,
 		true
 	)
@@ -1143,17 +1214,17 @@ function Library:CreateWindowShell(opts)
 
 	local wellOuter, wellInner, wellFill = self:CreateBox(fill, {
 		Name = "ContentWell",
-		Position = UDim2.fromOffset(6, 32),
-		Size = UDim2.new(1, -12, 1, -38),
+		Position = UDim2.fromOffset(6, 33),
+		Size = UDim2.new(1, -12, 1, -39),
 		TopKey = function(t)
 			return t["child bottom"]:Lerp(t["container top"], 0.35)
 		end,
 		BottomKey = "child bottom",
 		ZIndex = (opts.ZIndex or 12) + 1,
 	})
-	self:RegisterFade(shell, wellOuter, "bg")
-	self:RegisterFade(shell, wellInner, "bg")
-	self:RegisterFade(shell, wellFill, "bg")
+	self:RegisterFade(shell, wellOuter, "well")
+	self:RegisterFade(shell, wellInner, "well")
+	self:RegisterFade(shell, wellFill, "well")
 
 	local contentHolder = self:Create("Frame", {
 		Name = "Content",
@@ -1163,7 +1234,7 @@ function Library:CreateWindowShell(opts)
 		ZIndex = (opts.ZIndex or 12) + 2,
 	}, wellFill)
 
-	local logoSize = math.clamp(math.floor(math.min(size.X, size.Y) * 0.34), 44, 112)
+	local logoSize = math.clamp(math.floor(math.min(size.X, size.Y) * 0.25), 34, 72)
 	local logoImage = self:Create("ImageLabel", {
 		Name = "CenterLogo",
 		AnchorPoint = Vector2.new(0.5, 0.5),
@@ -1195,6 +1266,15 @@ function Library:CreateWindowShell(opts)
 		self:RegisterFade(shell, desc, "content")
 	end)
 
+	function shell:SetExternalDrag(active)
+		active = not not active
+		if self._ExternalDrag == active then
+			return
+		end
+		self._ExternalDrag = active
+		self._DragAnimating = true
+	end
+
 	if opts.Draggable ~= false then
 		local dragStart
 		local startPosVec
@@ -1203,7 +1283,7 @@ function Library:CreateWindowShell(opts)
 			if input.UserInputType == Enum.UserInputType.MouseButton1 then
 				self:CloseAllPopups()
 				shell._Dragging = true
-				shell._DragAnimating = true
+				shell._DragVisual = false
 				dragStart = self:GetMouseLocation()
 				startPosVec = Vector2.new(outer.Position.X.Offset, outer.Position.Y.Offset)
 			end
@@ -1213,20 +1293,136 @@ function Library:CreateWindowShell(opts)
 			if shell._Dragging and input.UserInputType == Enum.UserInputType.MouseMovement then
 				local cur = self:GetMouseLocation()
 				local delta = cur - dragStart
-				local nx = math.floor(startPosVec.X + delta.X)
-				local ny = math.floor(startPosVec.Y + delta.Y)
-				shell._BasePos = Vector2.new(nx, ny)
-				outer.Position = UDim2.fromOffset(nx, ny)
-				if shell.OnMoved then
-					shell.OnMoved(shell._BasePos)
+				if not shell._DragVisual and delta.Magnitude >= 3 then
+					shell._DragVisual = true
+					shell._DragAnimating = true
+					if shell.OnDragStateChanged then
+						shell.OnDragStateChanged(true)
+					end
+				end
+				if shell._DragVisual then
+					local nx = math.floor(startPosVec.X + delta.X)
+					local ny = math.floor(startPosVec.Y + delta.Y)
+					shell._BasePos = Vector2.new(nx, ny)
+					outer.Position = UDim2.fromOffset(nx, ny)
+					if shell.OnMoved then
+						shell.OnMoved(shell._BasePos)
+					end
 				end
 			end
 		end)
 
 		self:AddConnection(UserInputService.InputEnded, function(input)
 			if input.UserInputType == Enum.UserInputType.MouseButton1 and shell._Dragging then
+				local wasVisual = shell._DragVisual
 				shell._Dragging = false
-				shell._DragAnimating = true
+				shell._DragVisual = false
+				if wasVisual then
+					shell._DragAnimating = true
+					if shell.OnDragStateChanged then
+						shell.OnDragStateChanged(false)
+					end
+				end
+			end
+		end)
+	end
+
+	if opts.Resizable then
+		local minSz = opts.MinSize or Vector2.new(440, 340)
+		local resizeBtn = self:Create("TextButton", {
+			Name = "ResizeGrip",
+			AnchorPoint = Vector2.new(1, 1),
+			Position = UDim2.new(1, -1, 1, -1),
+			Size = UDim2.fromOffset(14, 14),
+			BackgroundTransparency = 1,
+			Text = "",
+			AutoButtonColor = false,
+			ZIndex = (opts.ZIndex or 12) + 8,
+		}, fill)
+
+		local gripDots = {}
+		local dotCoords = {
+			{ 9, 1 },
+			{ 5, 5 }, { 9, 5 },
+			{ 1, 9 }, { 5, 9 }, { 9, 9 },
+		}
+		for _, pt in ipairs(dotCoords) do
+			local dot = self:Create("Frame", {
+				Position = UDim2.fromOffset(pt[1], pt[2]),
+				Size = UDim2.fromOffset(2, 2),
+				BorderSizePixel = 0,
+				ZIndex = (opts.ZIndex or 12) + 9,
+			}, resizeBtn)
+			table.insert(gripDots, dot)
+		end
+
+		local resizing = false
+		local resizeHover = false
+		local resizeStart
+		local startSz
+
+		local function syncGripColor()
+			local target = (resizing or resizeHover) and self.Theme["accent"] or self.Theme["separator"]
+			for _, d in ipairs(gripDots) do
+				self:Tween(d, TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+					BackgroundColor3 = target,
+				})
+			end
+		end
+		syncGripColor()
+
+		for _, d in ipairs(gripDots) do
+			table.insert(self.ThemeRegistry, {
+				Object = d,
+				Property = "BackgroundColor3",
+				Key = function(t)
+					return (resizing or resizeHover) and t["accent"] or t["separator"]
+				end,
+			})
+		end
+
+		resizeBtn.MouseEnter:Connect(function()
+			resizeHover = true
+			syncGripColor()
+		end)
+		resizeBtn.MouseLeave:Connect(function()
+			resizeHover = false
+			syncGripColor()
+		end)
+
+		self:AddConnection(resizeBtn.MouseButton1Down, function()
+			self:CloseAllPopups()
+			resizing = true
+			resizeStart = self:GetMouseLocation()
+			startSz = shell.Size
+			syncGripColor()
+		end)
+
+		self:AddConnection(UserInputService.InputChanged, function(input)
+			if resizing and input.UserInputType == Enum.UserInputType.MouseMovement then
+				local cur = self:GetMouseLocation()
+				local delta = cur - resizeStart
+				local vp = self:GetViewportSize()
+				local maxW = math.max(minSz.X, math.floor(vp.X - shell._BasePos.X - 8))
+				local maxH = math.max(minSz.Y, math.floor(vp.Y - shell._BasePos.Y - 8))
+				local newW = math.clamp(math.floor(startSz.X + delta.X), minSz.X, maxW)
+				local newH = math.clamp(math.floor(startSz.Y + delta.Y), minSz.Y, maxH)
+				shell.Size = Vector2.new(newW, newH)
+				outer.Size = UDim2.fromOffset(newW, newH)
+				shell._BaseLogoSize = math.clamp(math.floor(math.min(newW, newH) * 0.25), 34, 72)
+				if shell.OnMoved then
+					shell.OnMoved(shell._BasePos)
+				end
+				if shell.OnResized then
+					shell.OnResized(shell.Size)
+				end
+			end
+		end)
+
+		self:AddConnection(UserInputService.InputEnded, function(input)
+			if input.UserInputType == Enum.UserInputType.MouseButton1 and resizing then
+				resizing = false
+				syncGripColor()
 			end
 		end)
 	end
@@ -1263,11 +1459,12 @@ function Library:CreateWindowShell(opts)
 			self._Progress = math.clamp(self._Progress + (dt / duration) * dir, 0, 1)
 		end
 
+		local dragActive = self._DragVisual or self._ExternalDrag
 		if self._DragAnimating then
-			local dragDur = (self._Dragging and 0.09 or 0.13) / speed
-			local dragDir = self._Dragging and 1 or -1
+			local dragDur = (dragActive and 0.18 or 0.20) / speed
+			local dragDir = dragActive and 1 or -1
 			self._DragProgress = math.clamp(self._DragProgress + (dt / dragDur) * dragDir, 0, 1)
-			if (self._Dragging and self._DragProgress >= 1) or (not self._Dragging and self._DragProgress <= 0) then
+			if (dragActive and self._DragProgress >= 1) or (not dragActive and self._DragProgress <= 0) then
 				self._DragAnimating = false
 			end
 		end
@@ -1295,18 +1492,25 @@ function Library:CreateWindowShell(opts)
 		end
 
 		local dp = self._DragProgress
-		local dragEased = 1 - (1 - dp) * (1 - dp)
+		local dragEased = dp * dp * (3 - 2 * dp)
+		local finalBgA = bgA * (1 - 0.78 * dragEased)
+		local finalWellA = bgA * (1 - dragEased)
 		local finalContentA = contentA * (1 - dragEased)
-		local finalLogoA = math.max(logoA, bgA * dragEased)
+		local finalLogoA = math.max(logoA * 0.94, bgA * dragEased * 0.84)
 
 		if self.LogoImage then
-			local baseSz = self._BaseLogoSize or 96
-			local openScale = (self.UseOpeningLogo and dp == 0) and (0.85 + 0.18 * p) or 1
-			local s = math.floor(baseSz * openScale)
+			local baseSz = self._BaseLogoSize or 64
+			local scaleMult = 1
+			if dp > 0 then
+				scaleMult = 0.90 + 0.10 * dragEased
+			elseif self.UseOpeningLogo then
+				scaleMult = 0.85 + 0.18 * p
+			end
+			local s = math.floor(baseSz * scaleMult)
 			self.LogoImage.Size = UDim2.fromOffset(s, s)
 		end
 
-		Library:ApplyPanelAlpha(self, bgA, finalContentA, finalLogoA * 0.94)
+		Library:ApplyPanelAlpha(self, finalBgA, finalContentA, finalLogoA, finalWellA)
 
 		if self.SlideOffset ~= 0 and self._Animating then
 			local slideP = 1 - (1 - p) * (1 - p)
@@ -1398,16 +1602,15 @@ function Library:OpenColorPickerPopup(anchorBtn, initialColor, initialAlpha, has
 	local height = 198
 	local vp = self:GetViewportSize()
 	local scale = (self.ScaleObj and self.ScaleObj.Scale) or 1
-	local absPos = anchorBtn.AbsolutePosition / scale
+	local absPos = self:GetScreenPos(anchorBtn)
 	local absSize = anchorBtn.AbsoluteSize / scale
 	local px = math.clamp(absPos.X + absSize.X - width, 8, vp.X - width - 8)
-	local py = absPos.Y + absSize.Y + 4
-	if py + height > vp.Y - 8 then
-		py = math.max(8, absPos.Y - height - 4)
-	end
+	local openUp = (absPos.Y + absSize.Y + 4 + height > vp.Y - 8)
+	local py = openUp and math.max(height + 8, absPos.Y - 4) or (absPos.Y + absSize.Y + 4)
 
 	local outer, inner, fill = self:CreateBox(self.PopupLayer, {
 		Name = "ColorPickerPopup",
+		AnchorPoint = openUp and Vector2.new(0, 1) or Vector2.new(0, 0),
 		Position = UDim2.fromOffset(px, py),
 		Size = UDim2.fromOffset(width, height),
 		TopKey = "container top",
@@ -1416,6 +1619,19 @@ function Library:OpenColorPickerPopup(anchorBtn, initialColor, initialAlpha, has
 		ZIndex = 60,
 		ClipsDescendants = true,
 	})
+	outer.Active = true
+	inner.Active = true
+	fill.Active = true
+
+	self:Create("TextButton", {
+		Name = "PopupBlocker",
+		Size = UDim2.fromScale(1, 1),
+		BackgroundTransparency = 1,
+		Text = "",
+		AutoButtonColor = false,
+		Active = true,
+		ZIndex = 60,
+	}, fill)
 
 	local svOuter = self:Create("Frame", {
 		Position = UDim2.fromOffset(8, 8),
@@ -1470,6 +1686,16 @@ function Library:OpenColorPickerPopup(anchorBtn, initialColor, initialAlpha, has
 		ZIndex = 65,
 	}, svHue)
 
+	local svBtn = self:Create("TextButton", {
+		Name = "SVHitbox",
+		Size = UDim2.fromScale(1, 1),
+		BackgroundTransparency = 1,
+		Text = "",
+		AutoButtonColor = false,
+		Active = true,
+		ZIndex = 66,
+	}, svHue)
+
 	local hueOuter = self:Create("Frame", {
 		Position = UDim2.fromOffset(166, 8),
 		Size = UDim2.fromOffset(16, 136),
@@ -1508,7 +1734,17 @@ function Library:OpenColorPickerPopup(anchorBtn, initialColor, initialAlpha, has
 		ZIndex = 64,
 	}, hueBar)
 
-	local alphaBar, alphaGrad, alphaCursor
+	local hueBtn = self:Create("TextButton", {
+		Name = "HueHitbox",
+		Size = UDim2.fromScale(1, 1),
+		BackgroundTransparency = 1,
+		Text = "",
+		AutoButtonColor = false,
+		Active = true,
+		ZIndex = 66,
+	}, hueBar)
+
+	local alphaBar, alphaGrad, alphaCursor, alphaBtn
 	if hasAlpha then
 		local alphaOuter = self:Create("Frame", {
 			Position = UDim2.fromOffset(186, 8),
@@ -1539,6 +1775,16 @@ function Library:OpenColorPickerPopup(anchorBtn, initialColor, initialAlpha, has
 			BorderSizePixel = 1,
 			ZIndex = 64,
 		}, alphaBar)
+
+		alphaBtn = self:Create("TextButton", {
+			Name = "AlphaHitbox",
+			Size = UDim2.fromScale(1, 1),
+			BackgroundTransparency = 1,
+			Text = "",
+			AutoButtonColor = false,
+			Active = true,
+			ZIndex = 66,
+		}, alphaBar)
 	end
 
 	local hexOuter, _, hexFill = self:CreateBox(fill, {
@@ -1547,7 +1793,9 @@ function Library:OpenColorPickerPopup(anchorBtn, initialColor, initialAlpha, has
 		TopKey = "child bottom",
 		BottomKey = "child top",
 		ZIndex = 61,
+		ClipsDescendants = true,
 	})
+	hexFill.ClipsDescendants = true
 	local hexBox = self:Create("TextBox", {
 		Size = UDim2.new(1, -8, 1, 0),
 		Position = UDim2.fromOffset(4, 0),
@@ -1556,6 +1804,7 @@ function Library:OpenColorPickerPopup(anchorBtn, initialColor, initialAlpha, has
 		TextSize = 12,
 		TextXAlignment = Enum.TextXAlignment.Left,
 		ClearTextOnFocus = false,
+		ClipsDescendants = true,
 		ZIndex = 62,
 	}, hexFill)
 	self:RegisterTheme(hexBox, "TextColor3", "active text")
@@ -1570,39 +1819,73 @@ function Library:OpenColorPickerPopup(anchorBtn, initialColor, initialAlpha, has
 		ZIndex = 62,
 	}, fill)
 
-	local _, _, copyFill = self:CreateBox(fill, {
-		Position = UDim2.fromOffset(8, 172),
-		Size = UDim2.new(0.5, -10, 0, 16),
-		TopKey = "child top",
-		BottomKey = "child bottom",
-		ZIndex = 61,
-	})
-	local copyBtn = self:Create("TextButton", {
-		Size = UDim2.fromScale(1, 1),
-		BackgroundTransparency = 1,
-		Text = "copy",
-		TextSize = 12,
-		ZIndex = 62,
-	}, copyFill)
-	self:RegisterTheme(copyBtn, "TextColor3", "body text")
-	self:RegisterFontTarget(copyBtn)
+	local function buildPopupButton(text, pos, sz)
+		local bOuter, bInner, bFill, bGrad = self:CreateBox(fill, {
+			Position = pos,
+			Size = sz,
+			TopKey = "child top",
+			BottomKey = "child bottom",
+			ZIndex = 61,
+		})
+		local bLbl = self:Create("TextLabel", {
+			Size = UDim2.fromScale(1, 1),
+			BackgroundTransparency = 1,
+			Text = text,
+			TextSize = self.ThemeSettings.TextSize,
+			ZIndex = 62,
+		}, bFill)
+		self:RegisterTheme(bLbl, "TextColor3", "active text")
+		self:RegisterFontTarget(bLbl)
 
-	local _, _, pasteFill = self:CreateBox(fill, {
-		Position = UDim2.new(0.5, 2, 0, 172),
-		Size = UDim2.new(0.5, -10, 0, 16),
-		TopKey = "child top",
-		BottomKey = "child bottom",
-		ZIndex = 61,
-	})
-	local pasteBtn = self:Create("TextButton", {
-		Size = UDim2.fromScale(1, 1),
-		BackgroundTransparency = 1,
-		Text = "paste",
-		TextSize = 12,
-		ZIndex = 62,
-	}, pasteFill)
-	self:RegisterTheme(pasteBtn, "TextColor3", "body text")
-	self:RegisterFontTarget(pasteBtn)
+		local bBtn = self:Create("TextButton", {
+			Size = UDim2.fromScale(1, 1),
+			BackgroundTransparency = 1,
+			Text = "",
+			AutoButtonColor = false,
+			Active = true,
+			ZIndex = 63,
+		}, bOuter)
+
+		local hovering = false
+		local function setHover(st)
+			hovering = st
+			local targetBorder = st and self.Theme["inner border"]:Lerp(self.Theme["accent"], 0.65) or self.Theme["inner border"]
+			local targetText = st and self.Theme["active text"] or self.Theme["hover text"]
+			local targetTop = st and self.Theme["active tab top"]:Lerp(self.Theme["accent"], 0.14) or self.Theme["child top"]
+			local targetBot = st and self.Theme["active tab bottom"]:Lerp(self.Theme["accent"], 0.08) or self.Theme["child bottom"]
+			self:Tween(bInner, TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+				BackgroundColor3 = targetBorder,
+			})
+			self:Tween(bLbl, TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+				TextColor3 = targetText,
+			})
+			bGrad.Color = ColorSequence.new(targetTop, targetBot)
+		end
+
+		bBtn.MouseEnter:Connect(function()
+			setHover(true)
+		end)
+		bBtn.MouseLeave:Connect(function()
+			setHover(false)
+		end)
+		bBtn.MouseButton1Down:Connect(function()
+			bInner.BackgroundColor3 = self.Theme["accent"]
+			bGrad.Color = ColorSequence.new(
+				self.Theme["active tab top"]:Lerp(self.Theme["accent"], 0.25),
+				self.Theme["active tab bottom"]:Lerp(self.Theme["accent"], 0.18)
+			)
+		end)
+		bBtn.MouseButton1Up:Connect(function()
+			setHover(hovering)
+		end)
+
+		return bBtn, bLbl, setHover, function()
+			return hovering
+		end
+	end
+
+	local copyBtn, copyLbl, copySetHover, copyIsHovering = buildPopupButton("copy", UDim2.fromOffset(8, 172), UDim2.new(0.5, -10, 0, 17))
+	local pasteBtn, pasteLbl, pasteSetHover, pasteIsHovering = buildPopupButton("paste", UDim2.new(0.5, 2, 0, 172), UDim2.new(0.5, -10, 0, 17))
 
 	local function applyColor(updateHex)
 		local col = Color3.fromHSV(h, s, v)
@@ -1629,18 +1912,18 @@ function Library:OpenColorPickerPopup(anchorBtn, initialColor, initialAlpha, has
 		local mx = pos.X / scaleVal
 		local my = pos.Y / scaleVal
 		if draggingSV then
-			local p = svHue.AbsolutePosition / scaleVal
+			local p = self:GetScreenPos(svHue)
 			local sz = svHue.AbsoluteSize / scaleVal
 			s = math.clamp((mx - p.X) / math.max(1, sz.X), 0, 1)
 			v = 1 - math.clamp((my - p.Y) / math.max(1, sz.Y), 0, 1)
 			applyColor(true)
 		elseif draggingHue then
-			local p = hueBar.AbsolutePosition / scaleVal
+			local p = self:GetScreenPos(hueBar)
 			local sz = hueBar.AbsoluteSize / scaleVal
 			h = math.clamp((my - p.Y) / math.max(1, sz.Y), 0, 0.999)
 			applyColor(true)
 		elseif draggingAlpha and alphaBar then
-			local p = alphaBar.AbsolutePosition / scaleVal
+			local p = self:GetScreenPos(alphaBar)
 			local sz = alphaBar.AbsoluteSize / scaleVal
 			curAlpha = math.clamp((my - p.Y) / math.max(1, sz.Y), 0, 1)
 			applyColor(true)
@@ -1648,24 +1931,18 @@ function Library:OpenColorPickerPopup(anchorBtn, initialColor, initialAlpha, has
 	end
 
 	local conns = {}
-	table.insert(conns, svHue.InputBegan:Connect(function(inp)
-		if inp.UserInputType == Enum.UserInputType.MouseButton1 then
-			draggingSV = true
-			updateFromInput(UserInputService:GetMouseLocation())
-		end
+	table.insert(conns, svBtn.MouseButton1Down:Connect(function()
+		draggingSV = true
+		updateFromInput(UserInputService:GetMouseLocation())
 	end))
-	table.insert(conns, hueBar.InputBegan:Connect(function(inp)
-		if inp.UserInputType == Enum.UserInputType.MouseButton1 then
-			draggingHue = true
-			updateFromInput(UserInputService:GetMouseLocation())
-		end
+	table.insert(conns, hueBtn.MouseButton1Down:Connect(function()
+		draggingHue = true
+		updateFromInput(UserInputService:GetMouseLocation())
 	end))
-	if alphaBar then
-		table.insert(conns, alphaBar.InputBegan:Connect(function(inp)
-			if inp.UserInputType == Enum.UserInputType.MouseButton1 then
-				draggingAlpha = true
-				updateFromInput(UserInputService:GetMouseLocation())
-			end
+	if alphaBtn then
+		table.insert(conns, alphaBtn.MouseButton1Down:Connect(function()
+			draggingAlpha = true
+			updateFromInput(UserInputService:GetMouseLocation())
 		end))
 	end
 	table.insert(conns, UserInputService.InputChanged:Connect(function(inp)
@@ -1695,21 +1972,73 @@ function Library:OpenColorPickerPopup(anchorBtn, initialColor, initialAlpha, has
 	end))
 
 	table.insert(conns, copyBtn.MouseButton1Click:Connect(function()
-		self._CopiedColor = Color3.fromHSV(h, s, v)
+		local col = Color3.fromHSV(h, s, v)
+		local hex = "#" .. col:ToHex()
+		self._CopiedColor = col
 		self._CopiedAlpha = curAlpha
-		copyBtn.Text = "copied"
-		task.delay(0.6, function()
-			if copyBtn and copyBtn.Parent then
-				copyBtn.Text = "copy"
+		if type(setclipboard) == "function" then
+			pcall(setclipboard, hex)
+		end
+		copyLbl.Text = "copied"
+		self:Tween(copyLbl, TweenInfo.new(0.1, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+			TextColor3 = self.Theme["accent"],
+		})
+		self:Notify({
+			Title = self.Name,
+			Description = "copied color " .. hex,
+			Duration = 2.2,
+		})
+		task.delay(0.65, function()
+			if copyLbl and copyLbl.Parent then
+				copyLbl.Text = "copy"
+				copySetHover(copyIsHovering())
 			end
 		end)
 	end))
 
 	table.insert(conns, pasteBtn.MouseButton1Click:Connect(function()
-		if self._CopiedColor then
-			h, s, v = Color3.toHSV(self._CopiedColor)
-			curAlpha = self._CopiedAlpha or curAlpha
+		local pastedCol = self._CopiedColor
+		local pastedAlpha = self._CopiedAlpha
+		if not pastedCol and type(getclipboard) == "function" then
+			local okClip, clipStr = pcall(getclipboard)
+			if okClip and type(clipStr) == "string" then
+				local raw = clipStr:gsub("#", ""):gsub("%s+", "")
+				if #raw == 6 then
+					local okCol, parsed = pcall(Color3.fromHex, raw)
+					if okCol and parsed then
+						pastedCol = parsed
+					end
+				end
+			end
+		end
+		if pastedCol then
+			h, s, v = Color3.toHSV(pastedCol)
+			if pastedAlpha ~= nil then
+				curAlpha = pastedAlpha
+			end
 			applyColor(true)
+			local hex = "#" .. pastedCol:ToHex()
+			pasteLbl.Text = "pasted"
+			self:Tween(pasteLbl, TweenInfo.new(0.1, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+				TextColor3 = self.Theme["accent"],
+			})
+			self:Notify({
+				Title = self.Name,
+				Description = "pasted color " .. hex,
+				Duration = 2.2,
+			})
+			task.delay(0.65, function()
+				if pasteLbl and pasteLbl.Parent then
+					pasteLbl.Text = "paste"
+					pasteSetHover(pasteIsHovering())
+				end
+			end)
+		else
+			self:Notify({
+				Title = self.Name,
+				Description = "no color copied",
+				Duration = 2.0,
+			})
 		end
 	end))
 
@@ -1723,18 +2052,12 @@ function Library:OpenColorPickerPopup(anchorBtn, initialColor, initialAlpha, has
 		Frame = outer,
 	}
 
+	local popTopY = openUp and (py - height) or py
 	function popup:IsPointInside(pt)
 		if not outer or not outer.Parent then
 			return false
 		end
-		local scaleVal = (Library.ScaleObj and Library.ScaleObj.Scale) or 1
-		local p = outer.AbsolutePosition / scaleVal
-		local sz = outer.AbsoluteSize / scaleVal
-		local ap = anchorBtn.AbsolutePosition / scaleVal
-		local asz = anchorBtn.AbsoluteSize / scaleVal
-		local inPopup = pt.X >= p.X and pt.X <= p.X + sz.X and pt.Y >= p.Y and pt.Y <= p.Y + sz.Y
-		local inAnchor = pt.X >= ap.X and pt.X <= ap.X + asz.X and pt.Y >= ap.Y and pt.Y <= ap.Y + asz.Y
-		return inPopup or inAnchor
+		return pt.X >= px and pt.X <= px + width and pt.Y >= popTopY and pt.Y <= popTopY + height
 	end
 
 	function popup:Close()
@@ -1745,11 +2068,7 @@ function Library:OpenColorPickerPopup(anchorBtn, initialColor, initialAlpha, has
 		for _, c in ipairs(conns) do
 			c:Disconnect()
 		end
-		local idx = table.find(Library.ActiveDropdowns, self)
-		if idx then
-			table.remove(Library.ActiveDropdowns, idx)
-		end
-		Library:SyncPopupCatcher()
+		Library:UnregisterPopup(self)
 		local tw = Library:Tween(outer, TweenInfo.new(0.11, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {
 			Size = UDim2.fromOffset(width, 0),
 		})
@@ -1774,7 +2093,7 @@ function Library:AttachSectionMethods(section, shell)
 		opts = opts or {}
 		local row = Library:Create("Frame", {
 			Name = "LabelRow",
-			Size = UDim2.new(1, 0, 0, 14),
+			Size = UDim2.new(1, 0, 0, 13),
 			BackgroundTransparency = 1,
 			LayoutOrder = section:NextOrder(),
 		}, content)
@@ -1782,7 +2101,7 @@ function Library:AttachSectionMethods(section, shell)
 		local lbl = Library:Create("TextLabel", {
 			AnchorPoint = Vector2.new(0, 0.5),
 			Position = UDim2.new(0, 0, 0.5, 0),
-			Size = UDim2.new(1, 0, 0, 13),
+			Size = UDim2.new(1, 0, 0, 12),
 			BackgroundTransparency = 1,
 			Text = opts.Name or opts.Text or "label",
 			TextXAlignment = Enum.TextXAlignment.Left,
@@ -1838,7 +2157,7 @@ function Library:AttachSectionMethods(section, shell)
 	function section:Divider()
 		local holder = Library:Create("Frame", {
 			Name = "Divider",
-			Size = UDim2.new(1, 0, 0, 6),
+			Size = UDim2.new(1, 0, 0, 5),
 			BackgroundTransparency = 1,
 			LayoutOrder = section:NextOrder(),
 		}, content)
@@ -1919,8 +2238,24 @@ function Library:AttachSectionMethods(section, shell)
 			return self.Value, self.Alpha
 		end
 
+		local activePicker = nil
+		btn.MouseEnter:Connect(function()
+			Library:Tween(inner, TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+				BackgroundColor3 = Library.Theme["inner border"]:Lerp(Library.Theme["accent"], 0.65),
+			})
+		end)
+		btn.MouseLeave:Connect(function()
+			Library:Tween(inner, TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+				BackgroundColor3 = Library.Theme["inner border"],
+			})
+		end)
 		btn.MouseButton1Click:Connect(function()
-			Library:OpenColorPickerPopup(outer, cpObj.Value, cpObj.Alpha, hasAlpha, function(c, a)
+			if activePicker and activePicker.IsOpen then
+				activePicker:Close()
+				activePicker = nil
+				return
+			end
+			activePicker = Library:OpenColorPickerPopup(outer, cpObj.Value, cpObj.Alpha, hasAlpha, function(c, a)
 				cpObj:Set(c, a)
 			end)
 		end)
@@ -2036,17 +2371,19 @@ function Library:AttachSectionMethods(section, shell)
 			local modes = { "hold", "toggle", "always" }
 			local scaleVal = (Library.ScaleObj and Library.ScaleObj.Scale) or 1
 			local targetCtrl = anchorCtrl or btn
-			local ap = targetCtrl.AbsolutePosition / scaleVal
+			local ap = Library:GetScreenPos(targetCtrl)
 			local asz = targetCtrl.AbsoluteSize / scaleVal
 			local vp = Library:GetViewportSize()
 			local popW = 76
-			local rowH = 17
+			local rowH = 16
 			local popH = #modes * rowH + 6
 			local px = math.clamp(ap.X + asz.X - popW, 6, vp.X - popW - 6)
-			local py = math.min(vp.Y - popH - 6, ap.Y + asz.Y + 2)
+			local openUp = (ap.Y + asz.Y + 2 + popH > vp.Y - 6)
+			local py = openUp and math.max(popH + 6, ap.Y - 2) or (ap.Y + asz.Y + 2)
 
 			local outer, _, fill = Library:CreateBox(Library.PopupLayer, {
 				Name = "KeybindModePopup",
+				AnchorPoint = openUp and Vector2.new(0, 1) or Vector2.new(0, 0),
 				Position = UDim2.fromOffset(px, py),
 				Size = UDim2.fromOffset(popW, 0),
 				TopKey = "child top",
@@ -2138,7 +2475,7 @@ function Library:AttachSectionMethods(section, shell)
 				if not outer or not outer.Parent then
 					return false
 				end
-				local p = outer.AbsolutePosition / scaleVal
+				local p = Library:GetScreenPos(outer)
 				local sz = outer.AbsoluteSize / scaleVal
 				return pt.X >= p.X and pt.X <= p.X + sz.X and pt.Y >= p.Y and pt.Y <= p.Y + sz.Y
 			end
@@ -2293,7 +2630,7 @@ function Library:AttachSectionMethods(section, shell)
 
 		local row = Library:Create("Frame", {
 			Name = "ToggleRow",
-			Size = UDim2.new(1, 0, 0, 14),
+			Size = UDim2.new(1, 0, 0, 13),
 			BackgroundTransparency = 1,
 			LayoutOrder = section:NextOrder(),
 		}, content)
@@ -2500,13 +2837,13 @@ function Library:AttachSectionMethods(section, shell)
 
 		local holder = Library:Create("Frame", {
 			Name = "SliderRow",
-			Size = UDim2.new(1, 0, 0, 23),
+			Size = UDim2.new(1, 0, 0, 21),
 			BackgroundTransparency = 1,
 			LayoutOrder = section:NextOrder(),
 		}, content)
 
 		local titleLbl = Library:Create("TextLabel", {
-			Size = UDim2.new(0.62, 0, 0, 13),
+			Size = UDim2.new(0.62, 0, 0, 12),
 			BackgroundTransparency = 1,
 			Text = opts.Name or "slider",
 			TextXAlignment = Enum.TextXAlignment.Left,
@@ -2519,7 +2856,7 @@ function Library:AttachSectionMethods(section, shell)
 		local valueLbl = Library:Create("TextLabel", {
 			AnchorPoint = Vector2.new(1, 0),
 			Position = UDim2.fromScale(1, 0),
-			Size = UDim2.new(0.38, 0, 0, 13),
+			Size = UDim2.new(0.38, 0, 0, 12),
 			BackgroundTransparency = 1,
 			TextXAlignment = Enum.TextXAlignment.Right,
 			TextYAlignment = Enum.TextYAlignment.Center,
@@ -2530,8 +2867,8 @@ function Library:AttachSectionMethods(section, shell)
 		Library:RegisterFontTarget(valueLbl)
 
 		local trackOuter = Library:Create("Frame", {
-			Position = UDim2.fromOffset(0, 14),
-			Size = UDim2.new(1, 0, 0, 8),
+			Position = UDim2.fromOffset(0, 13),
+			Size = UDim2.new(1, 0, 0, 7),
 			BorderSizePixel = 0,
 		}, holder)
 		Library:RegisterTheme(trackOuter, "BackgroundColor3", "outer border")
@@ -2694,7 +3031,7 @@ function Library:AttachSectionMethods(section, shell)
 		opts = opts or {}
 		local row = Library:Create("Frame", {
 			Name = "ButtonRow",
-			Size = UDim2.new(1, 0, 0, 19),
+			Size = UDim2.new(1, 0, 0, 17),
 			BackgroundTransparency = 1,
 			LayoutOrder = section:NextOrder(),
 		}, content)
@@ -2871,14 +3208,14 @@ function Library:AttachSectionMethods(section, shell)
 
 		local holder = Library:Create("Frame", {
 			Name = "ListRow",
-			Size = UDim2.new(1, 0, 0, name and (height + 16) or height),
+			Size = UDim2.new(1, 0, 0, name and (height + 14) or height),
 			BackgroundTransparency = 1,
 			LayoutOrder = section:NextOrder(),
 		}, content)
 
 		if name then
 			local lbl = Library:Create("TextLabel", {
-				Size = UDim2.new(1, 0, 0, 14),
+				Size = UDim2.new(1, 0, 0, 12),
 				BackgroundTransparency = 1,
 				Text = name,
 				TextXAlignment = Enum.TextXAlignment.Left,
@@ -2889,7 +3226,7 @@ function Library:AttachSectionMethods(section, shell)
 		end
 
 		local _, _, boxFill = Library:CreateBox(holder, {
-			Position = UDim2.fromOffset(0, name and 15 or 0),
+			Position = UDim2.fromOffset(0, name and 13 or 0),
 			Size = UDim2.new(1, 0, 0, height),
 			TopKey = "child top",
 			BottomKey = "child bottom",
@@ -3060,14 +3397,14 @@ function Library:AttachSectionMethods(section, shell)
 
 		local holder = Library:Create("Frame", {
 			Name = "TextboxRow",
-			Size = UDim2.new(1, 0, 0, opts.Name and 32 or 18),
+			Size = UDim2.new(1, 0, 0, opts.Name and 30 or 17),
 			BackgroundTransparency = 1,
 			LayoutOrder = section:NextOrder(),
 		}, content)
 
 		if opts.Name then
 			local titleLbl = Library:Create("TextLabel", {
-				Size = UDim2.new(1, 0, 0, 13),
+				Size = UDim2.new(1, 0, 0, 12),
 				BackgroundTransparency = 1,
 				Text = opts.Name,
 				TextXAlignment = Enum.TextXAlignment.Left,
@@ -3078,11 +3415,13 @@ function Library:AttachSectionMethods(section, shell)
 		end
 
 		local _, inner, fill = Library:CreateBox(holder, {
-			Position = UDim2.fromOffset(0, opts.Name and 14 or 0),
-			Size = UDim2.new(1, 0, 0, 18),
+			Position = UDim2.fromOffset(0, opts.Name and 13 or 0),
+			Size = UDim2.new(1, 0, 0, 17),
 			TopKey = "child top",
 			BottomKey = "child bottom",
+			ClipsDescendants = true,
 		})
+		fill.ClipsDescendants = true
 
 		local tb = Library:Create("TextBox", {
 			Position = UDim2.fromOffset(6, 0),
@@ -3093,6 +3432,7 @@ function Library:AttachSectionMethods(section, shell)
 			TextXAlignment = Enum.TextXAlignment.Left,
 			TextSize = Library.ThemeSettings.TextSize,
 			ClearTextOnFocus = opts.ClearOnFocus == true,
+			ClipsDescendants = true,
 		}, fill)
 		Library:RegisterTheme(tb, "TextColor3", "active text")
 		Library:RegisterTheme(tb, "PlaceholderColor3", "separator")
@@ -3208,14 +3548,14 @@ function Library:AttachSectionMethods(section, shell)
 
 		local holder = Library:Create("Frame", {
 			Name = "DropdownRow",
-			Size = UDim2.new(1, 0, 0, opts.Name and 32 or 18),
+			Size = UDim2.new(1, 0, 0, opts.Name and 30 or 17),
 			BackgroundTransparency = 1,
 			LayoutOrder = section:NextOrder(),
 		}, content)
 
 		if opts.Name then
 			local titleLbl = Library:Create("TextLabel", {
-				Size = UDim2.new(1, 0, 0, 13),
+				Size = UDim2.new(1, 0, 0, 12),
 				BackgroundTransparency = 1,
 				Text = opts.Name,
 				TextXAlignment = Enum.TextXAlignment.Left,
@@ -3226,8 +3566,8 @@ function Library:AttachSectionMethods(section, shell)
 		end
 
 		local outer, inner, fill = Library:CreateBox(holder, {
-			Position = UDim2.fromOffset(0, opts.Name and 14 or 0),
-			Size = UDim2.new(1, 0, 0, 18),
+			Position = UDim2.fromOffset(0, opts.Name and 13 or 0),
+			Size = UDim2.new(1, 0, 0, 17),
 			TopKey = "child top",
 			BottomKey = "child bottom",
 		})
@@ -3374,18 +3714,16 @@ function Library:AttachSectionMethods(section, shell)
 			Library:CloseAllPopups()
 
 			local scaleVal = (Library.ScaleObj and Library.ScaleObj.Scale) or 1
-			local ap = outer.AbsolutePosition / scaleVal
+			local ap = Library:GetScreenPos(outer)
 			local asz = outer.AbsoluteSize / scaleVal
 			local vp = Library:GetViewportSize()
 
-			local rowH = 17
+			local rowH = 16
 			local visCount = math.min(maxVisible, math.max(1, #optionsList))
 			local popH = visCount * rowH + 6
 			local popW = asz.X
-			local py = ap.Y + asz.Y + 2
-			if py + popH > vp.Y - 8 then
-				py = math.max(8, ap.Y - popH - 2)
-			end
+			local openUp = (ap.Y + asz.Y + 2 + popH > vp.Y - 6)
+			local py = openUp and math.max(popH + 6, ap.Y - 2) or (ap.Y + asz.Y + 2)
 
 			arrowV.Visible = false
 			Library:Tween(inner, TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
@@ -3394,6 +3732,7 @@ function Library:AttachSectionMethods(section, shell)
 
 			local pOuter, pInner, pFill = Library:CreateBox(Library.PopupLayer, {
 				Name = "DropdownPopup",
+				AnchorPoint = openUp and Vector2.new(0, 1) or Vector2.new(0, 0),
 				Position = UDim2.fromOffset(ap.X, py),
 				Size = UDim2.fromOffset(popW, 0),
 				TopKey = "child top",
@@ -3525,13 +3864,12 @@ function Library:AttachSectionMethods(section, shell)
 			end
 
 			function popup:IsPointInside(pt)
-				local p = pOuter.AbsolutePosition / scaleVal
+				if not pOuter or not pOuter.Parent then
+					return false
+				end
+				local p = Library:GetScreenPos(pOuter)
 				local sz = pOuter.AbsoluteSize / scaleVal
-				local bp = outer.AbsolutePosition / scaleVal
-				local bsz = outer.AbsoluteSize / scaleVal
-				local inList = pt.X >= p.X and pt.X <= p.X + sz.X and pt.Y >= p.Y and pt.Y <= p.Y + sz.Y
-				local inBox = pt.X >= bp.X and pt.X <= bp.X + bsz.X and pt.Y >= bp.Y and pt.Y <= bp.Y + bsz.Y
-				return inList or inBox
+				return pt.X >= p.X and pt.X <= p.X + sz.X and pt.Y >= p.Y and pt.Y <= p.Y + sz.Y
 			end
 
 			function popup:Close()
@@ -3601,15 +3939,30 @@ function Library:CreateTabView(parent, shell, opts)
 	opts = opts or {}
 	local tabBar = self:Create("Frame", {
 		Name = "TabBar",
-		Size = UDim2.new(1, 0, 0, 23),
-		BackgroundTransparency = 1,
+		Size = UDim2.new(1, 0, 0, 22),
+		BackgroundColor3 = Color3.new(1, 1, 1),
+		BorderSizePixel = 0,
 		ZIndex = 4,
 	}, parent)
+	local tabBarGrad = self:Create("UIGradient", {
+		Rotation = 90,
+	}, tabBar)
+	self:RegisterGradient(tabBarGrad, "tab top", "tab bottom")
+
+	local tabBottomLine = self:Create("Frame", {
+		Name = "TabBarLine",
+		AnchorPoint = Vector2.new(0, 1),
+		Position = UDim2.fromScale(0, 1),
+		Size = UDim2.new(1, 0, 0, 1),
+		BorderSizePixel = 0,
+		ZIndex = 5,
+	}, tabBar)
+	self:RegisterTheme(tabBottomLine, "BackgroundColor3", "inner border")
 
 	local pagesHolder = self:Create("Frame", {
 		Name = "PagesHolder",
-		Position = UDim2.fromOffset(0, 23),
-		Size = UDim2.new(1, 0, 1, -23),
+		Position = UDim2.fromOffset(0, 22),
+		Size = UDim2.new(1, 0, 1, -22),
 		BackgroundTransparency = 1,
 		ZIndex = 3,
 		ClipsDescendants = true,
@@ -3643,10 +3996,8 @@ function Library:CreateTabView(parent, shell, opts)
 		for _, t in ipairs(self.Tabs) do
 			local isAct = (t == tab)
 			t.Page.Visible = isAct
-			t.TopAccent.Visible = isAct
-			t.BottomCover.Visible = isAct
+			Library:SetFadeBase(shell, t.Fill, "BackgroundTransparency", isAct and 0 or 1)
 			if isAct then
-				t.Gradient.Color = ColorSequence.new(Library.Theme["active tab top"], Library.Theme["active tab bottom"])
 				Library:Tween(t.Label, TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
 					TextColor3 = Library.Theme["active text"],
 				})
@@ -3655,7 +4006,6 @@ function Library:CreateTabView(parent, shell, opts)
 					Position = UDim2.fromOffset(0, 0),
 				})
 			else
-				t.Gradient.Color = ColorSequence.new(Library.Theme["tab top"], Library.Theme["tab bottom"])
 				Library:Tween(t.Label, TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
 					TextColor3 = Library.Theme["body text"],
 				})
@@ -3676,58 +4026,39 @@ function Library:CreateTabView(parent, shell, opts)
 
 		local tOuter = Library:Create("Frame", {
 			Name = "TabOuter_" .. tabName,
-			BackgroundColor3 = Library.Theme["outer border"],
+			BackgroundTransparency = 1,
 			BorderSizePixel = 0,
-			ZIndex = 4,
+			ZIndex = 5,
 		}, tabBar)
-		Library:RegisterTheme(tOuter, "BackgroundColor3", "outer border")
 
 		local tFill = Library:Create("Frame", {
 			Name = "TabFill",
 			Position = UDim2.fromOffset(0, 0),
-			Size = UDim2.new(1, -1, 1, -1),
+			Size = UDim2.fromScale(1, 1),
 			BackgroundColor3 = Color3.new(1, 1, 1),
+			BackgroundTransparency = 1,
 			BorderSizePixel = 0,
-			ZIndex = 4,
+			ZIndex = 6,
 		}, tOuter)
 		local tGrad = Library:Create("UIGradient", {
 			Rotation = 90,
 		}, tFill)
-		Library:RegisterGradient(tGrad, "tab top", "tab bottom")
-
-		local topAccent = Library:Create("Frame", {
-			Size = UDim2.new(1, 0, 0, 1),
-			BackgroundColor3 = Library.Theme["accent"],
-			BorderSizePixel = 0,
-			Visible = false,
-			ZIndex = 6,
-		}, tOuter)
-		Library:RegisterTheme(topAccent, "BackgroundColor3", "accent")
-
-		local bottomCover = Library:Create("Frame", {
-			AnchorPoint = Vector2.new(0, 1),
-			Position = UDim2.fromScale(0, 1),
-			Size = UDim2.new(1, -1, 0, 1),
-			BorderSizePixel = 0,
-			Visible = false,
-			ZIndex = 6,
-		}, tOuter)
-		Library:RegisterTheme(bottomCover, "BackgroundColor3", "active tab bottom")
+		Library:RegisterGradient(tGrad, "active tab top", "active tab bottom")
 
 		local tLbl = Library:Create("TextLabel", {
 			Size = UDim2.fromScale(1, 1),
 			BackgroundTransparency = 1,
 			Text = tabName,
 			TextSize = Library.ThemeSettings.TextSize,
-			ZIndex = 5,
-		}, tFill)
+			ZIndex = 7,
+		}, tOuter)
 		Library:RegisterFontTarget(tLbl)
 
 		local tBtn = Library:Create("TextButton", {
 			Size = UDim2.fromScale(1, 1),
 			BackgroundTransparency = 1,
 			Text = "",
-			ZIndex = 7,
+			ZIndex = 8,
 		}, tOuter)
 
 		local page = Library:Create("Frame", {
@@ -3755,7 +4086,7 @@ function Library:CreateTabView(parent, shell, opts)
 			}, page)
 			Library:RegisterTheme(col, "ScrollBarImageColor3", "separator")
 			Library:Create("UIListLayout", {
-				Padding = UDim.new(0, 7),
+				Padding = UDim.new(0, 5),
 				SortOrder = Enum.SortOrder.LayoutOrder,
 			}, col)
 			Library:Create("UIPadding", {
@@ -3781,7 +4112,7 @@ function Library:CreateTabView(parent, shell, opts)
 			}, page)
 			Library:RegisterTheme(leftCol, "ScrollBarImageColor3", "separator")
 			Library:Create("UIListLayout", {
-				Padding = UDim.new(0, 7),
+				Padding = UDim.new(0, 5),
 				SortOrder = Enum.SortOrder.LayoutOrder,
 			}, leftCol)
 			Library:Create("UIPadding", {
@@ -3805,7 +4136,7 @@ function Library:CreateTabView(parent, shell, opts)
 			}, page)
 			Library:RegisterTheme(rightCol, "ScrollBarImageColor3", "separator")
 			Library:Create("UIListLayout", {
-				Padding = UDim.new(0, 7),
+				Padding = UDim.new(0, 5),
 				SortOrder = Enum.SortOrder.LayoutOrder,
 			}, rightCol)
 			Library:Create("UIPadding", {
@@ -3825,8 +4156,6 @@ function Library:CreateTabView(parent, shell, opts)
 			Fill = tFill,
 			Gradient = tGrad,
 			Label = tLbl,
-			TopAccent = topAccent,
-			BottomCover = bottomCover,
 			Page = page,
 			Columns = columns,
 			_SectionCount = 0,
@@ -3837,15 +4166,6 @@ function Library:CreateTabView(parent, shell, opts)
 			Property = "TextColor3",
 			Key = function(t)
 				return (view.ActiveTab == tabObj) and t["active text"] or t["body text"]
-			end,
-		})
-		table.insert(Library.GradientRegistry, {
-			Gradient = tGrad,
-			TopKey = function(t)
-				return (view.ActiveTab == tabObj) and t["active tab top"] or t["tab top"]
-			end,
-			BottomKey = function(t)
-				return (view.ActiveTab == tabObj) and t["active tab bottom"] or t["tab bottom"]
 			end,
 		})
 
@@ -3964,20 +4284,20 @@ function Library:CreateTabView(parent, shell, opts)
 
 			local secContent = Library:Create("Frame", {
 				Name = "SectionContent",
-				Position = UDim2.fromOffset(8, 10),
+				Position = UDim2.fromOffset(8, 8),
 				Size = UDim2.new(1, -16, 0, 0),
 				BackgroundTransparency = 1,
 			}, secOuter)
 
 			local listLayout = Library:Create("UIListLayout", {
-				Padding = UDim.new(0, 3),
+				Padding = UDim.new(0, 2),
 				SortOrder = Enum.SortOrder.LayoutOrder,
 			}, secContent)
 
 			local function syncSectionHeight()
 				local h = listLayout.AbsoluteContentSize.Y
 				secContent.Size = UDim2.new(1, -16, 0, h)
-				secOuter.Size = UDim2.new(1, 0, 0, h + 16)
+				secOuter.Size = UDim2.new(1, 0, 0, h + 13)
 			end
 			listLayout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(syncSectionHeight)
 			task.defer(syncSectionHeight)
@@ -4395,7 +4715,7 @@ function Library:CreateEspPreview()
 	end
 
 	function shell:SyncPositionToMain(mainBasePos)
-		local mSize = Library.MainWindow and Library.MainWindow.Size or Vector2.new(560, 510)
+		local mSize = Library.MainWindow and Library.MainWindow.Size or Vector2.new(630, 515)
 		self._BasePos = Vector2.new(mainBasePos.X + mSize.X + 8, mainBasePos.Y)
 		if not self._Animating then
 			self.Frame.Position = UDim2.fromOffset(self._BasePos.X, self._BasePos.Y)
@@ -4525,7 +4845,7 @@ function Library:Notify(arg1, arg2, arg3)
 
 	local topAccent = self:Create("Frame", {
 		Position = UDim2.fromOffset(0, 0),
-		Size = UDim2.new(1, 0, 0, 1),
+		Size = UDim2.new(1, 0, 0, 2),
 		BackgroundColor3 = Color3.new(1, 1, 1),
 		BorderSizePixel = 0,
 		ZIndex = 74,
@@ -4535,21 +4855,14 @@ function Library:Notify(arg1, arg2, arg3)
 		return t["inner border"]:Lerp(t["accent"], 0.45)
 	end)
 
-	local iconSlot = self:Create("Frame", {
-		Position = UDim2.fromOffset(7, 4),
-		Size = UDim2.fromOffset(14, 14),
-		BackgroundTransparency = 1,
+	local _, iconMain, iconShadow = self:CreateLogoGlyph(fill, {
+		Name = "NotifLogo",
+		Position = UDim2.fromOffset(6, 4),
+		Size = 15,
+		TextSize = 14,
+		Letter = "C",
 		ZIndex = 73,
-	}, fill)
-	local iconImg = self:Create("ImageLabel", {
-		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.fromScale(0.5, 0.5),
-		Size = UDim2.fromOffset(22, 22),
-		BackgroundTransparency = 1,
-		Image = self.LogoId,
-		ScaleType = Enum.ScaleType.Fit,
-		ZIndex = 73,
-	}, iconSlot)
+	})
 
 	local titleLbl = self:Create("TextLabel", {
 		Position = UDim2.fromOffset(24, 4),
@@ -4619,7 +4932,8 @@ function Library:Notify(arg1, arg2, arg3)
 		{ Obj = fill, Prop = "BackgroundTransparency", Base = 0 },
 		{ Obj = glowImg, Prop = "ImageTransparency", Base = 0.78 },
 		{ Obj = topAccent, Prop = "BackgroundTransparency", Base = 0 },
-		{ Obj = iconImg, Prop = "ImageTransparency", Base = 0 },
+		{ Obj = iconMain, Prop = "TextTransparency", Base = 0 },
+		{ Obj = iconShadow, Prop = "TextTransparency", Base = 0.45 },
 		{ Obj = titleLbl, Prop = "TextTransparency", Base = 0 },
 		{ Obj = lineBg, Prop = "BackgroundTransparency", Base = 0 },
 		{ Obj = lineFill, Prop = "BackgroundTransparency", Base = 0 },
@@ -4777,7 +5091,7 @@ function Library:CreateDeck()
 
 	local topLine = self:Create("Frame", {
 		Position = UDim2.fromOffset(0, -1),
-		Size = UDim2.new(1, 0, 0, 1),
+		Size = UDim2.new(1, 0, 0, 2),
 		BackgroundColor3 = Color3.new(1, 1, 1),
 		BorderSizePixel = 0,
 		ZIndex = 6,
@@ -4819,34 +5133,38 @@ function Library:CreateDeck()
 		SortOrder = Enum.SortOrder.LayoutOrder,
 	}, fill)
 
-	local logoSlot = self:Create("Frame", {
+	local deckBgFade = {
+		{ Obj = outer, Prop = "BackgroundTransparency", Base = 0, DragMin = 0.22 },
+		{ Obj = inner, Prop = "BackgroundTransparency", Base = 0, DragMin = 0.22 },
+		{ Obj = fill, Prop = "BackgroundTransparency", Base = 0, DragMin = 0.22 },
+		{ Obj = topLine, Prop = "BackgroundTransparency", Base = 0, DragMin = 0.35 },
+	}
+	local deckContentFade = {}
+	local deckButtonBoxes = {}
+
+	local _, logoMain, logoShadow = self:CreateLogoGlyph(fill, {
 		Name = "LogoSlot",
-		Size = UDim2.fromOffset(22, 20),
-		BackgroundTransparency = 1,
-		ClipsDescendants = false,
+		Width = 20,
+		Height = 20,
+		TextSize = 18,
+		Letter = "C",
 		LayoutOrder = 1,
 		ZIndex = 4,
-	}, fill)
-	self:Create("ImageLabel", {
-		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.fromScale(0.5, 0.5),
-		Size = UDim2.fromOffset(34, 34),
-		BackgroundTransparency = 1,
-		Image = self.LogoId,
-		ScaleType = Enum.ScaleType.Fit,
-		ZIndex = 5,
-	}, logoSlot)
+	})
+	table.insert(deckContentFade, { Obj = logoMain, Prop = "TextTransparency", Base = 0 })
+	table.insert(deckContentFade, { Obj = logoShadow, Prop = "TextTransparency", Base = 0.45 })
 
-	local dragDeckLogo = self:Create("ImageLabel", {
+	local _, dragMain, dragShadow = self:CreateLogoGlyph(inner, {
+		Name = "DragLogoGlyph",
 		AnchorPoint = Vector2.new(0.5, 0.5),
 		Position = UDim2.fromScale(0.5, 0.5),
-		Size = UDim2.fromOffset(26, 26),
-		BackgroundTransparency = 1,
-		Image = self.LogoId,
-		ScaleType = Enum.ScaleType.Fit,
-		Visible = false,
+		Width = 24,
+		Height = 22,
+		TextSize = 19,
+		Letter = "C",
+		InitialTransparency = 1,
 		ZIndex = 10,
-	}, inner)
+	})
 
 	local titleStr = self.Name
 	local waveContainer = self:Create("Frame", {
@@ -4873,6 +5191,7 @@ function Library:CreateDeck()
 			ZIndex = 4,
 		}, waveContainer)
 		self:RegisterFontTarget(chLbl)
+		table.insert(deckContentFade, { Obj = chLbl, Prop = "TextTransparency", Base = 0 })
 		table.insert(waveChars, { Label = chLbl, BaseX = charX, Index = i })
 		charX += cw
 	end
@@ -4891,6 +5210,7 @@ function Library:CreateDeck()
 		}, fill)
 		self:RegisterTheme(s, "TextColor3", "separator")
 		self:RegisterFontTarget(s)
+		table.insert(deckContentFade, { Obj = s, Prop = "TextTransparency", Base = 0 })
 		return s
 	end
 
@@ -4908,6 +5228,7 @@ function Library:CreateDeck()
 	}, fill)
 	self:RegisterTheme(dateLbl, "TextColor3", "active text")
 	self:RegisterFontTarget(dateLbl)
+	table.insert(deckContentFade, { Obj = dateLbl, Prop = "TextTransparency", Base = 0 })
 
 	makeSlash(5)
 
@@ -4923,6 +5244,7 @@ function Library:CreateDeck()
 	}, fill)
 	self:RegisterTheme(timeLbl, "TextColor3", "active text")
 	self:RegisterFontTarget(timeLbl)
+	table.insert(deckContentFade, { Obj = timeLbl, Prop = "TextTransparency", Base = 0 })
 
 	makeSlash(7)
 
@@ -4962,6 +5284,12 @@ function Library:CreateDeck()
 			Text = "",
 			ZIndex = 6,
 		}, bOuter)
+
+		table.insert(deckButtonBoxes, bOuter)
+		table.insert(deckContentFade, { Obj = bOuter, Prop = "BackgroundTransparency", Base = 0 })
+		table.insert(deckContentFade, { Obj = bInner, Prop = "BackgroundTransparency", Base = 0 })
+		table.insert(deckContentFade, { Obj = bFill, Prop = "BackgroundTransparency", Base = 0 })
+		table.insert(deckContentFade, { Obj = bLbl, Prop = "TextTransparency", Base = 0 })
 
 		local entry = {
 			Id = def.Id,
@@ -5069,25 +5397,40 @@ function Library:CreateDeck()
 	end
 
 	local dragging = false
+	local dragVisual = false
+	local deckDragProgress = 0
 	local dragStart, startPos
-	local function setDeckDragState(active)
-		dragDeckLogo.Visible = active
-		for _, ch in ipairs(fill:GetChildren()) do
-			if ch:IsA("GuiObject") then
-				ch.Visible = not active
+
+	local function isOverDeckButton(screenPt)
+		local origin = deckGui.AbsolutePosition
+		for _, bBox in ipairs(deckButtonBoxes) do
+			if bBox and bBox.Parent then
+				local bp = bBox.AbsolutePosition - origin
+				local bs = bBox.AbsoluteSize
+				if screenPt.X >= bp.X and screenPt.X <= bp.X + bs.X and screenPt.Y >= bp.Y and screenPt.Y <= bp.Y + bs.Y then
+					return true
+				end
 			end
 		end
+		return false
 	end
+
 	self:AddConnection(fill.InputBegan, function(inp)
 		if inp.UserInputType == Enum.UserInputType.MouseButton1 then
+			local mPos = UserInputService:GetMouseLocation()
+			if isOverDeckButton(mPos) then
+				return
+			end
 			dragging = true
-			setDeckDragState(true)
-			dragStart = self:GetMouseLocation()
+			dragVisual = false
+			dragStart = mPos
 			if outer.AnchorPoint.X ~= 0 then
-				local abs = outer.AbsolutePosition
+				local screenPos = outer.AbsolutePosition - deckGui.AbsolutePosition
+				local px = math.floor(screenPos.X)
+				local py = math.floor(screenPos.Y)
 				outer.AnchorPoint = Vector2.new(0, 0)
-				outer.Position = UDim2.fromOffset(abs.X, abs.Y)
-				startPos = abs
+				outer.Position = UDim2.fromOffset(px, py)
+				startPos = Vector2.new(px, py)
 			else
 				startPos = Vector2.new(outer.Position.X.Offset, outer.Position.Y.Offset)
 			end
@@ -5095,21 +5438,45 @@ function Library:CreateDeck()
 	end)
 	self:AddConnection(UserInputService.InputChanged, function(inp)
 		if dragging and inp.UserInputType == Enum.UserInputType.MouseMovement then
-			local delta = self:GetMouseLocation() - dragStart
-			outer.Position = UDim2.fromOffset(math.floor(startPos.X + delta.X), math.floor(startPos.Y + delta.Y))
+			local cur = UserInputService:GetMouseLocation()
+			local delta = cur - dragStart
+			if not dragVisual and delta.Magnitude >= 3 then
+				dragVisual = true
+			end
+			if dragVisual then
+				outer.Position = UDim2.fromOffset(math.floor(startPos.X + delta.X), math.floor(startPos.Y + delta.Y))
+			end
 		end
 	end)
 	self:AddConnection(UserInputService.InputEnded, function(inp)
 		if inp.UserInputType == Enum.UserInputType.MouseButton1 and dragging then
 			dragging = false
-			setDeckDragState(false)
+			dragVisual = false
 		end
 	end)
 
 	local lastSec = ""
-	self:AddConnection(RunService.RenderStepped, function()
+	self:AddConnection(RunService.RenderStepped, function(dt)
 		if not outer or not outer.Parent or not deckGui.Enabled then
 			return
+		end
+		local targetDrag = dragVisual and 1 or 0
+		if deckDragProgress ~= targetDrag then
+			local speed = math.max(0.2, self.ThemeSettings.FadeSpeed)
+			local dur = (dragVisual and 0.18 or 0.20) / speed
+			local dir = dragVisual and 1 or -1
+			deckDragProgress = math.clamp(deckDragProgress + (dt / dur) * dir, 0, 1)
+			local d = deckDragProgress * deckDragProgress * (3 - 2 * deckDragProgress)
+			local contentA = 1 - d
+			for _, item in ipairs(deckBgFade) do
+				local a = 1 - (1 - item.DragMin) * d
+				item.Obj[item.Prop] = math.clamp(1 - (1 - item.Base) * a, 0, 1)
+			end
+			for _, item in ipairs(deckContentFade) do
+				item.Obj[item.Prop] = math.clamp(1 - (1 - item.Base) * contentA, 0, 1)
+			end
+			dragMain.TextTransparency = math.clamp(1 - 0.92 * d, 0, 1)
+			dragShadow.TextTransparency = math.clamp(1 - 0.50 * d, 0, 1)
 		end
 		local t = os.clock()
 		local sec = os.date("%H:%M:%S")
@@ -5239,8 +5606,10 @@ function Library:CreateThemeWindow()
 		Name = "ThemeManagerWindow",
 		Title = "theme",
 		Size = Vector2.new(294, 480),
-		Position = Vector2.new(math.max(16, math.floor(vp.X * 0.5 - 596)), math.max(58, GuiInset + 48)),
+		Position = Vector2.new(math.max(16, math.floor(vp.X * 0.5 - 624)), math.max(58, GuiInset + 48)),
 		DefaultOpen = false,
+		Resizable = true,
+		MinSize = Vector2.new(260, 320),
 		ZIndex = 14,
 		OnStateChanged = function(open)
 			if self.DeckSyncState then
@@ -5705,9 +6074,11 @@ function Library:CreateConfigWindow()
 	local shell = self:CreateWindowShell({
 		Name = "ConfigManagerWindow",
 		Title = "config",
-		Size = Vector2.new(274, 374),
-		Position = Vector2.new(math.min(vp.X - 290, math.floor(vp.X * 0.5 + 300)), math.max(58, GuiInset + 48)),
+		Size = Vector2.new(274, 384),
+		Position = Vector2.new(math.min(vp.X - 290, math.floor(vp.X * 0.5 + 328)), math.max(58, GuiInset + 48)),
 		DefaultOpen = false,
+		Resizable = true,
+		MinSize = Vector2.new(240, 290),
 		ZIndex = 14,
 		OnStateChanged = function(open)
 			if self.DeckSyncState then
@@ -5719,6 +6090,24 @@ function Library:CreateConfigWindow()
 	local tabView = self:CreateTabView(shell.Content, shell, { Columns = 1 })
 	local cfgTab = tabView:AddTab("profiles")
 	local sec = cfgTab:Section({ Name = "Configuration" })
+
+	local function getAutoloadName()
+		local raw = FsRead(self.Folder .. "/configs/_autoload.txt")
+		if raw and raw ~= "" then
+			local trimmed = raw:gsub("^%s+", ""):gsub("%s+$", "")
+			if trimmed ~= "" then
+				return trimmed
+			end
+		end
+		return "none"
+	end
+
+	local defaultCfgLbl
+	local function syncDefaultCfgLabel()
+		if defaultCfgLbl then
+			defaultCfgLbl:Set("default cfg: " .. getAutoloadName())
+		end
+	end
 
 	local function listConfigNames()
 		local out = {}
@@ -5777,13 +6166,18 @@ function Library:CreateConfigWindow()
 		Callback = function()
 			local target = configList:Get()
 			if self:DeleteConfig(target) then
+				if getAutoloadName() == target then
+					FsWrite(self.Folder .. "/configs/_autoload.txt", "")
+				end
 				configList:SetOptions(listConfigNames())
+				syncDefaultCfgLabel()
 			end
 		end,
 	}):Button({
 		Name = "Refresh",
 		Callback = function()
 			configList:SetOptions(listConfigNames())
+			syncDefaultCfgLabel()
 			self:Notify({ Title = self.Name, Description = "refreshed configs", Duration = 2 })
 		end,
 	})
@@ -5794,6 +6188,7 @@ function Library:CreateConfigWindow()
 			local target = configList:Get()
 			if target ~= "" then
 				FsWrite(self.Folder .. "/configs/_autoload.txt", target)
+				syncDefaultCfgLabel()
 				self:Notify({ Title = self.Name, Description = "auto-load: " .. target, Duration = 2.5 })
 			end
 		end,
@@ -5804,6 +6199,7 @@ function Library:CreateConfigWindow()
 		Confirm = true,
 		Callback = function()
 			FsWrite(self.Folder .. "/configs/_autoload.txt", "")
+			syncDefaultCfgLabel()
 			self:Notify({ Title = self.Name, Description = "auto-load cleared", Duration = 2.5 })
 		end,
 	})
@@ -5817,6 +6213,11 @@ function Library:CreateConfigWindow()
 				Duration = self.ThemeSettings.NotifyDuration,
 			})
 		end,
+	})
+
+	defaultCfgLbl = sec:Label({
+		Name = "default cfg: " .. getAutoloadName(),
+		ColorKey = "body text",
 	})
 
 	self.ConfigWindow = shell
@@ -5839,8 +6240,10 @@ function Library:CreatePlayersWindow()
 		Name = "PlayerListWindow",
 		Title = "players",
 		Size = Vector2.new(290, 386),
-		Position = Vector2.new(math.min(vp.X - 306, math.floor(vp.X * 0.5 + 300)), math.max(58, GuiInset + 48)),
+		Position = Vector2.new(math.min(vp.X - 306, math.floor(vp.X * 0.5 + 328)), math.max(58, GuiInset + 48)),
 		DefaultOpen = false,
+		Resizable = true,
+		MinSize = Vector2.new(250, 300),
 		ZIndex = 14,
 		OnStateChanged = function(open)
 			if self.DeckSyncState then
@@ -6001,16 +6404,50 @@ function Library:CreatePlayersWindow()
 		end,
 	})
 
-	sec:Button({
+	local spectateRow
+	local function stopSpectating(silent)
+		if not self._SpectatingPlayer then
+			return
+		end
+		local prev = self._SpectatingPlayer
+		self._SpectatingPlayer = nil
+		if LocalPlayer and LocalPlayer.Character and workspace.CurrentCamera then
+			local myHum = LocalPlayer.Character:FindFirstChildOfClass("Humanoid")
+			if myHum then
+				workspace.CurrentCamera.CameraSubject = myHum
+			end
+		end
+		if spectateRow then
+			spectateRow:SetText("Spectate")
+		end
+		if self.OnPlayerAction then
+			task.spawn(self.OnPlayerAction, "unspectate", prev)
+		end
+		if not silent then
+			self:Notify({ Title = self.Name, Description = "stopped spectating", Duration = 2.2 })
+		end
+	end
+
+	spectateRow = sec:Button({
 		Name = "Spectate",
 		Callback = function()
-			if selectedPlayer and self.OnPlayerAction then
+			if self._SpectatingPlayer then
+				stopSpectating(false)
+				return
+			end
+			if not selectedPlayer or selectedPlayer == LocalPlayer then
+				self:Notify({ Title = self.Name, Description = "select a player to spectate", Duration = 2.2 })
+				return
+			end
+			local hum = selectedPlayer.Character and selectedPlayer.Character:FindFirstChildOfClass("Humanoid")
+			if hum and workspace.CurrentCamera then
+				workspace.CurrentCamera.CameraSubject = hum
+			end
+			self._SpectatingPlayer = selectedPlayer
+			spectateRow:SetText("Unspectate")
+			self:Notify({ Title = self.Name, Description = "spectating: " .. selectedPlayer.Name, Duration = 2.2 })
+			if self.OnPlayerAction then
 				task.spawn(self.OnPlayerAction, "spectate", selectedPlayer)
-			elseif selectedPlayer and selectedPlayer.Character then
-				local hum = selectedPlayer.Character:FindFirstChildOfClass("Humanoid")
-				if hum and workspace.CurrentCamera then
-					workspace.CurrentCamera.CameraSubject = hum
-				end
 			end
 		end,
 	}):Button({
@@ -6027,6 +6464,9 @@ function Library:CreatePlayersWindow()
 
 	self:AddConnection(Players.PlayerAdded, refreshPlayers)
 	self:AddConnection(Players.PlayerRemoving, function(plr)
+		if self._SpectatingPlayer == plr then
+			stopSpectating(false)
+		end
 		if selectedPlayer == plr then
 			selectedPlayer = nil
 		end
@@ -6047,8 +6487,10 @@ function Library:CreateCloudWindow()
 		Name = "CloudWindow",
 		Title = "cloud",
 		Size = Vector2.new(274, 332),
-		Position = Vector2.new(math.min(vp.X - 290, math.floor(vp.X * 0.5 + 300)), math.max(58, GuiInset + 48)),
+		Position = Vector2.new(math.min(vp.X - 290, math.floor(vp.X * 0.5 + 328)), math.max(58, GuiInset + 48)),
 		DefaultOpen = false,
+		Resizable = true,
+		MinSize = Vector2.new(240, 260),
 		ZIndex = 14,
 		OnStateChanged = function(open)
 			if self.DeckSyncState then
@@ -6341,11 +6783,13 @@ function Library:Window(opts)
 		Name = "MainWindow",
 		Title = opts.Title or "columba.cc",
 		RightText = opts.RightText or "tww",
-		Size = opts.Size or Vector2.new(560, 510),
+		Size = opts.Size or Vector2.new(630, 515),
 		Position = opts.Position,
 		DefaultOpen = false,
 		UseOpeningLogo = true,
 		AnimatedTitle = true,
+		Resizable = opts.Resizable ~= false,
+		MinSize = opts.MinSize or Vector2.new(460, 360),
 		ZIndex = 12,
 		OnStateChanged = function(open)
 			self.MenuOpen = open
@@ -6367,6 +6811,11 @@ function Library:Window(opts)
 		OnMoved = function(newBasePos)
 			if self.EspPreviewWindow then
 				self.EspPreviewWindow:SyncPositionToMain(newBasePos)
+			end
+		end,
+		OnDragStateChanged = function(isDragging)
+			if self.EspPreviewWindow and self.EspPreviewWindow.IsOpen then
+				self.EspPreviewWindow:SetExternalDrag(isDragging)
 			end
 		end,
 	})
@@ -6563,6 +7012,15 @@ function Library:Unload()
 		return
 	end
 	self.Unloaded = true
+	if self._SpectatingPlayer then
+		self._SpectatingPlayer = nil
+		if LocalPlayer and LocalPlayer.Character and workspace.CurrentCamera then
+			local myHum = LocalPlayer.Character:FindFirstChildOfClass("Humanoid")
+			if myHum then
+				workspace.CurrentCamera.CameraSubject = myHum
+			end
+		end
+	end
 	for _, conn in ipairs(self.Connections) do
 		pcall(function()
 			conn:Disconnect()
