@@ -1,4 +1,4 @@
---4
+--5
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
@@ -28,9 +28,8 @@ if type(getgenv) == "function" then
 end
 
 local Library = {
-	Version = "2.1.0",
+	Version = "2.2.0",
 	Name = "columba.cc",
-	LogoId = "rbxassetid://105379856573350",
 	Folder = "columba",
 	GitHubThemeRepo = "https://raw.githubusercontent.com/lelo0002/allnightsssssssssss/main/themes.json",
 	Flags = {},
@@ -83,39 +82,39 @@ Library.ColorKeys = {
 
 Library.Presets = {
 	["columba (default)"] = {
-		["accent"] = Color3.fromHex("99bcff"),
-		["active text"] = Color3.fromHex("FFFFFF"),
-		["body text"] = Color3.fromHex("8C8F99"),
-		["hover text"] = Color3.fromHex("D2D6DF"),
-		["separator"] = Color3.fromHex("5C626E"),
+		["accent"] = Color3.fromHex("8b93a4"),
+		["active text"] = Color3.fromHex("F2F2F2"),
+		["body text"] = Color3.fromHex("8E8E8E"),
+		["hover text"] = Color3.fromHex("CFCFCF"),
+		["separator"] = Color3.fromHex("5E5E5E"),
 		["outer border"] = Color3.fromHex("000000"),
-		["inner border"] = Color3.fromHex("393939"),
-		["container top"] = Color3.fromHex("212121"),
-		["container bottom"] = Color3.fromHex("1A1A1A"),
-		["child top"] = Color3.fromHex("1B1B1B"),
-		["child bottom"] = Color3.fromHex("121212"),
-		["tab top"] = Color3.fromHex("1F1F1F"),
-		["tab bottom"] = Color3.fromHex("181818"),
-		["active tab top"] = Color3.fromHex("292A30"),
-		["active tab bottom"] = Color3.fromHex("161616"),
+		["inner border"] = Color3.fromHex("2B2B2B"),
+		["container top"] = Color3.fromHex("202020"),
+		["container bottom"] = Color3.fromHex("181818"),
+		["child top"] = Color3.fromHex("181818"),
+		["child bottom"] = Color3.fromHex("101010"),
+		["tab top"] = Color3.fromHex("181818"),
+		["tab bottom"] = Color3.fromHex("0E0E0E"),
+		["active tab top"] = Color3.fromHex("2F2F2F"),
+		["active tab bottom"] = Color3.fromHex("1E1E1E"),
 		["shine"] = Color3.fromHex("FFFFFF"),
 	},
 	["alpine"] = {
 		["accent"] = Color3.fromHex("EEA428"),
-		["active text"] = Color3.fromHex("F2F0EC"),
-		["body text"] = Color3.fromHex("918F8C"),
-		["hover text"] = Color3.fromHex("D2CFC9"),
-		["separator"] = Color3.fromHex("64615C"),
+		["active text"] = Color3.fromHex("F2F2F2"),
+		["body text"] = Color3.fromHex("8E8E8E"),
+		["hover text"] = Color3.fromHex("CFCFCF"),
+		["separator"] = Color3.fromHex("5E5E5E"),
 		["outer border"] = Color3.fromHex("000000"),
-		["inner border"] = Color3.fromHex("393939"),
-		["container top"] = Color3.fromHex("212121"),
-		["container bottom"] = Color3.fromHex("191919"),
-		["child top"] = Color3.fromHex("1C1C1C"),
-		["child bottom"] = Color3.fromHex("121212"),
-		["tab top"] = Color3.fromHex("202020"),
-		["tab bottom"] = Color3.fromHex("171717"),
-		["active tab top"] = Color3.fromHex("2D2B27"),
-		["active tab bottom"] = Color3.fromHex("161616"),
+		["inner border"] = Color3.fromHex("2B2B2B"),
+		["container top"] = Color3.fromHex("202020"),
+		["container bottom"] = Color3.fromHex("181818"),
+		["child top"] = Color3.fromHex("181818"),
+		["child bottom"] = Color3.fromHex("101010"),
+		["tab top"] = Color3.fromHex("181818"),
+		["tab bottom"] = Color3.fromHex("0E0E0E"),
+		["active tab top"] = Color3.fromHex("2F2F2F"),
+		["active tab bottom"] = Color3.fromHex("1E1E1E"),
 		["shine"] = Color3.fromHex("FFFFFF"),
 	},
 	["dracula"] = {
@@ -1207,27 +1206,38 @@ function Library:CreateWindowShell(opts)
 	self:RegisterFade(shell, accentOuter, "content")
 	self:RegisterFade(shell, accentBar, "content")
 
-	local wellOuter, wellInner, wellFill = self:CreateBox(fill, {
-		Name = "ContentWell",
-		Position = UDim2.fromOffset(6, 33),
-		Size = UDim2.new(1, -12, 1, -39),
-		TopKey = function(t)
-			return t["child bottom"]:Lerp(t["container top"], 0.35)
-		end,
-		BottomKey = "child bottom",
-		ZIndex = (opts.ZIndex or 12) + 1,
-	})
-	self:RegisterFade(shell, wellOuter, "bg")
-	self:RegisterFade(shell, wellInner, "bg")
-	self:RegisterFade(shell, wellFill, "bg")
+	local wellOuter, wellInner, wellFill, contentHolder
+	if opts.Tabbed then
+		contentHolder = self:Create("Frame", {
+			Name = "Body",
+			Position = UDim2.fromOffset(6, 33),
+			Size = UDim2.new(1, -12, 1, -39),
+			BackgroundTransparency = 1,
+			ZIndex = (opts.ZIndex or 12) + 1,
+		}, fill)
+	else
+		wellOuter, wellInner, wellFill = self:CreateBox(fill, {
+			Name = "ContentWell",
+			Position = UDim2.fromOffset(6, 33),
+			Size = UDim2.new(1, -12, 1, -39),
+			TopKey = function(t)
+				return t["child bottom"]:Lerp(t["container top"], 0.35)
+			end,
+			BottomKey = "child bottom",
+			ZIndex = (opts.ZIndex or 12) + 1,
+		})
+		self:RegisterFade(shell, wellOuter, "bg")
+		self:RegisterFade(shell, wellInner, "bg")
+		self:RegisterFade(shell, wellFill, "bg")
 
-	local contentHolder = self:Create("Frame", {
-		Name = "Content",
-		Position = UDim2.fromOffset(0, 0),
-		Size = UDim2.fromScale(1, 1),
-		BackgroundTransparency = 1,
-		ZIndex = (opts.ZIndex or 12) + 2,
-	}, wellFill)
+		contentHolder = self:Create("Frame", {
+			Name = "Content",
+			Position = UDim2.fromOffset(0, 0),
+			Size = UDim2.fromScale(1, 1),
+			BackgroundTransparency = 1,
+			ZIndex = (opts.ZIndex or 12) + 2,
+		}, wellFill)
+	end
 
 	local logoHolder, logoMain, logoShadow
 	if opts.UseOpeningLogo then
@@ -3894,36 +3904,69 @@ end
 
 function Library:CreateTabView(parent, shell, opts)
 	opts = opts or {}
-	local tabBar = self:Create("Frame", {
-		Name = "TabBar",
-		Size = UDim2.new(1, 0, 0, 22),
-		BackgroundColor3 = Color3.new(1, 1, 1),
+	local tabBoxOuter = self:Create("Frame", {
+		Name = "TabBarBox",
+		Position = UDim2.fromOffset(0, 0),
+		Size = UDim2.new(1, 0, 0, 26),
 		BorderSizePixel = 0,
 		ZIndex = 4,
 	}, parent)
+	self:RegisterTheme(tabBoxOuter, "BackgroundColor3", "outer border")
+
+	local tabBoxInner = self:Create("Frame", {
+		Name = "TabBarInner",
+		Position = UDim2.fromOffset(1, 1),
+		Size = UDim2.new(1, -2, 1, -2),
+		BorderSizePixel = 0,
+		ZIndex = 4,
+	}, tabBoxOuter)
+	self:RegisterTheme(tabBoxInner, "BackgroundColor3", "inner border")
+
+	local tabBoxRecess = self:Create("Frame", {
+		Name = "TabBarRecess",
+		Position = UDim2.fromOffset(1, 1),
+		Size = UDim2.new(1, -2, 1, -2),
+		BorderSizePixel = 0,
+		ZIndex = 4,
+	}, tabBoxInner)
+	self:RegisterTheme(tabBoxRecess, "BackgroundColor3", "outer border")
+
+	local tabBar = self:Create("Frame", {
+		Name = "TabBar",
+		Position = UDim2.fromOffset(1, 1),
+		Size = UDim2.new(1, -2, 1, -2),
+		BackgroundColor3 = Color3.new(1, 1, 1),
+		BorderSizePixel = 0,
+		ClipsDescendants = true,
+		ZIndex = 4,
+	}, tabBoxRecess)
 	local tabBarGrad = self:Create("UIGradient", {
 		Rotation = 90,
 	}, tabBar)
 	self:RegisterGradient(tabBarGrad, "tab top", "tab bottom")
 
-	local tabBottomLine = self:Create("Frame", {
-		Name = "TabBarLine",
-		AnchorPoint = Vector2.new(0, 1),
-		Position = UDim2.fromScale(0, 1),
-		Size = UDim2.new(1, 0, 0, 1),
-		BorderSizePixel = 0,
-		ZIndex = 5,
-	}, tabBar)
-	self:RegisterTheme(tabBottomLine, "BackgroundColor3", "inner border")
+	local _, _, pagesFill = self:CreateBox(parent, {
+		Name = "PagesWell",
+		Position = UDim2.fromOffset(0, 30),
+		Size = UDim2.new(1, 0, 1, -30),
+		TopKey = function(t)
+			return t["child bottom"]:Lerp(t["container top"], 0.35)
+		end,
+		BottomKey = "child bottom",
+		ZIndex = 3,
+	})
+	if shell then
+		shell.WellFill = pagesFill
+	end
 
 	local pagesHolder = self:Create("Frame", {
 		Name = "PagesHolder",
-		Position = UDim2.fromOffset(0, 22),
-		Size = UDim2.new(1, 0, 1, -22),
+		Position = UDim2.fromOffset(0, 0),
+		Size = UDim2.fromScale(1, 1),
 		BackgroundTransparency = 1,
-		ZIndex = 3,
+		ZIndex = 4,
 		ClipsDescendants = true,
-	}, parent)
+	}, pagesFill)
 
 	local view = {
 		Tabs = {},
@@ -4287,7 +4330,7 @@ end
 
 Library.EspPreviewState = {
 	Box = true,
-	BoxColor = Color3.fromHex("99bcff"),
+	BoxColor = Color3.fromHex("8b93a4"),
 	HealthBar = true,
 	HealthBarColor = Color3.fromRGB(95, 225, 115),
 	Name = true,
@@ -4295,7 +4338,7 @@ Library.EspPreviewState = {
 	Distance = true,
 	DistanceColor = Color3.fromRGB(190, 196, 206),
 	Tool = true,
-	ToolColor = Color3.fromHex("99bcff"),
+	ToolColor = Color3.fromHex("8b93a4"),
 	Chams = false,
 	ChamsColor = Color3.fromRGB(165, 130, 245),
 	ChamsTransparency = 0.45,
@@ -5508,6 +5551,7 @@ function Library:CreateThemeWindow()
 		Size = Vector2.new(294, 480),
 		Position = Vector2.new(math.max(16, math.floor(vp.X * 0.5 - 624)), math.max(58, GuiInset + 48)),
 		DefaultOpen = false,
+		Tabbed = true,
 		Resizable = true,
 		MinSize = Vector2.new(260, 320),
 		ZIndex = 14,
@@ -5977,6 +6021,7 @@ function Library:CreateConfigWindow()
 		Size = Vector2.new(274, 384),
 		Position = Vector2.new(math.min(vp.X - 290, math.floor(vp.X * 0.5 + 328)), math.max(58, GuiInset + 48)),
 		DefaultOpen = false,
+		Tabbed = true,
 		Resizable = true,
 		MinSize = Vector2.new(240, 290),
 		ZIndex = 14,
@@ -6142,6 +6187,7 @@ function Library:CreatePlayersWindow()
 		Size = Vector2.new(290, 386),
 		Position = Vector2.new(math.min(vp.X - 306, math.floor(vp.X * 0.5 + 328)), math.max(58, GuiInset + 48)),
 		DefaultOpen = false,
+		Tabbed = true,
 		Resizable = true,
 		MinSize = Vector2.new(250, 300),
 		ZIndex = 14,
@@ -6389,6 +6435,7 @@ function Library:CreateCloudWindow()
 		Size = Vector2.new(274, 332),
 		Position = Vector2.new(math.min(vp.X - 290, math.floor(vp.X * 0.5 + 328)), math.max(58, GuiInset + 48)),
 		DefaultOpen = false,
+		Tabbed = true,
 		Resizable = true,
 		MinSize = Vector2.new(240, 260),
 		ZIndex = 14,
@@ -6686,6 +6733,7 @@ function Library:Window(opts)
 		Size = opts.Size or Vector2.new(630, 515),
 		Position = opts.Position,
 		DefaultOpen = false,
+		Tabbed = true,
 		UseOpeningLogo = true,
 		AnimatedTitle = true,
 		Resizable = opts.Resizable ~= false,
