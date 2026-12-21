@@ -1,4 +1,4 @@
---16
+---17
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
@@ -374,16 +374,17 @@ Library.ThemeSettings = {
 	CustomCursor = false,
 	Tooltips = true,
 	BgEnabled = true,
-	BgSource = "default",
-	BgOpacity = 0.75,
+	BgSource = "",
+	BgOpacity = 1,
 	BgFit = "cover",
 	BgZoom = 1,
 	BgOffX = 0,
 	BgOffY = 0,
 	BgRotation = 0,
 	BgTint = Color3.new(1, 1, 1),
-	BgDarken = 0.35,
-	BgPanelOpacity = 0.6,
+	BgDarken = 0.1,
+	BgPanelOpacity = 0.3,
+	BgControlOpacity = 0.65,
 	DpiScale = 1,
 }
 
@@ -656,6 +657,24 @@ function Library:RegisterGradient(gradient, topKey, bottomKey)
 	return entry
 end
 
+-- transparency sequence that is fully opaque except for a hard-edged gap [x1, x2] (pixels) on a frame W pixels wide
+function Library:GapSequence(W, x1, x2)
+	if not W or W <= 4 then
+		return NumberSequence.new(0)
+	end
+	local e = 0.0001
+	local a = math.clamp(x1 / W, e, 0.97)
+	local b = math.clamp(x2 / W, a + 3 * e, 1 - 2 * e)
+	return NumberSequence.new({
+		NumberSequenceKeypoint.new(0, 0),
+		NumberSequenceKeypoint.new(a, 0),
+		NumberSequenceKeypoint.new(a + e, 1),
+		NumberSequenceKeypoint.new(b, 1),
+		NumberSequenceKeypoint.new(b + e, 0),
+		NumberSequenceKeypoint.new(1, 0),
+	})
+end
+
 function Library:RegisterFade(panel, obj, role)
 	if not panel or not obj then
 		return
@@ -838,6 +857,11 @@ function Library:CreateBox(parent, opts)
 		Rotation = 90,
 	}, fill)
 	self:RegisterGradient(grad, topKey, bottomKey)
+
+	if opts.Control then
+		self._ControlFills = self._ControlFills or {}
+		table.insert(self._ControlFills, fill)
+	end
 
 	return outer, inner, fill, grad
 end
@@ -4179,6 +4203,7 @@ function Library:AttachSectionMethods(section, shell)
 			local bName = bOpts.Name or "button"
 			local outer, inner, fill, grad = Library:CreateBox(row, {
 				Name = "Btn_" .. bName,
+				Control = true,
 				TopKey = "child top",
 				BottomKey = "child bottom",
 				LayoutOrder = #entries + 1,
@@ -4370,6 +4395,7 @@ function Library:AttachSectionMethods(section, shell)
 		local _, _, boxFill = Library:CreateBox(holder, {
 			Position = UDim2.fromOffset(0, name and 13 or 0),
 			Size = UDim2.new(1, 0, 0, height),
+			Control = true,
 			TopKey = "child top",
 			BottomKey = "child bottom",
 		})
@@ -4559,6 +4585,7 @@ function Library:AttachSectionMethods(section, shell)
 		local _, inner, fill = Library:CreateBox(holder, {
 			Position = UDim2.fromOffset(0, opts.Name and 13 or 0),
 			Size = UDim2.new(1, 0, 0, 17),
+			Control = true,
 			TopKey = "child top",
 			BottomKey = "child bottom",
 			ClipsDescendants = true,
@@ -4757,6 +4784,7 @@ function Library:AttachSectionMethods(section, shell)
 		local outer, inner, fill = Library:CreateBox(holder, {
 			Position = UDim2.fromOffset(0, titleName and 13 or 0),
 			Size = UDim2.new(1, 0, 0, 17),
+			Control = true,
 			TopKey = "child top",
 			BottomKey = "child bottom",
 		})
@@ -5434,12 +5462,39 @@ function Library:AttachSectionMethods(section, shell)
 			return t["inner border"]:Lerp(t["accent"], 0.75)
 		end)
 
-		-- solid, evenly-lit rail (no end fades) so nested rails line up cleanly
-		depRail.BackgroundTransparency = 0.35
 		local depDepth = (section._DepDepth or 0) + 1
 		local indent = depDepth > 1 and 7 or 9
-		depRail.Position = UDim2.fromOffset(2, 1)
-		depRail.Size = UDim2.new(0, 1, 1, -2)
+		local railGradient = Library:Create("UIGradient", { Rotation = 90 }, depRail)
+		if depDepth > 1 then
+			-- nested: solid, slightly dimmer rail that overlaps its padding so
+			-- neighbouring/nested rails read as one continuous line
+			depRail.Position = UDim2.fromOffset(2, -1)
+			depRail.Size = UDim2.new(0, 1, 1, 2)
+			Library:SetFadeBase(shell, depRail, "BackgroundTransparency", 0.45)
+		else
+			-- top level: soft fade on both ends
+			depRail.Position = UDim2.fromOffset(2, 0)
+			depRail.Size = UDim2.new(0, 1, 1, 0)
+			local railFade = 0
+			local function updateRailFade()
+				local h = depOuter.AbsoluteSize.Y
+				if h <= 0 then
+					return
+				end
+				local f = math.clamp(math.min(14, h * 0.4) / h, 0.01, 0.49)
+				if f == railFade then
+					return
+				end
+				railFade = f
+				railGradient.Transparency = NumberSequence.new({
+					NumberSequenceKeypoint.new(0, 1),
+					NumberSequenceKeypoint.new(f, 0.3),
+					NumberSequenceKeypoint.new(1 - f, 0.3),
+					NumberSequenceKeypoint.new(1, 1),
+				})
+			end
+			depOuter:GetPropertyChangedSignal("AbsoluteSize"):Connect(updateRailFade)
+		end
 
 		local depInner = Library:Create("Frame", {
 			Name = "DependencyContent",
@@ -5981,7 +6036,8 @@ function Library:CreateTabView(parent, shell, opts)
 				return f
 			end
 
-			makeEdge(Vector2.new(0, 0), UDim2.new(0, 0, 0, 0), UDim2.new(1, 0, 0, 1), "outer border", 5)
+			local topEdge = makeEdge(Vector2.new(0, 0), UDim2.new(0, 0, 0, 0), UDim2.new(1, 0, 0, 1), "outer border", 5)
+			local topEdgeGrad = Library:Create("UIGradient", { Rotation = 0 }, topEdge)
 			local topAccentBar = Library:Create("Frame", {
 				Name = "TopAccent",
 				Position = UDim2.new(0, 1, 0, 1),
@@ -6004,14 +6060,6 @@ function Library:CreateTabView(parent, shell, opts)
 			makeEdge(Vector2.new(1, 0), UDim2.new(1, 0, 0, 0), UDim2.new(0, 1, 1, 0), "outer border", 5)
 			makeEdge(Vector2.new(1, 0), UDim2.new(1, -1, 0, 2), UDim2.new(0, 1, 1, -3), "inner border", 5)
 
-			local titleCover = Library:Create("Frame", {
-				Name = "TitleCover",
-				Position = UDim2.new(0, 7, 0, 0),
-				Size = UDim2.new(0, 40, 0, 2),
-				BorderSizePixel = 0,
-				ZIndex = 6,
-			}, secOuter)
-
 			local secTitle = Library:Create("TextLabel", {
 				Name = "Title",
 				AnchorPoint = Vector2.new(0, 0.5),
@@ -6028,22 +6076,20 @@ function Library:CreateTabView(parent, shell, opts)
 			Library:RegisterTheme(secTitle, "TextColor3", "active text")
 			Library:RegisterFontTarget(secTitle)
 
+			-- cut a real gap in the top border + accent line behind the title
+			-- (no painted cover, so it works over any background / image)
 			local function updateCover()
-				if not titleCover or not titleCover.Parent then
+				if not secOuter.Parent or not secTitle.Parent then
 					return
 				end
+				local sc = (Library.ScaleObj and Library.ScaleObj.Scale) or 1
+				local W = secOuter.AbsoluteSize.X / sc
 				local w = math.max(12, Library:MeasureText(secTitle.Text, Library.ThemeSettings.TextSize).X + 8)
-				titleCover.Size = UDim2.new(0, w, 0, 2)
-				local wellTop = Library.Theme["child bottom"]:Lerp(Library.Theme["container top"], 0.35)
-				local wellBot = Library.Theme["child bottom"]
-				local t = 0
-				if shell.WellFill and shell.WellFill.AbsoluteSize.Y > 0 then
-					t = math.clamp((titleCover.AbsolutePosition.Y - shell.WellFill.AbsolutePosition.Y) / shell.WellFill.AbsoluteSize.Y, 0, 1)
-				end
-				titleCover.BackgroundColor3 = wellTop:Lerp(wellBot, t)
+				topEdgeGrad.Transparency = Library:GapSequence(W, 7, 7 + w)
+				topGrad.Transparency = Library:GapSequence(W - 2, 6, 6 + w)
 			end
 			table.insert(Library.SectionCovers, updateCover)
-			titleCover:GetPropertyChangedSignal("AbsolutePosition"):Connect(updateCover)
+			secOuter:GetPropertyChangedSignal("AbsoluteSize"):Connect(updateCover)
 			secTitle:GetPropertyChangedSignal("AbsoluteSize"):Connect(updateCover)
 			task.defer(updateCover)
 
@@ -6454,8 +6500,10 @@ function Library:CreateEspPreview()
 			ZIndex = 14,
 		}, secOuter)
 		self:RegisterTheme(f, "BackgroundColor3", colKey)
+		return f
 	end
-	mkEdge(Vector2.new(0, 0), UDim2.new(0, 0, 0, 0), UDim2.new(1, 0, 0, 1), "outer border")
+	local prevTopEdge = mkEdge(Vector2.new(0, 0), UDim2.new(0, 0, 0, 0), UDim2.new(1, 0, 0, 1), "outer border")
+	local prevTopEdgeGrad = self:Create("UIGradient", { Rotation = 0 }, prevTopEdge)
 	local topAccent = self:Create("Frame", {
 		Position = UDim2.new(0, 1, 0, 1),
 		Size = UDim2.new(1, -2, 0, 1),
@@ -6474,12 +6522,6 @@ function Library:CreateEspPreview()
 	mkEdge(Vector2.new(1, 0), UDim2.new(1, 0, 0, 0), UDim2.new(0, 1, 1, 0), "outer border")
 	mkEdge(Vector2.new(1, 0), UDim2.new(1, -1, 0, 2), UDim2.new(0, 1, 1, -3), "inner border")
 
-	local titleCover = self:Create("Frame", {
-		Position = UDim2.new(0, 7, 0, 0),
-		Size = UDim2.new(0, 44, 0, 2),
-		BorderSizePixel = 0,
-		ZIndex = 15,
-	}, secOuter)
 	local secTitle = self:Create("TextLabel", {
 		AnchorPoint = Vector2.new(0, 0.5),
 		Position = UDim2.new(0, 11, 0, 1),
@@ -6495,12 +6537,16 @@ function Library:CreateEspPreview()
 	self:RegisterFontTarget(secTitle)
 
 	local function updatePrevCover()
-		if not titleCover or not titleCover.Parent then
+		if not secOuter.Parent then
 			return
 		end
-		titleCover.Size = UDim2.new(0, math.max(16, self:MeasureText("player", self.ThemeSettings.TextSize).X + 8), 0, 2)
-		titleCover.BackgroundColor3 = self.Theme["child bottom"]:Lerp(self.Theme["container top"], 0.32)
+		local sc = (self.ScaleObj and self.ScaleObj.Scale) or 1
+		local W = secOuter.AbsoluteSize.X / sc
+		local w = math.max(16, self:MeasureText("player", self.ThemeSettings.TextSize).X + 8)
+		prevTopEdgeGrad.Transparency = self:GapSequence(W, 7, 7 + w)
+		topGrad.Transparency = self:GapSequence(W - 2, 6, 6 + w)
 	end
+	secOuter:GetPropertyChangedSignal("AbsoluteSize"):Connect(updatePrevCover)
 	table.insert(self.SectionCovers, updatePrevCover)
 	task.defer(updatePrevCover)
 
@@ -8759,6 +8805,9 @@ function Library:ResolveBgAsset(src)
 	local getAsset = getcustomasset or getsynasset
 	local low = string.lower(src)
 	local folder = (self.Folder or "columba.cc") .. "/bg"
+	if src == "" then
+		return nil, nil
+	end
 	if src:match("^%d+$") then
 		return "rbxassetid://" .. src
 	end
@@ -8770,7 +8819,10 @@ function Library:ResolveBgAsset(src)
 	end
 	FsMakeDir(self.Folder or "columba.cc")
 	FsMakeDir(folder)
-	if src == "" or low == "default" then
+	if src == "" then
+		return nil, nil
+	end
+	if low == "default" then
 		local path = folder .. "/default.jpg"
 		if not FsExists(path) then
 			local ok = pcall(writefile, path, Library._Base64Decode(Library._BgDefaultB64))
@@ -8907,8 +8959,32 @@ end
 
 function Library:ApplyBackground(reloadImage)
 	local S = self.ThemeSettings
-	local on = S.BgEnabled ~= false
-	local panelT = on and (1 - math.clamp(S.BgPanelOpacity or 0.6, 0, 1)) or 0
+	local hasImage = tostring(S.BgSource or "") ~= ""
+	local on = S.BgEnabled ~= false and hasImage
+	local panelT = on and (1 - math.clamp(S.BgPanelOpacity or 0.3, 0, 1)) or 0
+	local ctrlT = on and (1 - math.clamp(S.BgControlOpacity or 0.65, 0, 1)) or 0
+	self._ControlTargetCache = self._ControlTargetCache or setmetatable({}, { __mode = "k" })
+	local fills = self._ControlFills or {}
+	for i = #fills, 1, -1 do
+		local f = fills[i]
+		if not f or not f.Parent then
+			table.remove(fills, i)
+		else
+			local tgt = self._ControlTargetCache[f]
+			if not tgt then
+				for _, t in ipairs(self._BgTargets or {}) do
+					if t.Shell and t.Shell.Fill and f:IsDescendantOf(t.Shell.Fill) then
+						tgt = t
+						break
+					end
+				end
+				self._ControlTargetCache[f] = tgt or false
+			end
+			if tgt then
+				self:SetFadeBase(tgt.Shell, f, "BackgroundTransparency", ctrlT)
+			end
+		end
+	end
 	for _, t in ipairs(self._BgTargets or {}) do
 		if t.Holder and t.Holder.Parent then
 			t.Holder.Visible = on
@@ -8935,6 +9011,14 @@ function Library:LoadBackgroundImage(silent)
 	task.spawn(function()
 		local asset, err = self:ResolveBgAsset(self.ThemeSettings.BgSource)
 		if token ~= self._BgLoadToken then
+			return
+		end
+		if not asset and not err then
+			for _, t in ipairs(self._BgTargets or {}) do
+				if t.Image and t.Image.Parent then
+					t.Image.Image = ""
+				end
+			end
 			return
 		end
 		if not asset then
@@ -9234,11 +9318,11 @@ function Library:CreateThemeWindow()
 	local bgCtl = {}
 	bgCtl.source = bgDep:Textbox({
 		Name = "image (id / url / file)",
-		Default = (S.BgSource ~= "default") and S.BgSource or "",
-		Placeholder = "blank = default wallpaper",
+		Default = S.BgSource or "",
+		Placeholder = "blank = none, 'default' = built-in",
 		Callback = function(v)
-			S.BgSource = (tostring(v or "") == "") and "default" or tostring(v)
-			self:LoadBackgroundImage()
+			S.BgSource = tostring(v or "")
+			self:ApplyBackground(true)
 		end,
 	})
 	bgCtl.opacity = bgDep:Slider({
@@ -9331,7 +9415,7 @@ function Library:CreateThemeWindow()
 		end,
 	})
 	bgCtl.panel = bgDep:Slider({
-		Name = "panel opacity",
+		Name = "panel opacity (ui)",
 		Min = 0,
 		Max = 100,
 		Default = S.BgPanelOpacity * 100,
@@ -9342,23 +9426,36 @@ function Library:CreateThemeWindow()
 			self:ApplyBackground()
 		end,
 	})
+	bgCtl.control = bgDep:Slider({
+		Name = "control opacity (ui)",
+		Min = 0,
+		Max = 100,
+		Default = S.BgControlOpacity * 100,
+		Decimals = 0,
+		Suffix = "%",
+		Callback = function(v)
+			S.BgControlOpacity = v / 100
+			self:ApplyBackground()
+		end,
+	})
 	bgDep:Button({
 		Name = "reset background",
 		Callback = function()
-			S.BgSource, S.BgOpacity, S.BgFit, S.BgZoom = "default", 0.75, "cover", 1
+			S.BgSource, S.BgOpacity, S.BgFit, S.BgZoom = "", 1, "cover", 1
 			S.BgOffX, S.BgOffY, S.BgRotation = 0, 0, 0
-			S.BgTint, S.BgDarken, S.BgPanelOpacity = Color3.new(1, 1, 1), 0.35, 0.6
+			S.BgTint, S.BgDarken, S.BgPanelOpacity, S.BgControlOpacity = Color3.new(1, 1, 1), 0.1, 0.3, 0.65
 			pcall(function()
 				bgCtl.source:Set("", true)
-				bgCtl.opacity:Set(75, true)
+				bgCtl.opacity:Set(100, true)
 				bgCtl.fit:Set("cover", true)
 				bgCtl.zoom:Set(1, true)
 				bgCtl.offx:Set(0, true)
 				bgCtl.offy:Set(0, true)
 				bgCtl.rot:Set(0, true)
 				bgCtl.tint:Set(Color3.new(1, 1, 1), nil, true)
-				bgCtl.darken:Set(35, true)
-				bgCtl.panel:Set(60, true)
+				bgCtl.darken:Set(10, true)
+				bgCtl.panel:Set(30, true)
+				bgCtl.control:Set(65, true)
 			end)
 			self:ApplyBackground(true)
 		end,
