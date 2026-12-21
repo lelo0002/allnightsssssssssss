@@ -1,4 +1,4 @@
---9
+--10
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
@@ -28,15 +28,20 @@ if type(getgenv) == "function" then
 end
 
 local Library = {
-	Version = "2.2.0",
+	Version = "2.3.0",
 	Name = "columba.cc",
-	Folder = "columba",
+	Folder = "columba.cc",
+	ConfigFolder = "columba.cc/TheWildWest",
+	UseLinoriaSaveFormat = true,
 	GitHubThemeRepo = "https://raw.githubusercontent.com/lelo0002/allnightsssssssssss/main/themes.json",
 	CloudApiUrl = "https://columba-panel.site",
 	Flags = {},
 	Options = {},
 	Toggles = {},
 	FlagObjects = {},
+	IgnoreFlags = {},
+	Friendlies = {},
+	Priorities = {},
 	Keybinds = {},
 	Connections = {},
 	ThemeRegistry = {},
@@ -51,11 +56,31 @@ local Library = {
 	CloudConfigs = {},
 	_CloudAvatarCache = {},
 	_CloudLoadedOnce = false,
+	_Dependencies = {},
+	OnUnloadCallbacks = {},
+	Registry = {},
+	RegistryMap = {},
 	Moderators = {},
 	PlayerRelations = {},
 	OnPlayerAction = nil,
 	Unloaded = false,
 	MenuOpen = true,
+	Toggled = true,
+	ShowCustomCursor = false,
+	UIBlur = false,
+	UIBlurIntensity = 12,
+	GlowAmount = 0.25,
+	NotifySide = "bottom",
+	WatermarkText = "",
+	AccentColor = Color3.fromHex("8b93a4"),
+	AccentColorDark = Color3.fromHex("5a606b"),
+	FontColor = Color3.fromHex("F2F2F2"),
+	MainColor = Color3.fromHex("202020"),
+	OutlineColor = Color3.fromHex("2B2B2B"),
+	BackgroundColor = Color3.fromHex("101010"),
+	DisabledAccentColor = Color3.fromHex("5E5E5E"),
+	DisabledOutlineColor = Color3.fromHex("2B2B2B"),
+	Font = Enum.Font.Code,
 }
 
 if type(getgenv) == "function" then
@@ -258,6 +283,7 @@ Library.ThemeSettings = {
 	GlowEnabled = true,
 	GlowAmount = 0.25,
 	KeybindListVisible = true,
+	ShowUntoggledKeybinds = true,
 	ModListVisible = true,
 	WavyWatermark = true,
 	WaveSpeed = 3.6,
@@ -274,6 +300,7 @@ Library.ThemeSettings = {
 	NotifyDuration = 4,
 	MenuKey = Enum.KeyCode.RightShift,
 	CustomCursor = false,
+	Tooltips = true,
 	DpiScale = 1,
 }
 
@@ -365,6 +392,8 @@ FsMakeDir(Library.Folder .. "/configs")
 FsMakeDir(Library.Folder .. "/avatars")
 FsMakeDir(Library.Folder .. "/themes")
 FsMakeDir(Library.Folder .. "/fonts")
+FsMakeDir(Library.ConfigFolder)
+FsMakeDir(Library.ConfigFolder .. "/settings")
 
 local ProggyCleanFont = nil
 do
@@ -513,6 +542,30 @@ function Library:RegisterTheme(obj, prop, keyOrFn)
 		obj[prop] = self.ThemeSettings[keyOrFn]
 	end
 	return entry
+end
+
+function Library:AddToRegistry(obj, propMap)
+	if not obj or type(propMap) ~= "table" then
+		return
+	end
+	local keyMap = {
+		AccentColor = "accent",
+		FontColor = "active text",
+		MainColor = "container top",
+		BackgroundColor = "child bottom",
+		OutlineColor = "inner border",
+	}
+	for prop, target in pairs(propMap) do
+		if prop == "Font" and target == "Font" then
+			self:RegisterFontTarget(obj)
+		elseif type(target) == "function" then
+			self:RegisterTheme(obj, prop, target)
+		elseif keyMap[target] then
+			self:RegisterTheme(obj, prop, keyMap[target])
+		elseif self.Theme[target] ~= nil then
+			self:RegisterTheme(obj, prop, target)
+		end
+	end
 end
 
 function Library:RegisterGradient(gradient, topKey, bottomKey)
@@ -774,6 +827,15 @@ function Library:CreateAccentLine(parent, position, size, zIndex, includeBorder)
 end
 
 function Library:RefreshTheme()
+	self.AccentColor = self.Theme["accent"] or self.AccentColor
+	self.AccentColorDark = self.AccentColor:Lerp(Color3.new(0, 0, 0), 0.35)
+	self.FontColor = self.Theme["active text"] or self.FontColor
+	self.MainColor = self.Theme["container top"] or self.MainColor
+	self.OutlineColor = self.Theme["inner border"] or self.OutlineColor
+	self.BackgroundColor = self.Theme["child bottom"] or self.BackgroundColor
+	self.DisabledAccentColor = self.Theme["separator"] or self.DisabledAccentColor
+	self.DisabledOutlineColor = self.Theme["inner border"] or self.DisabledOutlineColor
+	self.Font = (self.ThemeSettings.FontMode == "Enum" and self.ThemeSettings.Font) or Enum.Font.Code
 	for i = #self.ThemeRegistry, 1, -1 do
 		local entry = self.ThemeRegistry[i]
 		if not entry.Object or not entry.Object.Parent then
@@ -825,6 +887,151 @@ function Library:RefreshTheme()
 	end
 end
 
+function Library:GetConfigDir()
+	local base = tostring(self.ConfigFolder or self.Folder or "columba.cc")
+	local norm = base:gsub("\\", "/")
+	local dir = norm .. "/settings"
+	FsMakeDir(norm)
+	FsMakeDir(dir)
+	return dir
+end
+
+function Library:GetAutoloadPath()
+	return self:GetConfigDir() .. "/autoload.txt"
+end
+
+function Library:SetFolder(folder)
+	folder = tostring(folder or "columba.cc"):gsub("\\", "/"):gsub("/+$", "")
+	if folder ~= "" then
+		self.Folder = folder
+		FsMakeDir(folder)
+		FsMakeDir(folder .. "/themes")
+		FsMakeDir(folder .. "/avatars")
+		FsMakeDir(folder .. "/fonts")
+		FsMakeDir(folder .. "/configs")
+	end
+end
+
+function Library:SetConfigFolder(folder)
+	folder = tostring(folder or "columba.cc/TheWildWest"):gsub("\\", "/"):gsub("/+$", "")
+	if folder ~= "" then
+		self.ConfigFolder = folder
+		FsMakeDir(folder)
+		FsMakeDir(folder .. "/settings")
+	end
+end
+
+function Library:SetFont(font)
+	if typeof(font) == "EnumItem" and font.EnumType == Enum.Font then
+		self.ThemeSettings.FontMode = "Enum"
+		self.ThemeSettings.Font = font
+		self.Font = font
+	elseif type(font) == "string" then
+		if string.lower(font) == "proggyclean" then
+			self.ThemeSettings.FontMode = "ProggyClean"
+		else
+			for _, f in ipairs(Enum.Font:GetEnumItems()) do
+				if string.lower(f.Name) == string.lower(font) then
+					self.ThemeSettings.FontMode = "Enum"
+					self.ThemeSettings.Font = f
+					self.Font = f
+					break
+				end
+			end
+		end
+	end
+	self:RefreshTheme()
+end
+
+function Library:SetGlowAmount(val)
+	local n = tonumber(val) or 0
+	if n > 1 then
+		n = math.clamp(n / 4, 0, 1)
+	else
+		n = math.clamp(n, 0, 1)
+	end
+	self.GlowAmount = n
+	self.ThemeSettings.GlowAmount = n
+	self.ThemeSettings.GlowEnabled = (n > 0.001)
+	for _, win in ipairs(self.Windows) do
+		if win.GlowImage then
+			self:SetFadeBase(win, win.GlowImage, "ImageTransparency", self.ThemeSettings.GlowEnabled and (1 - n) or 1)
+		end
+	end
+end
+
+function Library:UpdateBlur()
+	self.ThemeSettings.MenuBlur = self.UIBlur == true
+	if tonumber(self.UIBlurIntensity) then
+		self.ThemeSettings.BlurSize = tonumber(self.UIBlurIntensity)
+	end
+end
+
+function Library:SetShowUntoggledKeybinds(v)
+	self.ThemeSettings.ShowUntoggledKeybinds = not not v
+	if self.RefreshKeybindList then
+		self.RefreshKeybindList()
+	end
+end
+
+function Library:SetWatermark(txt)
+	self.WatermarkText = tostring(txt or "")
+	if self.DeckTelemetryLabel and self.DeckTelemetryLabel.Parent then
+		local statsPart = self.WatermarkText:match("(%d+%s*fps.*)$") or self.WatermarkText
+		self.DeckTelemetryLabel.Text = statsPart
+	end
+end
+
+function Library:SetWatermarkVisibility(state)
+	self:SetDeckVisible(state)
+end
+
+function Library:OnUnload(fn)
+	if type(fn) == "function" then
+		table.insert(self.OnUnloadCallbacks, fn)
+	end
+end
+
+function Library:RefreshAllDependencies()
+	for _, dep in ipairs(self._Dependencies) do
+		if dep and dep.Update then
+			pcall(dep.Update, dep)
+		end
+	end
+end
+
+Library.KeybindFrame = setmetatable({}, {
+	__index = function(_, k)
+		if k == "Visible" then
+			return Library.ThemeSettings.KeybindListVisible
+		elseif k == "ShowUntoggled" then
+			return Library.ThemeSettings.ShowUntoggledKeybinds
+		end
+		return Library.KeybindListWindow and Library.KeybindListWindow[k]
+	end,
+	__newindex = function(_, k, v)
+		if k == "Visible" then
+			Library:SetKeybindListVisible(v)
+		elseif k == "ShowUntoggled" then
+			Library:SetShowUntoggledKeybinds(v)
+		end
+	end,
+})
+
+Library.PlayerList = {
+	PlayersData = {},
+	RefreshColors = function()
+		if Library.RefreshPlayersWindow then
+			Library.RefreshPlayersWindow()
+		end
+	end,
+	Build = function()
+		if Library.CreatePlayersWindow then
+			Library:CreatePlayersWindow()
+		end
+	end,
+}
+
 function Library:SetColor(key, color3)
 	if self.Theme[key] ~= nil then
 		self.Theme[key] = color3
@@ -857,6 +1064,7 @@ function Library:SetNotifySide(side)
 		s = "bottom"
 	end
 	self.ThemeSettings.NotifySide = s
+	self.NotifySide = s
 	if self.Options["_NotifySide"] and self.Options["_NotifySide"].Get and self.Options["_NotifySide"]:Get() ~= s then
 		self.Options["_NotifySide"]:Set(s, true)
 	end
@@ -935,6 +1143,74 @@ function Library:InitRoot()
 		self:HandleGlobalClick()
 	end)
 
+	local tipOuter, tipInner, tipFill, _ = self:CreateBox(self.PopupLayer, {
+		Name = "TooltipBox",
+		Size = UDim2.fromOffset(100, 22),
+		TopKey = "container top",
+		BottomKey = "container bottom",
+		InnerBorderKey = "inner border",
+		OuterBorderKey = "outer border",
+		ZIndex = 85,
+		ClipsDescendants = false,
+	})
+	tipOuter.Visible = false
+
+	local tipGlow = self:Create("ImageLabel", {
+		Name = "TooltipGlow",
+		Image = "rbxassetid://18245826428",
+		ScaleType = Enum.ScaleType.Slice,
+		SliceCenter = Rect.new(10, 10, 60, 60),
+		ImageTransparency = 0.86,
+		BackgroundTransparency = 1,
+		Size = UDim2.new(1, 20, 1, 20),
+		Position = UDim2.new(0, -10, 0, -10),
+		ZIndex = 84,
+	}, tipOuter)
+	self:RegisterTheme(tipGlow, "ImageColor3", "accent")
+
+	local tipTopLine = self:Create("Frame", {
+		Name = "TooltipTopAccent",
+		Position = UDim2.fromOffset(0, 0),
+		Size = UDim2.new(1, 0, 0, 1),
+		BackgroundColor3 = Color3.new(1, 1, 1),
+		BorderSizePixel = 0,
+		ZIndex = 87,
+	}, tipFill)
+	local tipTopGrad = self:Create("UIGradient", { Rotation = 0 }, tipTopLine)
+	self:RegisterGradient(tipTopGrad, "accent", function(t)
+		return t["inner border"]:Lerp(t["accent"], 0.45)
+	end)
+
+	local tipLbl = self:Create("TextLabel", {
+		Name = "TooltipText",
+		Position = UDim2.fromOffset(7, 4),
+		Size = UDim2.new(1, -14, 1, -7),
+		BackgroundTransparency = 1,
+		Text = "",
+		TextWrapped = true,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		TextYAlignment = Enum.TextYAlignment.Center,
+		TextSize = self.ThemeSettings.TextSize,
+		ZIndex = 87,
+	}, tipFill)
+	self:RegisterTheme(tipLbl, "TextColor3", "active text")
+	self:RegisterFontTarget(tipLbl)
+
+	self.TooltipFrame = tipOuter
+	self._TooltipParts = {
+		Outer = tipOuter,
+		Inner = tipInner,
+		Fill = tipFill,
+		Glow = tipGlow,
+		TopLine = tipTopLine,
+		Label = tipLbl,
+	}
+	self._TooltipAlpha = 0
+	self._TooltipOwner = nil
+	self._TooltipText = ""
+	self._TooltipEnterTime = 0
+	self._TooltipSize = Vector2.new(100, 22)
+
 	self.NotifyLayer = self:Create("Frame", {
 		Name = "NotifyLayer",
 		Size = UDim2.fromScale(1, 1),
@@ -985,8 +1261,12 @@ function Library:InitRoot()
 		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.MouseButton2 then
 			self:HandleGlobalClick()
 		end
-		if not gp and not self._BindingKey and input.KeyCode == self.ThemeSettings.MenuKey and self.MainWindow then
-			self.MainWindow:Toggle()
+		local menuKey = self.ThemeSettings.MenuKey
+		if not gp and not self._BindingKey and menuKey and self.MainWindow then
+			local keyMatch = (input.KeyCode == menuKey and input.KeyCode ~= Enum.KeyCode.Unknown) or input.UserInputType == menuKey
+			if keyMatch then
+				self.MainWindow:Toggle()
+			end
 		end
 	end)
 
@@ -1046,7 +1326,77 @@ function Library:HandleGlobalClick()
 	self:SyncPopupCatcher()
 end
 
+function Library:ShowTooltip(owner, text)
+	if self.ThemeSettings.Tooltips == false then
+		return
+	end
+	if type(text) ~= "string" or text == "" then
+		if self._TooltipOwner == owner then
+			self._TooltipOwner = nil
+		end
+		return
+	end
+	if not self.TooltipFrame or not self.TooltipFrame.Parent then
+		self:InitRoot()
+	end
+	self._TooltipOwner = owner
+	if self._TooltipAlpha < 0.15 then
+		self._TooltipEnterTime = os.clock()
+	else
+		self._TooltipEnterTime = os.clock() - 0.16
+	end
+	if self._TooltipText ~= text then
+		self._TooltipText = text
+		local parts = self._TooltipParts
+		if parts and parts.Label then
+			parts.Label.Text = text
+			parts.Label.TextSize = self.ThemeSettings.TextSize
+			local bounds = self:MeasureText(text, self.ThemeSettings.TextSize, 220)
+			local w = math.clamp(math.ceil(bounds.X) + 16, 48, 236)
+			local h = math.max(21, math.ceil(bounds.Y) + 10)
+			self._TooltipSize = Vector2.new(w, h)
+			parts.Outer.Size = UDim2.fromOffset(w, h)
+		end
+	end
+end
+
+function Library:HideTooltip(owner)
+	if owner == nil or self._TooltipOwner == owner then
+		self._TooltipOwner = nil
+	end
+end
+
+function Library:BindTooltip(guiObj, initialText, objRef)
+	if not guiObj then
+		return
+	end
+	local curText = (type(initialText) == "string" and initialText ~= "") and initialText or nil
+	if objRef then
+		objRef._TooltipText = curText
+		function objRef:SetTooltip(newText)
+			curText = (type(newText) == "string" and newText ~= "") and newText or nil
+			self._TooltipText = curText
+			if Library._TooltipOwner == guiObj then
+				if curText then
+					Library:ShowTooltip(guiObj, curText)
+				else
+					Library:HideTooltip(guiObj)
+				end
+			end
+		end
+	end
+	guiObj.MouseEnter:Connect(function()
+		if curText and #Library.ActiveDropdowns == 0 and not Library._BindingKey then
+			Library:ShowTooltip(guiObj, curText)
+		end
+	end)
+	guiObj.MouseLeave:Connect(function()
+		Library:HideTooltip(guiObj)
+	end)
+end
+
 function Library:CloseAllPopups(except)
+	self:HideTooltip(nil)
 	for i = #self.ActiveDropdowns, 1, -1 do
 		local entry = self.ActiveDropdowns[i]
 		if entry and entry ~= except and entry.IsOpen then
@@ -1539,27 +1889,55 @@ local function FormatKeyName(key)
 	return string.lower(tostring(key))
 end
 
+local KeyInputAliases = {
+	mb1 = Enum.UserInputType.MouseButton1,
+	mousebutton1 = Enum.UserInputType.MouseButton1,
+	m1 = Enum.UserInputType.MouseButton1,
+	lmb = Enum.UserInputType.MouseButton1,
+	mb2 = Enum.UserInputType.MouseButton2,
+	mousebutton2 = Enum.UserInputType.MouseButton2,
+	m2 = Enum.UserInputType.MouseButton2,
+	rmb = Enum.UserInputType.MouseButton2,
+	mb3 = Enum.UserInputType.MouseButton3,
+	mousebutton3 = Enum.UserInputType.MouseButton3,
+	m3 = Enum.UserInputType.MouseButton3,
+	mmb = Enum.UserInputType.MouseButton3,
+	rshift = Enum.KeyCode.RightShift,
+	lshift = Enum.KeyCode.LeftShift,
+	rctrl = Enum.KeyCode.RightControl,
+	lctrl = Enum.KeyCode.LeftControl,
+	ralt = Enum.KeyCode.RightAlt,
+	lalt = Enum.KeyCode.LeftAlt,
+}
+
 local function ResolveKeyInput(val)
 	if not val or val == "None" or val == "none" then
 		return nil
 	end
 	if typeof(val) == "EnumItem" then
+		if val == Enum.KeyCode.Unknown then
+			return nil
+		end
 		return val
 	end
 	local s = tostring(val)
-	if Enum.KeyCode[s] then
+	local low = string.lower(s)
+	if KeyInputAliases[low] then
+		return KeyInputAliases[low]
+	end
+	if Enum.KeyCode[s] and Enum.KeyCode[s] ~= Enum.KeyCode.Unknown then
 		return Enum.KeyCode[s]
 	end
 	if Enum.UserInputType[s] then
 		return Enum.UserInputType[s]
 	end
 	for _, item in ipairs(Enum.KeyCode:GetEnumItems()) do
-		if string.lower(item.Name) == string.lower(s) then
+		if item ~= Enum.KeyCode.Unknown and string.lower(item.Name) == low then
 			return item
 		end
 	end
 	for _, item in ipairs(Enum.UserInputType:GetEnumItems()) do
-		if string.lower(item.Name) == string.lower(s) then
+		if string.lower(item.Name) == low then
 			return item
 		end
 	end
@@ -2079,10 +2457,17 @@ function Library:AttachSectionMethods(section, shell)
 			Text = opts.Name or opts.Text or "label",
 			TextXAlignment = Enum.TextXAlignment.Left,
 			TextYAlignment = Enum.TextYAlignment.Center,
+			TextWrapped = opts.DoesWrap == true,
 			TextSize = Library.ThemeSettings.TextSize,
 		}, row)
 		Library:RegisterTheme(lbl, "TextColor3", opts.ColorKey or "body text")
 		Library:RegisterFontTarget(lbl)
+
+		if opts.DoesWrap then
+			row.AutomaticSize = Enum.AutomaticSize.Y
+			lbl.AutomaticSize = Enum.AutomaticSize.Y
+			lbl.Size = UDim2.new(1, 0, 0, 0)
+		end
 
 		local rightTray = Library:Create("Frame", {
 			AnchorPoint = Vector2.new(1, 0.5),
@@ -2099,13 +2484,22 @@ function Library:AttachSectionMethods(section, shell)
 		}, rightTray)
 
 		local obj = {
+			Type = "Label",
 			Row = row,
 			Label = lbl,
 			RightTray = rightTray,
 		}
 
 		function obj:Set(txt)
-			lbl.Text = txt
+			lbl.Text = tostring(txt or "")
+		end
+
+		function obj:SetText(txt)
+			self:Set(txt)
+		end
+
+		function obj:SetVisible(v)
+			row.Visible = not not v
 		end
 
 		function obj:ColorPicker(cpOpts)
@@ -2116,6 +2510,18 @@ function Library:AttachSectionMethods(section, shell)
 			return self:ColorPicker(cpOpts)
 		end
 
+		function obj:AddColorPicker(idx, cpOpts)
+			if type(idx) == "table" then
+				return section:_CreateInlineColorPicker(rightTray, idx)
+			end
+			local cloned = {}
+			for k, v in pairs(cpOpts or {}) do
+				cloned[k] = v
+			end
+			cloned.Flag = cloned.Flag or idx
+			return section:_CreateInlineColorPicker(rightTray, cloned)
+		end
+
 		function obj:Keybind(kbOpts)
 			kbOpts = kbOpts or {}
 			if not kbOpts.Name then
@@ -2124,6 +2530,20 @@ function Library:AttachSectionMethods(section, shell)
 			return section:_CreateInlineKeybind(rightTray, kbOpts, nil)
 		end
 
+		function obj:AddKeyPicker(idx, kbOpts)
+			if type(idx) == "table" then
+				return self:Keybind(idx)
+			end
+			local cloned = {}
+			for k, v in pairs(kbOpts or {}) do
+				cloned[k] = v
+			end
+			cloned.Flag = cloned.Flag or idx
+			cloned.Name = cloned.Name or cloned.Text or lbl.Text
+			return section:_CreateInlineKeybind(rightTray, cloned, nil)
+		end
+
+		Library:BindTooltip(row, opts.Tooltip, obj)
 		return obj
 	end
 
@@ -2146,15 +2566,15 @@ function Library:AttachSectionMethods(section, shell)
 	function section:_CreateInlineColorPicker(parentTray, cpOpts)
 		cpOpts = cpOpts or {}
 		local color = cpOpts.Default or Color3.fromRGB(255, 255, 255)
-		local alpha = cpOpts.AlphaDefault or 0
-		local hasAlpha = cpOpts.Alpha == true
+		local hasAlpha = (cpOpts.Transparency ~= nil) or (cpOpts.Alpha == true)
+		local alpha = (cpOpts.Transparency ~= nil and tonumber(cpOpts.Transparency)) or (cpOpts.AlphaDefault or 0)
 		local flag = cpOpts.Flag
 
 		local outer = Library:Create("Frame", {
 			Name = "ColorSwatch",
 			Size = UDim2.fromOffset(22, 12),
 			BorderSizePixel = 0,
-			LayoutOrder = 10,
+			LayoutOrder = 10 + #parentTray:GetChildren(),
 		}, parentTray)
 		Library:RegisterTheme(outer, "BackgroundColor3", "outer border")
 
@@ -2186,29 +2606,87 @@ function Library:AttachSectionMethods(section, shell)
 			Type = "ColorPicker",
 			Value = color,
 			Alpha = alpha,
+			Transparency = alpha,
 			Flag = flag,
 			Callback = cpOpts.Callback,
+			_OnChangedCallbacks = {},
+			_DepListeners = {},
 		}
 
 		function cpObj:Set(newCol, newAlpha, skipCb)
-			if typeof(newCol) == "table" and newCol.R then
-				newCol = Color3.new(newCol.R, newCol.G, newCol.B)
+			if typeof(newCol) == "table" then
+				if newCol.R then
+					newCol = Color3.new(newCol.R, newCol.G, newCol.B)
+				elseif newCol[1] then
+					if newCol[2] ~= nil and newAlpha == nil then
+						newAlpha = tonumber(newCol[2])
+					end
+					if type(newCol[1]) == "string" then
+						local okHex, colHex = pcall(Color3.fromHex, newCol[1]:gsub("#", ""))
+						newCol = okHex and colHex or self.Value
+					elseif typeof(newCol[1]) == "Color3" then
+						newCol = newCol[1]
+					end
+				end
 			end
 			self.Value = newCol or self.Value
 			if newAlpha ~= nil then
-				self.Alpha = newAlpha
+				self.Alpha = tonumber(newAlpha) or self.Alpha
+				self.Transparency = self.Alpha
 			end
 			fill.BackgroundColor3 = self.Value
 			if flag then
 				Library.Flags[flag] = self.Value
 			end
-			if not skipCb and self.Callback then
-				task.spawn(self.Callback, self.Value, self.Alpha)
+			if not skipCb then
+				if self.Callback then
+					task.spawn(self.Callback, self.Value, self.Transparency)
+				end
+				for _, fn in ipairs(self._OnChangedCallbacks) do
+					task.spawn(fn, self.Value, self.Transparency)
+				end
+			end
+			for _, fn in ipairs(self._DepListeners) do
+				pcall(fn)
+			end
+		end
+
+		function cpObj:SetValueRGB(newCol, newTrans)
+			self:Set(newCol, newTrans)
+		end
+
+		function cpObj:SetValue(val, trans)
+			self:Set(val, trans)
+		end
+
+		function cpObj:OnChanged(fn)
+			if type(fn) == "function" then
+				table.insert(self._OnChangedCallbacks, fn)
 			end
 		end
 
 		function cpObj:Get()
-			return self.Value, self.Alpha
+			return self.Value, self.Transparency
+		end
+
+		function cpObj:AddColorPicker(idx, nextOpts)
+			if type(idx) == "table" then
+				return section:_CreateInlineColorPicker(parentTray, idx)
+			end
+			local cloned = {}
+			for k, v in pairs(nextOpts or {}) do
+				cloned[k] = v
+			end
+			cloned.Flag = cloned.Flag or idx
+			return section:_CreateInlineColorPicker(parentTray, cloned)
+		end
+
+		function cpObj:ColorPicker(nextOpts)
+			return section:_CreateInlineColorPicker(parentTray, nextOpts)
+		end
+
+		function cpObj:Colorpicker(nextOpts)
+			return section:_CreateInlineColorPicker(parentTray, nextOpts)
 		end
 
 		local activePicker = nil
@@ -2228,7 +2706,7 @@ function Library:AttachSectionMethods(section, shell)
 				activePicker = nil
 				return
 			end
-			activePicker = Library:OpenColorPickerPopup(outer, cpObj.Value, cpObj.Alpha, hasAlpha, function(c, a)
+			activePicker = Library:OpenColorPickerPopup(outer, cpObj.Value, cpObj.Transparency, hasAlpha, function(c, a)
 				cpObj:Set(c, a)
 			end)
 		end)
@@ -2247,9 +2725,9 @@ function Library:AttachSectionMethods(section, shell)
 		local curKey = ResolveKeyInput(kbOpts.Default)
 		local curMode = string.lower(kbOpts.Mode or "toggle")
 		local flag = kbOpts.Flag
-		local displayName = kbOpts.Name or (toggleObj and toggleObj._Name) or flag or "keybind"
+		local displayName = kbOpts.Name or kbOpts.Text or (toggleObj and toggleObj._Name) or flag or "keybind"
 		local listening = false
-		local toggledState = false
+		local toggledState = (curMode == "always")
 		local heldState = false
 
 		local btn = Library:Create("TextButton", {
@@ -2271,10 +2749,15 @@ function Library:AttachSectionMethods(section, shell)
 			Name = displayName,
 			Value = curKey,
 			Mode = curMode,
+			NoUI = kbOpts.NoUI == true,
+			State = (curMode == "always"),
 			Flag = flag,
 			Callback = kbOpts.Callback,
-			SyncToggle = kbOpts.SyncToggle ~= false and toggleObj ~= nil,
+			SyncToggle = (kbOpts.SyncToggle ~= false and kbOpts.SyncToggleState ~= false) and toggleObj ~= nil,
 			ParentToggle = toggleObj,
+			_OnChangedCallbacks = {},
+			_OnClickCallbacks = {},
+			_DepListeners = {},
 		}
 
 		local function updateVisual()
@@ -2293,24 +2776,47 @@ function Library:AttachSectionMethods(section, shell)
 			elseif self.Mode == "hold" then
 				return heldState
 			else
-				return toggledState
+				return self.State == true
+			end
+		end
+
+		function kbObj:_SyncExternalToggle(val)
+			toggledState = not not val
+			if self.Mode == "toggle" then
+				self.State = toggledState
 			end
 		end
 
 		function kbObj:Set(newKey, newMode, skipCb)
+			if type(newKey) == "table" then
+				if newMode == nil and newKey[2] ~= nil then
+					newMode = newKey[2]
+				elseif newMode == nil and newKey.Mode ~= nil then
+					newMode = newKey.Mode
+				elseif newMode == nil and newKey.mode ~= nil then
+					newMode = newKey.mode
+				end
+				newKey = newKey[1] ~= nil and newKey[1] or (newKey.Key ~= nil and newKey.Key or newKey.key)
+			end
 			if newKey == false or newKey == "None" or newKey == "none" then
 				self.Value = nil
 			elseif newKey ~= nil then
 				self.Value = ResolveKeyInput(newKey)
 			end
 			if newMode then
-				self.Mode = string.lower(newMode)
-				if self.SyncToggle and toggleObj then
-					if self.Mode == "always" then
+				self.Mode = string.lower(tostring(newMode))
+				if self.Mode == "always" then
+					self.State = true
+					if self.SyncToggle and toggleObj then
 						toggleObj:Set(true)
-					elseif self.Mode == "hold" then
+					end
+				elseif self.Mode == "hold" then
+					self.State = heldState
+					if self.SyncToggle and toggleObj then
 						toggleObj:Set(heldState)
 					end
+				else
+					self.State = toggledState
 				end
 			end
 			listening = false
@@ -2319,14 +2825,41 @@ function Library:AttachSectionMethods(section, shell)
 			if flag then
 				Library.Flags[flag] = { Key = self.Value and self.Value.Name or "None", Mode = self.Mode }
 			end
+			if Library.ToggleKeybind == self or flag == "MenuKeybind" then
+				Library.ThemeSettings.MenuKey = self.Value
+			end
 			if Library.RefreshKeybindList then
 				Library:RefreshKeybindList()
 			end
-			if not skipCb and kbOpts.OnChanged then
-				task.spawn(kbOpts.OnChanged, self.Value, self.Mode)
+			if not skipCb then
+				if kbOpts.OnChanged then
+					task.spawn(kbOpts.OnChanged, self.Value, self.Mode)
+				end
+				for _, fn in ipairs(self._OnChangedCallbacks) do
+					task.spawn(fn, self.Value, self.Mode)
+				end
+				if self.Callback then
+					task.spawn(self.Callback, self:GetState())
+				end
 			end
-			if not skipCb and self.Callback then
-				task.spawn(self.Callback, self:GetState())
+			for _, fn in ipairs(self._DepListeners) do
+				pcall(fn)
+			end
+		end
+
+		function kbObj:SetValue(newKey, newMode)
+			self:Set(newKey, newMode)
+		end
+
+		function kbObj:OnChanged(fn)
+			if type(fn) == "function" then
+				table.insert(self._OnChangedCallbacks, fn)
+			end
+		end
+
+		function kbObj:OnClick(fn)
+			if type(fn) == "function" then
+				table.insert(self._OnClickCallbacks, fn)
 			end
 		end
 
@@ -2518,26 +3051,40 @@ function Library:AttachSectionMethods(section, shell)
 			if gp or not kbObj.Value then
 				return
 			end
-			local matched = (inp.KeyCode == kbObj.Value) or (inp.UserInputType == kbObj.Value)
+			local matched = (inp.KeyCode == kbObj.Value and inp.KeyCode ~= Enum.KeyCode.Unknown) or (inp.UserInputType == kbObj.Value)
 			if matched then
 				if kbObj.Mode == "toggle" then
 					toggledState = not toggledState
+					kbObj.State = toggledState
 					if kbObj.SyncToggle and toggleObj then
 						toggleObj:Set(toggledState)
 					end
 					if kbObj.Callback then
 						task.spawn(kbObj.Callback, toggledState)
 					end
+					for _, fn in ipairs(kbObj._OnClickCallbacks) do
+						task.spawn(fn, toggledState)
+					end
+					for _, fn in ipairs(kbObj._DepListeners) do
+						pcall(fn)
+					end
 					if Library.RefreshKeybindList then
 						Library:RefreshKeybindList()
 					end
 				elseif kbObj.Mode == "hold" then
 					heldState = true
+					kbObj.State = true
 					if kbObj.SyncToggle and toggleObj then
 						toggleObj:Set(true)
 					end
 					if kbObj.Callback then
 						task.spawn(kbObj.Callback, true)
+					end
+					for _, fn in ipairs(kbObj._OnClickCallbacks) do
+						task.spawn(fn, true)
+					end
+					for _, fn in ipairs(kbObj._DepListeners) do
+						pcall(fn)
 					end
 					if Library.RefreshKeybindList then
 						Library:RefreshKeybindList()
@@ -2550,14 +3097,18 @@ function Library:AttachSectionMethods(section, shell)
 			if not kbObj.Value or kbObj.Mode ~= "hold" then
 				return
 			end
-			local matched = (inp.KeyCode == kbObj.Value) or (inp.UserInputType == kbObj.Value)
+			local matched = (inp.KeyCode == kbObj.Value and inp.KeyCode ~= Enum.KeyCode.Unknown) or (inp.UserInputType == kbObj.Value)
 			if matched and heldState then
 				heldState = false
+				kbObj.State = false
 				if kbObj.SyncToggle and toggleObj then
 					toggleObj:Set(false)
 				end
 				if kbObj.Callback then
 					task.spawn(kbObj.Callback, false)
+				end
+				for _, fn in ipairs(kbObj._DepListeners) do
+					pcall(fn)
 				end
 				if Library.RefreshKeybindList then
 					Library:RefreshKeybindList()
@@ -2686,6 +3237,8 @@ function Library:AttachSectionMethods(section, shell)
 			Value = state,
 			Flag = flag,
 			Callback = opts.Callback,
+			_OnChangedCallbacks = {},
+			_DepListeners = {},
 		}
 
 		local function refreshVisual()
@@ -2712,15 +3265,40 @@ function Library:AttachSectionMethods(section, shell)
 			val = not not val
 			self.Value = val
 			refreshVisual()
+			if self._Keybind and self._Keybind.SyncToggle then
+				self._Keybind:_SyncExternalToggle(val)
+			end
 			if flag then
 				Library.Flags[flag] = val
 			end
 			if Library.RefreshKeybindList then
 				Library:RefreshKeybindList()
 			end
-			if not skipCb and self.Callback then
-				task.spawn(self.Callback, val)
+			if not skipCb then
+				if self.Callback then
+					task.spawn(self.Callback, val)
+				end
+				for _, fn in ipairs(self._OnChangedCallbacks) do
+					task.spawn(fn, val)
+				end
 			end
+			for _, fn in ipairs(self._DepListeners) do
+				pcall(fn)
+			end
+		end
+
+		function toggleObj:SetValue(val)
+			self:Set(val)
+		end
+
+		function toggleObj:OnChanged(fn)
+			if type(fn) == "function" then
+				table.insert(self._OnChangedCallbacks, fn)
+			end
+		end
+
+		function toggleObj:SetVisible(v)
+			row.Visible = not not v
 		end
 
 		function toggleObj:Get()
@@ -2741,12 +3319,37 @@ function Library:AttachSectionMethods(section, shell)
 			return self:Keybind(kbOpts)
 		end
 
+		function toggleObj:AddKeyPicker(idx, kbOpts)
+			if type(idx) == "table" then
+				return self:Keybind(idx)
+			end
+			local cloned = {}
+			for k, v in pairs(kbOpts or {}) do
+				cloned[k] = v
+			end
+			cloned.Flag = cloned.Flag or idx
+			cloned.Name = cloned.Name or cloned.Text or self._Name
+			return self:Keybind(cloned)
+		end
+
 		function toggleObj:ColorPicker(cpOpts)
 			return section:_CreateInlineColorPicker(rightTray, cpOpts)
 		end
 
 		function toggleObj:Colorpicker(cpOpts)
 			return self:ColorPicker(cpOpts)
+		end
+
+		function toggleObj:AddColorPicker(idx, cpOpts)
+			if type(idx) == "table" then
+				return section:_CreateInlineColorPicker(rightTray, idx)
+			end
+			local cloned = {}
+			for k, v in pairs(cpOpts or {}) do
+				cloned[k] = v
+			end
+			cloned.Flag = cloned.Flag or idx
+			return section:_CreateInlineColorPicker(rightTray, cloned)
 		end
 
 		hitBtn.MouseEnter:Connect(function()
@@ -2783,6 +3386,7 @@ function Library:AttachSectionMethods(section, shell)
 			Library.FlagObjects[flag] = toggleObj
 		end
 
+		Library:BindTooltip(row, opts.Tooltip, toggleObj)
 		return toggleObj
 	end
 
@@ -2791,6 +3395,9 @@ function Library:AttachSectionMethods(section, shell)
 		local minVal = opts.Min or 0
 		local maxVal = opts.Max or 100
 		local decimals = opts.Decimals
+		if decimals == nil then
+			decimals = opts.Rounding
+		end
 		local increment = opts.Increment or opts.Step
 		if decimals == nil then
 			if increment and increment < 1 then
@@ -2908,11 +3515,18 @@ function Library:AttachSectionMethods(section, shell)
 			Max = maxVal,
 			Suffix = suffix,
 			Flag = flag,
+			Disabled = false,
 			Callback = opts.Callback,
+			_OnChangedCallbacks = {},
+			_DepListeners = {},
 		}
 
 		function sliderObj:Set(newVal, skipCb)
-			local snapped = math.round((newVal - minVal) / increment) * increment + minVal
+			local num = tonumber(newVal)
+			if not num then
+				return
+			end
+			local snapped = math.round((num - minVal) / increment) * increment + minVal
 			snapped = math.clamp(snapped, minVal, maxVal)
 			local pow = 10 ^ decimals
 			snapped = math.round(snapped * pow) / pow
@@ -2922,9 +3536,41 @@ function Library:AttachSectionMethods(section, shell)
 			if flag then
 				Library.Flags[flag] = snapped
 			end
-			if not skipCb and self.Callback then
-				task.spawn(self.Callback, snapped)
+			if not skipCb then
+				if self.Callback then
+					task.spawn(self.Callback, snapped)
+				end
+				for _, fn in ipairs(self._OnChangedCallbacks) do
+					task.spawn(fn, snapped)
+				end
 			end
+			for _, fn in ipairs(self._DepListeners) do
+				pcall(fn)
+			end
+		end
+
+		function sliderObj:SetValue(newVal)
+			self:Set(newVal)
+		end
+
+		function sliderObj:OnChanged(fn)
+			if type(fn) == "function" then
+				table.insert(self._OnChangedCallbacks, fn)
+			end
+		end
+
+		function sliderObj:SetText(txt)
+			if type(txt) == "string" then
+				titleLbl.Text = txt
+			end
+		end
+
+		function sliderObj:SetVisible(v)
+			holder.Visible = not not v
+		end
+
+		function sliderObj:SetDisabled(d)
+			self.Disabled = not not d
 		end
 
 		function sliderObj:Get()
@@ -2997,6 +3643,7 @@ function Library:AttachSectionMethods(section, shell)
 			Library.FlagObjects[flag] = sliderObj
 		end
 
+		Library:BindTooltip(holder, opts.Tooltip, sliderObj)
 		return sliderObj
 	end
 
@@ -3129,6 +3776,7 @@ function Library:AttachSectionMethods(section, shell)
 			end)
 
 			local item = { Outer = outer, Label = lbl }
+			Library:BindTooltip(outer, bOpts.Tooltip, item)
 			table.insert(entries, item)
 			relayout()
 			return item
@@ -3141,10 +3789,30 @@ function Library:AttachSectionMethods(section, shell)
 			addSubBtn(moreOpts)
 			return self
 		end
+		function btnObj:AddButton(arg1, arg2)
+			local bOpts
+			if type(arg1) == "table" then
+				bOpts = {
+					Name = arg1.Text or arg1.Name or "button",
+					Confirm = arg1.DoubleClick == true or arg1.Confirm == true,
+					Callback = arg1.Func or arg1.Callback,
+				}
+			else
+				bOpts = {
+					Name = tostring(arg1 or "button"),
+					Callback = arg2,
+				}
+			end
+			addSubBtn(bOpts)
+			return self
+		end
 		function btnObj:SetText(txt)
 			if entries[1] then
 				entries[1].Label.Text = txt
 			end
+		end
+		function btnObj:SetVisible(v)
+			row.Visible = not not v
 		end
 		return btnObj
 	end
@@ -3416,6 +4084,8 @@ function Library:AttachSectionMethods(section, shell)
 			Value = value,
 			Flag = flag,
 			Callback = opts.Callback,
+			_OnChangedCallbacks = {},
+			_DepListeners = {},
 		}
 
 		function tbObj:Set(txt, skipCb)
@@ -3428,9 +4098,31 @@ function Library:AttachSectionMethods(section, shell)
 			if flag then
 				Library.Flags[flag] = txt
 			end
-			if not skipCb and self.Callback then
-				task.spawn(self.Callback, txt)
+			if not skipCb then
+				if self.Callback then
+					task.spawn(self.Callback, txt)
+				end
+				for _, fn in ipairs(self._OnChangedCallbacks) do
+					task.spawn(fn, txt)
+				end
 			end
+			for _, fn in ipairs(self._DepListeners) do
+				pcall(fn)
+			end
+		end
+
+		function tbObj:SetValue(txt)
+			self:Set(txt)
+		end
+
+		function tbObj:OnChanged(fn)
+			if type(fn) == "function" then
+				table.insert(self._OnChangedCallbacks, fn)
+			end
+		end
+
+		function tbObj:SetVisible(v)
+			holder.Visible = not not v
 		end
 
 		function tbObj:Get()
@@ -3476,22 +4168,45 @@ function Library:AttachSectionMethods(section, shell)
 			Library.FlagObjects[flag] = tbObj
 		end
 
+		Library:BindTooltip(holder, opts.Tooltip, tbObj)
 		return tbObj
 	end
 
 	function section:Dropdown(opts)
 		opts = opts or {}
 		local isMulti = opts.Multi == true
+		local isMapValue = isMulti and (opts.MultiMap == true)
 		local optionsList = {}
-		for _, v in ipairs(opts.Options or {}) do
+		for _, v in ipairs(opts.Options or opts.Values or {}) do
 			table.insert(optionsList, tostring(v))
 		end
 		local maxVisible = opts.MaxVisible or 7
 		local flag = opts.Flag
+		local titleName = opts.Name or opts.Text
 
 		local selected = nil
 		local multiList = {}
 		local multiMap = {}
+
+		local function resolveSingleOption(rawVal)
+			if rawVal == nil then
+				return nil
+			end
+			if type(rawVal) == "number" and optionsList[rawVal] ~= nil then
+				return optionsList[rawVal]
+			end
+			local s = tostring(rawVal)
+			if table.find(optionsList, s) then
+				return s
+			end
+			local low = string.lower(s)
+			for _, candidate in ipairs(optionsList) do
+				if string.lower(candidate) == low then
+					return candidate
+				end
+			end
+			return s
+		end
 
 		if isMulti then
 			if type(opts.Default) == "table" then
@@ -3513,7 +4228,7 @@ function Library:AttachSectionMethods(section, shell)
 			end
 		else
 			if opts.Default ~= nil then
-				selected = tostring(opts.Default)
+				selected = resolveSingleOption(opts.Default)
 			elseif #optionsList > 0 then
 				selected = optionsList[1]
 			end
@@ -3521,16 +4236,16 @@ function Library:AttachSectionMethods(section, shell)
 
 		local holder = Library:Create("Frame", {
 			Name = "DropdownRow",
-			Size = UDim2.new(1, 0, 0, opts.Name and 30 or 17),
+			Size = UDim2.new(1, 0, 0, titleName and 30 or 17),
 			BackgroundTransparency = 1,
 			LayoutOrder = section:NextOrder(),
 		}, content)
 
-		if opts.Name then
+		if titleName then
 			local titleLbl = Library:Create("TextLabel", {
 				Size = UDim2.new(1, 0, 0, 12),
 				BackgroundTransparency = 1,
-				Text = opts.Name,
+				Text = titleName,
 				TextXAlignment = Enum.TextXAlignment.Left,
 				TextSize = Library.ThemeSettings.TextSize,
 			}, holder)
@@ -3539,7 +4254,7 @@ function Library:AttachSectionMethods(section, shell)
 		end
 
 		local outer, inner, fill = Library:CreateBox(holder, {
-			Position = UDim2.fromOffset(0, opts.Name and 13 or 0),
+			Position = UDim2.fromOffset(0, titleName and 13 or 0),
 			Size = UDim2.new(1, 0, 0, 17),
 			TopKey = "child top",
 			BottomKey = "child bottom",
@@ -3588,11 +4303,14 @@ function Library:AttachSectionMethods(section, shell)
 		local ddObj = {
 			Type = "Dropdown",
 			Multi = isMulti,
+			MultiMap = isMapValue,
 			Options = optionsList,
-			Value = isMulti and multiList or selected,
+			Value = isMulti and (isMapValue and multiMap or multiList) or selected,
 			Map = multiMap,
 			Flag = flag,
 			Callback = opts.Callback,
+			_OnChangedCallbacks = {},
+			_DepListeners = {},
 		}
 
 		local function updateDisplay()
@@ -3641,9 +4359,9 @@ function Library:AttachSectionMethods(section, shell)
 						end
 					end
 				end
-				self.Value = multiList
+				self.Value = isMapValue and multiMap or multiList
 			else
-				selected = val ~= nil and tostring(val) or nil
+				selected = val ~= nil and resolveSingleOption(val) or nil
 				self.Value = selected
 			end
 			updateDisplay()
@@ -3653,9 +4371,31 @@ function Library:AttachSectionMethods(section, shell)
 			if activePopup and activePopup.RefreshRows then
 				activePopup.RefreshRows()
 			end
-			if not skipCb and self.Callback then
-				task.spawn(self.Callback, self.Value)
+			if not skipCb then
+				if self.Callback then
+					task.spawn(self.Callback, self.Value)
+				end
+				for _, fn in ipairs(self._OnChangedCallbacks) do
+					task.spawn(fn, self.Value)
+				end
 			end
+			for _, fn in ipairs(self._DepListeners) do
+				pcall(fn)
+			end
+		end
+
+		function ddObj:SetValue(val)
+			self:Set(val)
+		end
+
+		function ddObj:OnChanged(fn)
+			if type(fn) == "function" then
+				table.insert(self._OnChangedCallbacks, fn)
+			end
+		end
+
+		function ddObj:SetVisible(v)
+			holder.Visible = not not v
 		end
 
 		function ddObj:Get()
@@ -3671,6 +4411,31 @@ function Library:AttachSectionMethods(section, shell)
 				if isMulti then
 					self:Set({}, true)
 				else
+					self:Set(optionsList[1], true)
+				end
+			end
+			if activePopup and activePopup.IsOpen then
+				activePopup:Close()
+			end
+		end
+
+		function ddObj:SetValues(newOpts)
+			table.clear(optionsList)
+			for _, v in ipairs(newOpts or {}) do
+				table.insert(optionsList, tostring(v))
+			end
+			if isMulti then
+				local kept = {}
+				for _, item in ipairs(multiList) do
+					if table.find(optionsList, item) then
+						kept[item] = true
+					end
+				end
+				self:Set(kept, true)
+			else
+				if selected and not table.find(optionsList, selected) then
+					self:Set(optionsList[1], true)
+				elseif not selected and #optionsList > 0 then
 					self:Set(optionsList[1], true)
 				end
 			end
@@ -3904,7 +4669,436 @@ function Library:AttachSectionMethods(section, shell)
 			Library.FlagObjects[flag] = ddObj
 		end
 
+		Library:BindTooltip(holder, opts.Tooltip, ddObj)
 		return ddObj
+	end
+
+	function section:DualSlider(idx1, info1, idx2, info2)
+		info1 = info1 or {}
+		info2 = info2 or {}
+		local rowHolder = Library:Create("Frame", {
+			Name = "DualSliderRow",
+			Size = UDim2.new(1, 0, 0, 21),
+			BackgroundTransparency = 1,
+			LayoutOrder = section:NextOrder(),
+		}, content)
+
+		local function buildHalf(flagName, info, isRight)
+			local minVal = info.Min or 0
+			local maxVal = info.Max or 100
+			local decimals = info.Decimals
+			if decimals == nil then
+				decimals = info.Rounding
+			end
+			if decimals == nil then
+				decimals = 1
+			end
+			local increment = info.Increment or (10 ^ (-decimals))
+			local suffix = info.Suffix or ""
+			local value = math.clamp(info.Default ~= nil and info.Default or minVal, minVal, maxVal)
+
+			local halfFrame = Library:Create("Frame", {
+				Position = isRight and UDim2.new(0.5, 3, 0, 0) or UDim2.new(0, 0, 0, 0),
+				Size = UDim2.new(0.5, -3, 1, 0),
+				BackgroundTransparency = 1,
+			}, rowHolder)
+
+			local titleLbl = Library:Create("TextLabel", {
+				Size = UDim2.new(0.58, 0, 0, 12),
+				BackgroundTransparency = 1,
+				Text = info.Text or info.Name or "slider",
+				TextXAlignment = Enum.TextXAlignment.Left,
+				TextYAlignment = Enum.TextYAlignment.Center,
+				TextTruncate = Enum.TextTruncate.AtEnd,
+				TextSize = Library.ThemeSettings.TextSize,
+			}, halfFrame)
+			Library:RegisterTheme(titleLbl, "TextColor3", "body text")
+			Library:RegisterFontTarget(titleLbl)
+
+			local valueLbl = Library:Create("TextLabel", {
+				AnchorPoint = Vector2.new(1, 0),
+				Position = UDim2.fromScale(1, 0),
+				Size = UDim2.new(0.42, 0, 0, 12),
+				BackgroundTransparency = 1,
+				TextXAlignment = Enum.TextXAlignment.Right,
+				TextYAlignment = Enum.TextYAlignment.Center,
+				TextSize = Library.ThemeSettings.TextSize,
+				ZIndex = 3,
+			}, halfFrame)
+			Library:RegisterTheme(valueLbl, "TextColor3", "active text")
+			Library:RegisterFontTarget(valueLbl)
+
+			local trackOuter = Library:Create("Frame", {
+				Position = UDim2.fromOffset(0, 13),
+				Size = UDim2.new(1, 0, 0, 7),
+				BorderSizePixel = 0,
+			}, halfFrame)
+			Library:RegisterTheme(trackOuter, "BackgroundColor3", "outer border")
+
+			local trackInner = Library:Create("Frame", {
+				Position = UDim2.fromOffset(1, 1),
+				Size = UDim2.new(1, -2, 1, -2),
+				BorderSizePixel = 0,
+			}, trackOuter)
+			Library:RegisterTheme(trackInner, "BackgroundColor3", "inner border")
+
+			local trackFillBg = Library:Create("Frame", {
+				Position = UDim2.fromOffset(1, 1),
+				Size = UDim2.new(1, -2, 1, -2),
+				BorderSizePixel = 0,
+				ClipsDescendants = true,
+			}, trackInner)
+			Library:RegisterTheme(trackFillBg, "BackgroundColor3", "child bottom")
+
+			local initialPct = (maxVal > minVal) and ((value - minVal) / (maxVal - minVal)) or 0
+			local fillBar = Library:Create("Frame", {
+				Size = UDim2.fromScale(initialPct, 1),
+				BackgroundColor3 = Library.Theme["accent"],
+				BorderSizePixel = 0,
+				ZIndex = 3,
+			}, trackFillBg)
+			Library:RegisterTheme(fillBar, "BackgroundColor3", "accent")
+			Library:Create("UIGradient", {
+				Rotation = 90,
+				Color = ColorSequence.new(Color3.new(1, 1, 1), Color3.fromRGB(185, 185, 185)),
+			}, fillBar)
+
+			local dragBtn = Library:Create("TextButton", {
+				Position = UDim2.fromOffset(0, 11),
+				Size = UDim2.new(1, 0, 0, 12),
+				BackgroundTransparency = 1,
+				Text = "",
+				ZIndex = 5,
+			}, halfFrame)
+
+			local function formatNum(n)
+				if decimals <= 0 then
+					return tostring(math.round(n)) .. suffix
+				end
+				local fmt = "%." .. tostring(decimals) .. "f"
+				local s = string.format(fmt, n)
+				if s == "-0." .. string.rep("0", decimals) or s == "-0" then
+					s = s:sub(2)
+				end
+				return s .. suffix
+			end
+			valueLbl.Text = formatNum(value)
+
+			local targetPct = initialPct
+			local visualPct = initialPct
+			local dragging = false
+			local hovering = false
+
+			local sObj = {
+				Type = "Slider",
+				Value = value,
+				Min = minVal,
+				Max = maxVal,
+				Suffix = suffix,
+				Flag = flagName,
+				Callback = info.Callback,
+				_OnChangedCallbacks = {},
+				_DepListeners = {},
+			}
+
+			function sObj:Set(newVal, skipCb)
+				local num = tonumber(newVal)
+				if not num then
+					return
+				end
+				local snapped = math.round((num - minVal) / increment) * increment + minVal
+				snapped = math.clamp(snapped, minVal, maxVal)
+				local pow = 10 ^ decimals
+				snapped = math.round(snapped * pow) / pow
+				self.Value = snapped
+				targetPct = (maxVal > minVal) and ((snapped - minVal) / (maxVal - minVal)) or 0
+				valueLbl.Text = formatNum(snapped)
+				if flagName then
+					Library.Flags[flagName] = snapped
+				end
+				if not skipCb then
+					if self.Callback then
+						task.spawn(self.Callback, snapped)
+					end
+					for _, fn in ipairs(self._OnChangedCallbacks) do
+						task.spawn(fn, snapped)
+					end
+				end
+				for _, fn in ipairs(self._DepListeners) do
+					pcall(fn)
+				end
+			end
+
+			function sObj:SetValue(newVal)
+				self:Set(newVal)
+			end
+
+			function sObj:OnChanged(fn)
+				if type(fn) == "function" then
+					table.insert(self._OnChangedCallbacks, fn)
+				end
+			end
+
+			function sObj:Get()
+				return self.Value
+			end
+
+			local function updateFromMouse()
+				local scaleVal = (Library.ScaleObj and Library.ScaleObj.Scale) or 1
+				local mx = Library:GetMouseLocation().X
+				local p = trackFillBg.AbsolutePosition.X / scaleVal
+				local w = math.max(1, trackFillBg.AbsoluteSize.X / scaleVal)
+				local pct = math.clamp((mx - p) / w, 0, 1)
+				sObj:Set(minVal + (maxVal - minVal) * pct)
+			end
+
+			dragBtn.MouseEnter:Connect(function()
+				hovering = true
+				if not dragging then
+					Library:Tween(titleLbl, TweenInfo.new(0.1, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+						TextColor3 = Library.Theme["hover text"],
+					})
+				end
+			end)
+			dragBtn.MouseLeave:Connect(function()
+				hovering = false
+				if not dragging then
+					Library:Tween(titleLbl, TweenInfo.new(0.1, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+						TextColor3 = Library.Theme["body text"],
+					})
+				end
+			end)
+			dragBtn.InputBegan:Connect(function(inp)
+				if inp.UserInputType == Enum.UserInputType.MouseButton1 then
+					dragging = true
+					titleLbl.TextColor3 = Library.Theme["active text"]
+					updateFromMouse()
+				end
+			end)
+			Library:AddConnection(UserInputService.InputChanged, function(inp)
+				if dragging and inp.UserInputType == Enum.UserInputType.MouseMovement then
+					updateFromMouse()
+				end
+			end)
+			Library:AddConnection(UserInputService.InputEnded, function(inp)
+				if dragging and inp.UserInputType == Enum.UserInputType.MouseButton1 then
+					dragging = false
+					Library:Tween(titleLbl, TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+						TextColor3 = hovering and Library.Theme["hover text"] or Library.Theme["body text"],
+					})
+				end
+			end)
+			Library:AddConnection(RunService.RenderStepped, function(dt)
+				if not rowHolder or not rowHolder.Parent or not shell.Frame.Visible then
+					return
+				end
+				local fastK = 1 - math.exp(-26 * dt)
+				visualPct = visualPct + (targetPct - visualPct) * fastK
+				fillBar.Size = UDim2.fromScale(math.clamp(visualPct, 0, 1), 1)
+			end)
+
+			if flagName then
+				Library.Flags[flagName] = value
+				Library.Options[flagName] = sObj
+				Library.FlagObjects[flagName] = sObj
+			end
+			Library:BindTooltip(halfFrame, info.Tooltip, sObj)
+			return sObj
+		end
+
+		return buildHalf(idx1, info1, false), buildHalf(idx2, info2, true)
+	end
+
+	function section:DependencyBox()
+		local depOuter = Library:Create("Frame", {
+			Name = "DependencyBox",
+			Size = UDim2.new(1, 0, 0, 0),
+			AutomaticSize = Enum.AutomaticSize.Y,
+			BackgroundTransparency = 1,
+			BorderSizePixel = 0,
+			Visible = false,
+			LayoutOrder = section:NextOrder(),
+		}, content)
+
+		local depLayout = Library:Create("UIListLayout", {
+			Padding = UDim.new(0, 2),
+			SortOrder = Enum.SortOrder.LayoutOrder,
+		}, depOuter)
+
+		local depBox = {
+			Outer = depOuter,
+			Content = depOuter,
+			Container = depOuter,
+			Layout = depLayout,
+			Dependencies = {},
+			_Order = 0,
+		}
+
+		function depBox:NextOrder()
+			self._Order += 1
+			return self._Order
+		end
+
+		function depBox:Update()
+			local show = true
+			for _, dep in ipairs(self.Dependencies) do
+				local ctrl = dep[1]
+				local expected = dep[2]
+				if type(ctrl) == "table" then
+					local val
+					if ctrl.Type == "Dropdown" and ctrl.Multi and type(expected) == "string" and ctrl.IsSelected then
+						val = ctrl:IsSelected(expected)
+						if not val then
+							show = false
+							break
+						end
+					else
+						if ctrl.GetState and ctrl.Type == "Keybind" then
+							val = ctrl:GetState()
+						else
+							val = ctrl.Value
+						end
+						if val ~= expected then
+							show = false
+							break
+						end
+					end
+				elseif ctrl == false then
+					show = false
+					break
+				end
+			end
+			depOuter.Visible = show
+		end
+
+		function depBox:SetupDependencies(deps)
+			self.Dependencies = deps or {}
+			for _, dep in ipairs(self.Dependencies) do
+				local ctrl = dep[1]
+				if type(ctrl) == "table" then
+					if type(ctrl._DepListeners) == "table" then
+						table.insert(ctrl._DepListeners, function()
+							self:Update()
+						end)
+					elseif type(ctrl.OnChanged) == "function" then
+						pcall(function()
+							ctrl:OnChanged(function()
+								self:Update()
+							end)
+						end)
+					end
+				end
+			end
+			self:Update()
+		end
+
+		table.insert(Library._Dependencies, depBox)
+		Library:AttachSectionMethods(depBox, shell)
+		return depBox
+	end
+
+	Library:AttachLinoriaMethods(section)
+end
+
+function Library:AttachLinoriaMethods(target)
+	function target:AddToggle(idx, info)
+		info = info or {}
+		return self:Toggle({
+			Name = info.Text or info.Name or tostring(idx),
+			Default = info.Default,
+			Flag = idx,
+			Tooltip = info.Tooltip,
+			Callback = info.Callback,
+		})
+	end
+
+	function target:AddSlider(idx, info)
+		info = info or {}
+		return self:Slider({
+			Name = info.Text or info.Name or tostring(idx),
+			Min = info.Min,
+			Max = info.Max,
+			Default = info.Default,
+			Decimals = info.Rounding ~= nil and info.Rounding or info.Decimals,
+			Increment = info.Increment,
+			Suffix = info.Suffix,
+			Compact = info.Compact,
+			Flag = idx,
+			Tooltip = info.Tooltip,
+			Callback = info.Callback,
+		})
+	end
+
+	function target:AddDropdown(idx, info)
+		info = info or {}
+		return self:Dropdown({
+			Name = info.Text or info.Name,
+			Options = info.Values or info.Options or {},
+			Default = info.Default,
+			Multi = info.Multi == true,
+			MultiMap = true,
+			MaxVisible = info.MaxVisible,
+			Flag = idx,
+			Tooltip = info.Tooltip,
+			Callback = info.Callback,
+		})
+	end
+
+	function target:AddInput(idx, info)
+		info = info or {}
+		return self:Textbox({
+			Name = info.Text or info.Name,
+			Default = info.Default or "",
+			Placeholder = info.Placeholder or "...",
+			Numeric = info.Numeric,
+			Finished = info.Finished,
+			Flag = idx,
+			Tooltip = info.Tooltip,
+			Callback = info.Callback,
+		})
+	end
+
+	function target:AddButton(arg1, arg2)
+		if type(arg1) == "table" then
+			return self:Button({
+				Name = arg1.Text or arg1.Name or "button",
+				Confirm = arg1.DoubleClick == true or arg1.Confirm == true,
+				Tooltip = arg1.Tooltip,
+				Callback = arg1.Func or arg1.Callback,
+			})
+		end
+		return self:Button({
+			Name = tostring(arg1 or "button"),
+			Callback = arg2,
+		})
+	end
+
+	function target:AddLabel(text, doesWrap)
+		if type(text) == "table" then
+			return self:Label(text)
+		end
+		return self:Label({
+			Name = tostring(text or ""),
+			DoesWrap = doesWrap == true,
+		})
+	end
+
+	function target:AddDivider()
+		return self:Divider()
+	end
+
+	function target:AddBlank()
+	end
+
+	function target:Resize()
+	end
+
+	function target:AddDependencyBox()
+		return self:DependencyBox()
+	end
+
+	function target:AddDualSliders(idx1, info1, idx2, info2)
+		return self:DualSlider(idx1, info1, idx2, info2)
 	end
 end
 
@@ -4312,6 +5506,7 @@ function Library:CreateTabView(parent, shell, opts)
 			local section = {
 				Outer = secOuter,
 				Content = secContent,
+				Container = secContent,
 				Layout = listLayout,
 				_Order = 0,
 			}
@@ -4322,6 +5517,260 @@ function Library:CreateTabView(parent, shell, opts)
 
 			Library:AttachSectionMethods(section, shell)
 			return section
+		end
+
+		function tabObj:Tabbox(tbOpts)
+			if type(tbOpts) == "string" then
+				tbOpts = { Name = tbOpts }
+			end
+			tbOpts = tbOpts or {}
+			local side = (tbOpts.Side and string.lower(tbOpts.Side) == "right") and columns.Right or columns.Left
+			tabObj._SectionCount += 1
+
+			local tbOuter = Library:Create("Frame", {
+				Name = "Tabbox_" .. tostring(tbOpts.Name or tabObj._SectionCount),
+				Size = UDim2.new(1, 0, 0, 40),
+				BackgroundTransparency = 1,
+				BorderSizePixel = 0,
+				LayoutOrder = tabObj._SectionCount,
+			}, side)
+
+			local function makeEdge(anchor, pos, sz, colKey, z)
+				local f = Library:Create("Frame", {
+					AnchorPoint = anchor,
+					Position = pos,
+					Size = sz,
+					BorderSizePixel = 0,
+					ZIndex = z or 5,
+				}, tbOuter)
+				Library:RegisterTheme(f, "BackgroundColor3", colKey)
+				return f
+			end
+
+			makeEdge(Vector2.new(0, 0), UDim2.new(0, 0, 0, 0), UDim2.new(1, 0, 0, 1), "outer border", 5)
+			local topAccentBar = Library:Create("Frame", {
+				Name = "TopAccent",
+				Position = UDim2.new(0, 1, 0, 1),
+				Size = UDim2.new(1, -2, 0, 1),
+				BackgroundColor3 = Color3.new(1, 1, 1),
+				BorderSizePixel = 0,
+				ZIndex = 5,
+			}, tbOuter)
+			local topGrad = Library:Create("UIGradient", {
+				Rotation = 0,
+			}, topAccentBar)
+			Library:RegisterGradient(topGrad, "accent", function(t)
+				return t["inner border"]:Lerp(t["accent"], 0.35)
+			end)
+
+			makeEdge(Vector2.new(0, 1), UDim2.new(0, 0, 1, 0), UDim2.new(1, 0, 0, 1), "outer border", 5)
+			makeEdge(Vector2.new(0, 1), UDim2.new(0, 1, 1, -1), UDim2.new(1, -2, 0, 1), "inner border", 5)
+			makeEdge(Vector2.new(0, 0), UDim2.new(0, 0, 0, 0), UDim2.new(0, 1, 1, 0), "outer border", 5)
+			makeEdge(Vector2.new(0, 0), UDim2.new(0, 1, 0, 2), UDim2.new(0, 1, 1, -3), "inner border", 5)
+			makeEdge(Vector2.new(1, 0), UDim2.new(1, 0, 0, 0), UDim2.new(0, 1, 1, 0), "outer border", 5)
+			makeEdge(Vector2.new(1, 0), UDim2.new(1, -1, 0, 2), UDim2.new(0, 1, 1, -3), "inner border", 5)
+
+			local subBar = Library:Create("Frame", {
+				Name = "SubTabBar",
+				Position = UDim2.new(0, 2, 0, 2),
+				Size = UDim2.new(1, -4, 0, 20),
+				BackgroundColor3 = Color3.new(1, 1, 1),
+				BorderSizePixel = 0,
+				ClipsDescendants = true,
+				ZIndex = 5,
+			}, tbOuter)
+			local subBarGrad = Library:Create("UIGradient", {
+				Rotation = 90,
+			}, subBar)
+			Library:RegisterGradient(subBarGrad, "tab top", "tab bottom")
+
+			local subBarSep = Library:Create("Frame", {
+				Position = UDim2.new(0, 2, 0, 22),
+				Size = UDim2.new(1, -4, 0, 1),
+				BorderSizePixel = 0,
+				ZIndex = 5,
+			}, tbOuter)
+			Library:RegisterTheme(subBarSep, "BackgroundColor3", "inner border")
+
+			local subBody = Library:Create("Frame", {
+				Name = "SubBody",
+				Position = UDim2.fromOffset(8, 28),
+				Size = UDim2.new(1, -16, 0, 0),
+				BackgroundTransparency = 1,
+				ZIndex = 5,
+			}, tbOuter)
+
+			local tabbox = {
+				Outer = tbOuter,
+				Tabs = {},
+				ActiveTab = nil,
+			}
+
+			local function syncTabboxHeight()
+				local act = tabbox.ActiveTab
+				local h = act and act.Layout.AbsoluteContentSize.Y or 0
+				subBody.Size = UDim2.new(1, -16, 0, h)
+				tbOuter.Size = UDim2.new(1, 0, 0, h + 34)
+			end
+
+			local function layoutSubButtons()
+				local n = #tabbox.Tabs
+				if n == 0 then
+					return
+				end
+				for i, st in ipairs(tabbox.Tabs) do
+					local w = 1 / n
+					st.BtnOuter.Position = UDim2.fromScale((i - 1) * w, 0)
+					st.BtnOuter.Size = UDim2.new(w, 0, 1, 0)
+				end
+			end
+
+			local function selectSubTab(st)
+				if tabbox.ActiveTab == st then
+					return
+				end
+				Library:CloseAllPopups()
+				for _, item in ipairs(tabbox.Tabs) do
+					local isAct = (item == st)
+					item.Content.Visible = isAct
+					Library:SetFadeBase(shell, item.BtnFill, "BackgroundTransparency", isAct and 0 or 1)
+					Library:Tween(item.BtnLabel, TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+						TextColor3 = isAct and Library.Theme["active text"] or Library.Theme["body text"],
+					})
+				end
+				tabbox.ActiveTab = st
+				syncTabboxHeight()
+			end
+
+			function tabbox:AddTab(subName)
+				subName = tostring(subName or "tab")
+				local bOuter = Library:Create("Frame", {
+					Name = "SubTab_" .. subName,
+					BackgroundTransparency = 1,
+					BorderSizePixel = 0,
+					ZIndex = 5,
+				}, subBar)
+
+				local bFill = Library:Create("Frame", {
+					Name = "SubTabFill",
+					Size = UDim2.fromScale(1, 1),
+					BackgroundColor3 = Color3.new(1, 1, 1),
+					BackgroundTransparency = 1,
+					BorderSizePixel = 0,
+					ZIndex = 6,
+				}, bOuter)
+				local bGrad = Library:Create("UIGradient", {
+					Rotation = 90,
+				}, bFill)
+				Library:RegisterGradient(bGrad, "active tab top", "active tab bottom")
+
+				local bLbl = Library:Create("TextLabel", {
+					Size = UDim2.fromScale(1, 1),
+					BackgroundTransparency = 1,
+					Text = subName,
+					TextColor3 = Library.Theme["body text"],
+					TextSize = Library.ThemeSettings.TextSize,
+					TextTruncate = Enum.TextTruncate.AtEnd,
+					ZIndex = 7,
+				}, bOuter)
+				Library:RegisterFontTarget(bLbl)
+
+				local bBtn = Library:Create("TextButton", {
+					Size = UDim2.fromScale(1, 1),
+					BackgroundTransparency = 1,
+					Text = "",
+					ZIndex = 8,
+				}, bOuter)
+
+				local subContent = Library:Create("Frame", {
+					Name = "SubContent_" .. subName,
+					Size = UDim2.new(1, 0, 0, 0),
+					AutomaticSize = Enum.AutomaticSize.Y,
+					BackgroundTransparency = 1,
+					Visible = false,
+					ZIndex = 5,
+				}, subBody)
+
+				local subLayout = Library:Create("UIListLayout", {
+					Padding = UDim.new(0, 2),
+					SortOrder = Enum.SortOrder.LayoutOrder,
+				}, subContent)
+
+				local subTab = {
+					Name = subName,
+					Outer = tbOuter,
+					Content = subContent,
+					Container = subContent,
+					Layout = subLayout,
+					BtnOuter = bOuter,
+					BtnFill = bFill,
+					BtnLabel = bLbl,
+					_Order = 0,
+				}
+				function subTab:NextOrder()
+					self._Order += 1
+					return self._Order
+				end
+
+				subLayout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(function()
+					if tabbox.ActiveTab == subTab then
+						syncTabboxHeight()
+					end
+				end)
+
+				table.insert(Library.ThemeRegistry, {
+					Object = bLbl,
+					Property = "TextColor3",
+					Key = function(t)
+						return (tabbox.ActiveTab == subTab) and t["active text"] or t["body text"]
+					end,
+				})
+
+				bBtn.MouseEnter:Connect(function()
+					if tabbox.ActiveTab ~= subTab then
+						Library:Tween(bLbl, TweenInfo.new(0.1, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+							TextColor3 = Library.Theme["hover text"],
+						})
+					end
+				end)
+				bBtn.MouseLeave:Connect(function()
+					if tabbox.ActiveTab ~= subTab then
+						Library:Tween(bLbl, TweenInfo.new(0.1, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+							TextColor3 = Library.Theme["body text"],
+						})
+					end
+				end)
+				bBtn.MouseButton1Click:Connect(function()
+					selectSubTab(subTab)
+				end)
+
+				Library:AttachSectionMethods(subTab, shell)
+				table.insert(tabbox.Tabs, subTab)
+				layoutSubButtons()
+				if #tabbox.Tabs == 1 then
+					selectSubTab(subTab)
+				end
+				task.defer(syncTabboxHeight)
+				return subTab
+			end
+
+			return tabbox
+		end
+
+		function tabObj:AddLeftGroupbox(name)
+			return self:Section({ Name = name, Side = "left" })
+		end
+
+		function tabObj:AddRightGroupbox(name)
+			return self:Section({ Name = name, Side = "right" })
+		end
+
+		function tabObj:AddLeftTabbox(name)
+			return self:Tabbox({ Name = name, Side = "left" })
+		end
+
+		function tabObj:AddRightTabbox(name)
+			return self:Tabbox({ Name = name, Side = "right" })
 		end
 
 		table.insert(view.Tabs, tabObj)
@@ -4930,8 +6379,35 @@ function Library:Notify(arg1, arg2, arg3)
 		Width = width,
 		Height = height,
 		Outer = outer,
+		TitleLabel = titleLbl,
+		BodyLabel = bodyLbl,
 		_TargetPos = startPos,
 	}
+
+	function notif:ChangeDescription(newDesc)
+		newDesc = tostring(newDesc or "")
+		if self.BodyLabel and self.BodyLabel.Parent then
+			self.BodyLabel.Text = newDesc
+		end
+		local newDescBounds = Library:MeasureText(newDesc, Library.ThemeSettings.TextSize, 248)
+		local curTitleBounds = Library:MeasureText(self.TitleLabel and self.TitleLabel.Text or title, Library.ThemeSettings.TextSize, 248)
+		local nw = math.clamp(math.max(newDescBounds.X + 24, curTitleBounds.X + 42), 196, 300)
+		local nh = math.max(48, math.ceil(newDescBounds.Y) + 34)
+		if math.abs(nw - self.Width) > 2 or math.abs(nh - self.Height) > 2 then
+			self.Width = nw
+			self.Height = nh
+			if self.Outer and self.Outer.Parent then
+				self.Outer.Size = UDim2.fromOffset(nw, nh)
+			end
+			Library:RepositionNotifications()
+		end
+	end
+
+	function notif:ChangeTitle(newTitle)
+		if self.TitleLabel and self.TitleLabel.Parent then
+			self.TitleLabel.Text = tostring(newTitle or "")
+		end
+	end
 
 	local fadeTargets = {
 		{ Obj = outer, Prop = "BackgroundTransparency", Base = 0 },
@@ -5380,6 +6856,29 @@ function Library:CreateDeck()
 		end
 	end
 
+	local statsSlash = makeSlash(50)
+	statsSlash.Visible = false
+	local telemetryLbl = self:Create("TextLabel", {
+		Size = UDim2.fromOffset(0, 18),
+		AutomaticSize = Enum.AutomaticSize.X,
+		BackgroundTransparency = 1,
+		Text = "",
+		TextSize = 12,
+		TextYAlignment = Enum.TextYAlignment.Center,
+		Visible = false,
+		LayoutOrder = 51,
+		ZIndex = 4,
+	}, fill)
+	self:RegisterTheme(telemetryLbl, "TextColor3", "body text")
+	self:RegisterFontTarget(telemetryLbl)
+	self.DeckTelemetrySlash = statsSlash
+	self.DeckTelemetryLabel = telemetryLbl
+	telemetryLbl:GetPropertyChangedSignal("Text"):Connect(function()
+		local hasTxt = telemetryLbl.Text ~= ""
+		telemetryLbl.Visible = hasTxt
+		statsSlash.Visible = hasTxt
+	end)
+
 	local dragging = false
 	local dragStart, startPos
 
@@ -5470,16 +6969,51 @@ function Library:CreateDeck()
 end
 
 function Library:ParseThemeTable(tbl)
+	if type(tbl) ~= "table" then
+		return nil
+	end
 	local parsed = {}
-	for _, key in ipairs(self.ColorKeys) do
-		local rawVal = tbl[key]
-		if type(rawVal) == "string" then
-			local ok, c = pcall(Color3.fromHex, rawVal:gsub("#", ""))
+	local function parseCol(val)
+		if typeof(val) == "Color3" then
+			return val
+		elseif type(val) == "string" then
+			local ok, c = pcall(Color3.fromHex, val:gsub("#", ""))
 			if ok and c then
-				parsed[key] = c
+				return c
 			end
-		elseif typeof(rawVal) == "Color3" then
-			parsed[key] = rawVal
+		end
+		return nil
+	end
+	for _, key in ipairs(self.ColorKeys) do
+		local c = parseCol(tbl[key])
+		if c then
+			parsed[key] = c
+		end
+	end
+	if not next(parsed) then
+		local acc = parseCol(tbl.AccentColor)
+		local fontC = parseCol(tbl.FontColor)
+		local mainC = parseCol(tbl.MainColor)
+		local bgC = parseCol(tbl.BackgroundColor)
+		local outC = parseCol(tbl.OutlineColor)
+		if acc or fontC or mainC or bgC or outC then
+			local def = self.Presets["columba (default)"]
+			parsed["accent"] = acc or def["accent"]
+			parsed["active text"] = fontC or def["active text"]
+			parsed["body text"] = (fontC and bgC) and fontC:Lerp(bgC, 0.42) or def["body text"]
+			parsed["hover text"] = (fontC and bgC) and fontC:Lerp(bgC, 0.16) or def["hover text"]
+			parsed["separator"] = outC or def["separator"]
+			parsed["outer border"] = def["outer border"]
+			parsed["inner border"] = outC or def["inner border"]
+			parsed["container top"] = mainC or def["container top"]
+			parsed["container bottom"] = bgC or def["container bottom"]
+			parsed["child top"] = (mainC and bgC) and mainC:Lerp(bgC, 0.35) or def["child top"]
+			parsed["child bottom"] = bgC or def["child bottom"]
+			parsed["tab top"] = mainC or def["tab top"]
+			parsed["tab bottom"] = bgC or def["tab bottom"]
+			parsed["active tab top"] = (mainC and acc) and mainC:Lerp(acc, 0.14) or def["active tab top"]
+			parsed["active tab bottom"] = mainC or def["active tab bottom"]
+			parsed["shine"] = def["shine"]
 		end
 	end
 	if next(parsed) then
@@ -5491,6 +7025,40 @@ function Library:ParseThemeTable(tbl)
 		return parsed
 	end
 	return nil
+end
+
+function Library:LoadSavedThemes()
+	local themesDir = self.Folder .. "/themes"
+	FsMakeDir(themesDir)
+	for _, fname in ipairs(FsList(themesDir)) do
+		local tName = fname:match("^(.+)%.json$")
+		if tName and tName ~= "" then
+			local raw = FsRead(themesDir .. "/" .. fname)
+			if raw then
+				local ok, decoded = pcall(HttpService.JSONDecode, HttpService, raw)
+				if ok and type(decoded) == "table" then
+					local parsed = self:ParseThemeTable(decoded.colors or decoded.Colors or decoded)
+					if parsed then
+						self.Presets[tName] = parsed
+						if not table.find(self.PresetOrder, tName) then
+							table.insert(self.PresetOrder, tName)
+						end
+					end
+				end
+			end
+		end
+	end
+end
+
+function Library:LoadDefaultTheme()
+	self:LoadSavedThemes()
+	local defRaw = FsRead(self.Folder .. "/themes/default.txt")
+	if defRaw and defRaw ~= "" then
+		local tName = defRaw:gsub("^%s+", ""):gsub("%s+$", "")
+		if tName ~= "" and self.Presets[tName] then
+			self:SetPreset(tName)
+		end
+	end
 end
 
 function Library:FetchGitHubThemes(url)
@@ -5605,6 +7173,7 @@ function Library:CreateThemeWindow()
 		end
 	end
 
+	self:LoadSavedThemes()
 	local presetDropdown = colorsSec:Dropdown({
 		Name = "preset",
 		Options = self.PresetOrder,
@@ -5615,36 +7184,68 @@ function Library:CreateThemeWindow()
 	})
 
 	function self.RefreshThemePresetList()
+		self:LoadSavedThemes()
 		presetDropdown:Refresh(self.PresetOrder, true)
 	end
+
+	local themeNameBox = colorsSec:Textbox({
+		Name = "custom theme name",
+		Placeholder = "theme name...",
+		Callback = function()
+		end,
+	})
 
 	colorsSec:Button({
 		Name = "save",
 		Callback = function()
+			local customName = tostring(themeNameBox:Get() or ""):gsub("[%s/\\]+", "_")
+			local targetName = customName ~= "" and customName or (self.ThemeSettings.CurrentPreset or "custom")
 			local data = {}
 			for _, key in ipairs(self.ColorKeys) do
 				data[key] = self.Theme[key]:ToHex()
 			end
-			FsWrite(self.Folder .. "/themes/" .. (self.ThemeSettings.CurrentPreset or "custom") .. ".json", HttpService:JSONEncode(data))
-			self:Notify({ Title = self.Name, Description = "saved theme preset", Duration = 2.5 })
+			data.AccentColor = self.Theme["accent"]:ToHex()
+			data.FontColor = self.Theme["active text"]:ToHex()
+			data.MainColor = self.Theme["container top"]:ToHex()
+			data.BackgroundColor = self.Theme["child bottom"]:ToHex()
+			data.OutlineColor = self.Theme["inner border"]:ToHex()
+			FsWrite(self.Folder .. "/themes/" .. targetName .. ".json", HttpService:JSONEncode(data))
+			FsWrite(self.Folder .. "/themes/default.txt", targetName)
+			self.Presets[targetName] = {}
+			for _, key in ipairs(self.ColorKeys) do
+				self.Presets[targetName][key] = self.Theme[key]
+			end
+			if not table.find(self.PresetOrder, targetName) then
+				table.insert(self.PresetOrder, targetName)
+			end
+			self.ThemeSettings.CurrentPreset = targetName
+			self.RefreshThemePresetList()
+			presetDropdown:Set(targetName, true)
+			self:Notify({ Title = self.Name, Description = "saved theme: " .. targetName, Duration = 2.5 })
 		end,
 	}):Button({
 		Name = "load",
 		Callback = function()
-			local path = self.Folder .. "/themes/" .. (self.ThemeSettings.CurrentPreset or "custom") .. ".json"
+			local targetName = tostring(themeNameBox:Get() or ""):gsub("[%s/\\]+", "_")
+			if targetName == "" then
+				targetName = tostring(presetDropdown:Get() or self.ThemeSettings.CurrentPreset or "custom")
+			end
+			local path = self.Folder .. "/themes/" .. targetName .. ".json"
 			local raw = FsRead(path)
 			if raw then
-				local ok, parsed = pcall(HttpService.JSONDecode, HttpService, raw)
-				if ok and type(parsed) == "table" then
-					for _, key in ipairs(self.ColorKeys) do
-						if parsed[key] then
-							self.Theme[key] = Color3.fromHex(parsed[key])
+				local ok, parsedTbl = pcall(HttpService.JSONDecode, HttpService, raw)
+				if ok and type(parsedTbl) == "table" then
+					local parsed = self:ParseThemeTable(parsedTbl.colors or parsedTbl.Colors or parsedTbl)
+					if parsed then
+						for _, key in ipairs(self.ColorKeys) do
+							self.Theme[key] = parsed[key]
 						end
+						self.ThemeSettings.CurrentPreset = targetName
+						self:RefreshTheme()
+						self.SyncThemeColorPickers()
+						self:Notify({ Title = self.Name, Description = "loaded saved theme: " .. targetName, Duration = 2.5 })
+						return
 					end
-					self:RefreshTheme()
-					self.SyncThemeColorPickers()
-					self:Notify({ Title = self.Name, Description = "loaded saved theme", Duration = 2.5 })
-					return
 				end
 			end
 			self:SetPreset(presetDropdown:Get())
@@ -5914,6 +7515,7 @@ function Library:CreateThemeWindow()
 		Default = self.ThemeSettings.CustomCursor,
 		Callback = function(v)
 			self.ThemeSettings.CustomCursor = v
+			self.ShowCustomCursor = v
 		end,
 	})
 	extrasSec:Dropdown({
@@ -5944,19 +7546,31 @@ function Library:CreateThemeWindow()
 end
 
 function Library:SerializeFlags()
-	local out = {}
+	local objects = {}
 	for flag, obj in pairs(self.FlagObjects) do
-		if type(flag) == "string" and flag:sub(1, 1) ~= "_" then
-			if obj.Type == "Toggle" or obj.Type == "Slider" or obj.Type == "Textbox" or obj.Type == "Dropdown" or obj.Type == "List" then
-				out[flag] = { Type = obj.Type, Value = obj.Value }
+		if type(flag) == "string" and flag:sub(1, 1) ~= "_" and not self.IgnoreFlags[flag] then
+			if obj.Type == "Toggle" then
+				table.insert(objects, { type = "Toggle", idx = flag, value = obj.Value == true })
+			elseif obj.Type == "Slider" then
+				table.insert(objects, { type = "Slider", idx = flag, value = obj.Value })
+			elseif obj.Type == "Textbox" then
+				table.insert(objects, { type = "Input", idx = flag, text = obj.Value })
+			elseif obj.Type == "Dropdown" then
+				if obj.Multi then
+					table.insert(objects, { type = "Dropdown", idx = flag, multi = true, value = obj.Map or obj.Value })
+				else
+					table.insert(objects, { type = "Dropdown", idx = flag, value = obj.Value })
+				end
+			elseif obj.Type == "List" then
+				table.insert(objects, { type = "List", idx = flag, value = obj.Value })
 			elseif obj.Type == "ColorPicker" then
-				out[flag] = { Type = "ColorPicker", Hex = obj.Value:ToHex(), Alpha = obj.Alpha }
+				table.insert(objects, { type = "ColorPicker", idx = flag, value = obj.Value:ToHex(), transparency = obj.Transparency or obj.Alpha or 0 })
 			elseif obj.Type == "Keybind" then
-				out[flag] = { Type = "Keybind", Key = obj.Value and obj.Value.Name or "None", Mode = obj.Mode }
+				table.insert(objects, { type = "KeyPicker", idx = flag, key = obj.Value and obj.Value.Name or "None", mode = obj.Mode or "toggle" })
 			end
 		end
 	end
-	return HttpService:JSONEncode(out)
+	return HttpService:JSONEncode({ objects = objects })
 end
 
 function Library:DeserializeFlags(jsonStr)
@@ -5964,22 +7578,73 @@ function Library:DeserializeFlags(jsonStr)
 	if not ok or type(data) ~= "table" then
 		return false
 	end
+	if type(data.objects) == "table" then
+		for _, entry in ipairs(data.objects) do
+			if type(entry) == "table" and type(entry.idx) == "string" then
+				local obj = self.FlagObjects[entry.idx]
+				if obj and not self.IgnoreFlags[entry.idx] then
+					local t = entry.type
+					if t == "ColorPicker" then
+						local hex = entry.color or entry.value or entry.Hex
+						if type(hex) == "string" then
+							local cOk, col = pcall(Color3.fromHex, hex:gsub("#", ""))
+							if cOk and col then
+								local trans = entry.transparency ~= nil and entry.transparency or (entry.alpha or 0)
+								obj:Set(col, trans)
+							end
+						end
+					elseif t == "KeyPicker" or t == "Keybind" then
+						obj:Set(entry.key or "None", entry.mode or "Toggle")
+					elseif t == "Input" then
+						obj:Set(entry.text ~= nil and entry.text or (entry.value or ""))
+					elseif t == "Dropdown" then
+						obj:Set(entry.value)
+					elseif t == "Toggle" then
+						obj:Set(entry.value == true)
+					elseif entry.value ~= nil then
+						obj:Set(entry.value)
+					end
+				end
+			end
+		end
+		self:RefreshAllDependencies()
+		return true
+	end
 	for flag, entry in pairs(data) do
 		local obj = self.FlagObjects[flag]
-		if obj and type(entry) == "table" then
-			if entry.Type == "ColorPicker" and entry.Hex then
-				local cOk, col = pcall(Color3.fromHex, entry.Hex)
+		if obj and type(entry) == "table" and not self.IgnoreFlags[flag] then
+			if entry.Type == "ColorPicker" and (entry.Hex or entry.color) then
+				local hex = entry.Hex or entry.color
+				local cOk, col = pcall(Color3.fromHex, tostring(hex):gsub("#", ""))
 				if cOk and col then
-					obj:Set(col, entry.Alpha)
+					obj:Set(col, entry.Alpha or entry.transparency or 0)
 				end
-			elseif entry.Type == "Keybind" then
-				obj:Set(entry.Key or "None", entry.Mode)
+			elseif entry.Type == "Keybind" or entry.Type == "KeyPicker" then
+				obj:Set(entry.Key or entry.key or "None", entry.Mode or entry.mode)
 			elseif entry.Value ~= nil then
 				obj:Set(entry.Value)
 			end
 		end
 	end
+	self:RefreshAllDependencies()
 	return true
+end
+
+function Library:GetConfigList()
+	local seen = {}
+	local out = {}
+	local primaryDir = self:GetConfigDir()
+	for _, dir in ipairs({ primaryDir, self.Folder .. "/configs" }) do
+		for _, fname in ipairs(FsList(dir)) do
+			local nm = fname:match("^(.+)%.json$")
+			if nm and nm ~= "" and not seen[nm] then
+				seen[nm] = true
+				table.insert(out, nm)
+			end
+		end
+	end
+	table.sort(out)
+	return out
 end
 
 function Library:SaveConfig(name)
@@ -5988,7 +7653,7 @@ function Library:SaveConfig(name)
 		self:Notify({ Title = self.Name, Description = "enter a config name", Duration = 2.5 })
 		return false
 	end
-	FsWrite(self.Folder .. "/configs/" .. name .. ".json", self:SerializeFlags())
+	FsWrite(self:GetConfigDir() .. "/" .. name .. ".json", self:SerializeFlags())
 	self:Notify({ Title = self.Name, Description = "saved config: " .. name, Duration = 2.5 })
 	return true
 end
@@ -5998,7 +7663,10 @@ function Library:LoadConfig(name)
 	if name == "" then
 		return false
 	end
-	local raw = FsRead(self.Folder .. "/configs/" .. name .. ".json")
+	local raw = FsRead(self:GetConfigDir() .. "/" .. name .. ".json")
+	if not raw then
+		raw = FsRead(self.Folder .. "/configs/" .. name .. ".json")
+	end
 	if not raw then
 		self:Notify({ Title = self.Name, Description = "config not found: " .. name, Duration = 2.5 })
 		return false
@@ -6015,16 +7683,20 @@ function Library:DeleteConfig(name)
 	if name == "" then
 		return false
 	end
+	FsDelete(self:GetConfigDir() .. "/" .. name .. ".json")
 	FsDelete(self.Folder .. "/configs/" .. name .. ".json")
 	self:Notify({ Title = self.Name, Description = "deleted config: " .. name, Duration = 2.5 })
 	return true
 end
 
 function Library:LoadAutoload()
-	local raw = FsRead(self.Folder .. "/configs/_autoload.txt")
+	local raw = FsRead(self:GetAutoloadPath())
+	if not raw or raw == "" then
+		raw = FsRead(self.Folder .. "/configs/_autoload.txt")
+	end
 	if raw and raw ~= "" then
-		local trimmed = raw:gsub("%s+", "")
-		if trimmed ~= "" then
+		local trimmed = raw:gsub("^%s+", ""):gsub("%s+$", "")
+		if trimmed ~= "" and trimmed ~= "none" then
 			self:LoadConfig(trimmed)
 		end
 	end
@@ -6057,7 +7729,10 @@ function Library:CreateConfigWindow()
 	local sec = cfgTab:Section({ Name = "Configuration" })
 
 	local function getAutoloadName()
-		local raw = FsRead(self.Folder .. "/configs/_autoload.txt")
+		local raw = FsRead(self:GetAutoloadPath())
+		if not raw or raw == "" then
+			raw = FsRead(self.Folder .. "/configs/_autoload.txt")
+		end
 		if raw and raw ~= "" then
 			local trimmed = raw:gsub("^%s+", ""):gsub("%s+$", "")
 			if trimmed ~= "" then
@@ -6075,13 +7750,7 @@ function Library:CreateConfigWindow()
 	end
 
 	local function listConfigNames()
-		local out = {}
-		for _, fname in ipairs(FsList(self.Folder .. "/configs")) do
-			local nm = fname:match("^(.+)%.json$")
-			if nm and nm ~= "" then
-				table.insert(out, nm)
-			end
-		end
+		local out = self:GetConfigList()
 		if #out == 0 then
 			table.insert(out, "default")
 		end
@@ -6091,7 +7760,7 @@ function Library:CreateConfigWindow()
 	local configList = sec:List({
 		Name = "Configs",
 		Options = listConfigNames(),
-		Default = "default",
+		Default = listConfigNames()[1] or "default",
 		Height = 90,
 	})
 
@@ -6132,6 +7801,7 @@ function Library:CreateConfigWindow()
 			local target = configList:Get()
 			if self:DeleteConfig(target) then
 				if getAutoloadName() == target then
+					FsWrite(self:GetAutoloadPath(), "")
 					FsWrite(self.Folder .. "/configs/_autoload.txt", "")
 				end
 				configList:SetOptions(listConfigNames())
@@ -6152,6 +7822,7 @@ function Library:CreateConfigWindow()
 		Callback = function()
 			local target = configList:Get()
 			if target ~= "" then
+				FsWrite(self:GetAutoloadPath(), target)
 				FsWrite(self.Folder .. "/configs/_autoload.txt", target)
 				syncDefaultCfgLabel()
 				self:Notify({ Title = self.Name, Description = "auto-load: " .. target, Duration = 2.5 })
@@ -6163,6 +7834,7 @@ function Library:CreateConfigWindow()
 		Name = "Remove Auto Load",
 		Confirm = true,
 		Callback = function()
+			FsWrite(self:GetAutoloadPath(), "")
 			FsWrite(self.Folder .. "/configs/_autoload.txt", "")
 			syncDefaultCfgLabel()
 			self:Notify({ Title = self.Name, Description = "auto-load cleared", Duration = 2.5 })
@@ -6184,6 +7856,11 @@ function Library:CreateConfigWindow()
 		Name = "default cfg: " .. getAutoloadName(),
 		ColorKey = "body text",
 	})
+
+	self.RefreshConfigWindow = function()
+		configList:SetOptions(listConfigNames())
+		syncDefaultCfgLabel()
+	end
 
 	self.ConfigWindow = shell
 	return shell
@@ -6313,9 +7990,11 @@ function Library:CreatePlayersWindow()
 
 				local badgeCol = self.Theme["separator"]
 				if rel == "priority" then
-					badgeCol = Color3.fromRGB(235, 95, 95)
+					local prioOpt = self.Options["OverwritePriorityCP"]
+					badgeCol = (prioOpt and prioOpt.Value) or Color3.fromRGB(235, 95, 95)
 				elseif rel == "whitelist" then
-					badgeCol = Color3.fromRGB(95, 220, 130)
+					local frOpt = self.Options["OverwriteFriendlyCP"]
+					badgeCol = (frOpt and frOpt.Value) or Color3.fromRGB(95, 220, 130)
 				elseif rel == "you" then
 					badgeCol = self.Theme["accent"]
 				end
@@ -6349,6 +8028,8 @@ function Library:CreatePlayersWindow()
 			local cur = self:GetPlayerRelation(selectedPlayer)
 			local nextRel = (cur == "priority") and "neutral" or "priority"
 			self.PlayerRelations[selectedPlayer.UserId] = nextRel
+			self.Priorities[selectedPlayer.Name] = (nextRel == "priority") and true or nil
+			self.Friendlies[selectedPlayer.Name] = (nextRel == "whitelist") and true or nil
 			refreshPlayers()
 			if self.OnPlayerAction then
 				task.spawn(self.OnPlayerAction, "relation", selectedPlayer, nextRel)
@@ -6363,6 +8044,8 @@ function Library:CreatePlayersWindow()
 			local cur = self:GetPlayerRelation(selectedPlayer)
 			local nextRel = (cur == "whitelist") and "neutral" or "whitelist"
 			self.PlayerRelations[selectedPlayer.UserId] = nextRel
+			self.Friendlies[selectedPlayer.Name] = (nextRel == "whitelist") and true or nil
+			self.Priorities[selectedPlayer.Name] = (nextRel == "priority") and true or nil
 			refreshPlayers()
 			if self.OnPlayerAction then
 				task.spawn(self.OnPlayerAction, "relation", selectedPlayer, nextRel)
@@ -6455,6 +8138,7 @@ function Library:CreatePlayersWindow()
 		refreshPlayers()
 	end)
 
+	self.RefreshPlayersWindow = refreshPlayers
 	refreshPlayers()
 	self.PlayersWindow = shell
 	return shell
@@ -6612,10 +8296,16 @@ function Library:CreateModListWindow()
 			local roleStr = tostring(mod.Role or "mod")
 			local roleLower = string.lower(roleStr)
 			local roleCol = self.Theme["accent"]
-			if roleLower:find("owner") or roleLower:find("dev") or roleLower:find("admin") then
-				roleCol = Color3.fromRGB(235, 95, 95)
-			elseif roleLower:find("mod") or roleLower:find("staff") or roleLower:find("helper") then
-				roleCol = Color3.fromRGB(238, 164, 40)
+			if roleLower:find("holder") then
+				roleCol = Color3.fromRGB(255, 255, 50)
+			elseif roleLower:find("co%-founder") or roleLower:find("owner") or roleLower:find("admin") then
+				roleCol = Color3.fromRGB(255, 100, 100)
+			elseif roleLower:find("dev") then
+				roleCol = Color3.fromRGB(255, 150, 150)
+			elseif roleLower:find("contrib") or roleLower:find("helper") then
+				roleCol = Color3.fromRGB(150, 255, 150)
+			elseif roleLower:find("tester") or roleLower:find("mod") or roleLower:find("staff") then
+				roleCol = Color3.fromRGB(150, 150, 255)
 			end
 
 			local roleLbl = self:Create("TextLabel", {
@@ -7236,45 +8926,47 @@ function Library:CreateKeybindList()
 		end
 		local count = 0
 		for _, kb in ipairs(self.Keybinds) do
-			if kb.Value ~= nil or kb.Mode == "always" then
-				count += 1
+			if not kb.NoUI and (kb.Value ~= nil or kb.Mode == "always") then
 				local active = (kb.ParentToggle and kb.ParentToggle.Value) or kb:GetState()
-				local row = self:Create("Frame", {
-					Size = UDim2.new(1, 0, 0, 15),
-					BackgroundTransparency = 1,
-					LayoutOrder = count,
-					ZIndex = 18,
-				}, listHolder)
-				local nameLbl = self:Create("TextLabel", {
-					Size = UDim2.new(1, -56, 1, 0),
-					BackgroundTransparency = 1,
-					Text = tostring(kb.Name or "keybind"),
-					TextXAlignment = Enum.TextXAlignment.Left,
-					TextYAlignment = Enum.TextYAlignment.Center,
-					TextTruncate = Enum.TextTruncate.AtEnd,
-					TextSize = self.ThemeSettings.TextSize,
-					TextColor3 = active and self.Theme["accent"] or self.Theme["body text"],
-					ZIndex = 18,
-				}, row)
-				self:RegisterFontTarget(nameLbl)
+				if self.ThemeSettings.ShowUntoggledKeybinds ~= false or active then
+					count += 1
+					local row = self:Create("Frame", {
+						Size = UDim2.new(1, 0, 0, 15),
+						BackgroundTransparency = 1,
+						LayoutOrder = count,
+						ZIndex = 18,
+					}, listHolder)
+					local nameLbl = self:Create("TextLabel", {
+						Size = UDim2.new(1, -56, 1, 0),
+						BackgroundTransparency = 1,
+						Text = tostring(kb.Name or "keybind"),
+						TextXAlignment = Enum.TextXAlignment.Left,
+						TextYAlignment = Enum.TextYAlignment.Center,
+						TextTruncate = Enum.TextTruncate.AtEnd,
+						TextSize = self.ThemeSettings.TextSize,
+						TextColor3 = active and self.Theme["accent"] or self.Theme["body text"],
+						ZIndex = 18,
+					}, row)
+					self:RegisterFontTarget(nameLbl)
 
-				local keyStr = kb.Value and string.upper(FormatKeyName(kb.Value)) or "ALWAYS"
-				if keyStr == "MB1" or keyStr == "MB2" or keyStr == "MB3" then
-					keyStr = string.upper(keyStr)
+					local keyStr = kb.Value and string.upper(FormatKeyName(kb.Value)) or "ALWAYS"
+					if keyStr == "MB1" or keyStr == "MB2" or keyStr == "MB3" then
+						keyStr = string.upper(keyStr)
+					end
+					local keyLbl = self:Create("TextLabel", {
+						AnchorPoint = Vector2.new(1, 0),
+						Position = UDim2.fromScale(1, 0),
+						Size = UDim2.new(0, 54, 1, 0),
+						BackgroundTransparency = 1,
+						Text = keyStr,
+						TextXAlignment = Enum.TextXAlignment.Right,
+						TextYAlignment = Enum.TextYAlignment.Center,
+						TextSize = self.ThemeSettings.TextSize,
+						TextColor3 = active and self.Theme["accent"] or self.Theme["body text"],
+						ZIndex = 18,
+					}, row)
+					self:RegisterFontTarget(keyLbl)
 				end
-				local keyLbl = self:Create("TextLabel", {
-					AnchorPoint = Vector2.new(1, 0),
-					Position = UDim2.fromScale(1, 0),
-					Size = UDim2.new(0, 54, 1, 0),
-					BackgroundTransparency = 1,
-					Text = keyStr,
-					TextXAlignment = Enum.TextXAlignment.Right,
-					TextYAlignment = Enum.TextYAlignment.Center,
-					TextSize = self.ThemeSettings.TextSize,
-					TextColor3 = active and self.Theme["accent"] or self.Theme["body text"],
-					ZIndex = 18,
-				}, row)
-				self:RegisterFontTarget(keyLbl)
 			end
 		end
 		if count == 0 then
@@ -7330,7 +9022,12 @@ function Library:Window(opts)
 		self.ThemeSettings.MenuKey = ResolveKeyInput(opts.MenuKey) or self.ThemeSettings.MenuKey
 	end
 	if opts.NotifySide then
-		self.ThemeSettings.NotifySide = opts.NotifySide
+		self.ThemeSettings.NotifySide = string.lower(tostring(opts.NotifySide))
+		self.NotifySide = self.ThemeSettings.NotifySide
+	end
+	if opts.ShowCustomCursor ~= nil then
+		self.ThemeSettings.CustomCursor = opts.ShowCustomCursor == true
+		self.ShowCustomCursor = self.ThemeSettings.CustomCursor
 	end
 	if opts.Title then
 		self.Name = opts.Title
@@ -7342,12 +9039,19 @@ function Library:Window(opts)
 		self.CloudApiUrl = opts.CloudApiUrl
 	end
 
+	local winSize = Vector2.new(650, 525)
+	if typeof(opts.Size) == "Vector2" then
+		winSize = opts.Size
+	elseif typeof(opts.Size) == "UDim2" then
+		winSize = Vector2.new(math.max(540, opts.Size.X.Offset), math.max(420, opts.Size.Y.Offset))
+	end
+
 	local autoShow = opts.AutoShow ~= false
 	local shell = self:CreateWindowShell({
 		Name = "MainWindow",
 		Title = opts.Title or "columba.cc",
 		RightText = opts.RightText or "tww",
-		Size = opts.Size or Vector2.new(630, 515),
+		Size = winSize,
 		Position = opts.Position,
 		DefaultOpen = false,
 		Tabbed = true,
@@ -7358,6 +9062,7 @@ function Library:Window(opts)
 		ZIndex = 12,
 		OnStateChanged = function(open)
 			self.MenuOpen = open
+			self.Toggled = open
 			if self.DeckSyncState then
 				self.DeckSyncState("main", open)
 			end
@@ -7381,6 +9086,8 @@ function Library:Window(opts)
 	})
 
 	self.MainWindow = shell
+	shell.Holder = shell.Frame
+	shell.Tabs = {}
 
 	local tabView = self:CreateTabView(shell.Content, shell, {
 		Columns = 2,
@@ -7395,19 +9102,34 @@ function Library:Window(opts)
 	})
 
 	function shell:Tab(tabOpts)
-		return tabView:AddTab(tabOpts)
+		if type(tabOpts) == "string" then
+			tabOpts = { Name = tabOpts }
+		end
+		tabOpts = tabOpts or {}
+		if tabOpts.EspPreview == nil and type(tabOpts.Name) == "string" and string.lower(tabOpts.Name) == "visuals" then
+			tabOpts.EspPreview = true
+		end
+		local t = tabView:AddTab(tabOpts)
+		if t and t.Name then
+			shell.Tabs[t.Name] = t
+		end
+		return t
 	end
 	function shell:AddTab(tabOpts)
-		return tabView:AddTab(tabOpts)
+		return self:Tab(tabOpts)
 	end
 	function shell:Visible(v)
 		self:SetVisible(v)
 	end
+	function shell:SetWindowTitle(txt)
+	end
 
+	self:LoadDefaultTheme()
 	self:CreateDeck()
 	self:CreateEspPreview()
 	self:CreateKeybindList()
 	self:CreateModListWindow()
+	self:RefreshTheme()
 
 	if autoShow then
 		task.defer(function()
@@ -7556,8 +9278,60 @@ function Library:StartLoop()
 			self._BlurEffect.Enabled = false
 		end
 
+		if self.TooltipFrame and self._TooltipParts then
+			local owner = self._TooltipOwner
+			if owner then
+				if not owner.Parent or not IsLineVisible(owner) or #self.ActiveDropdowns > 0 or self._BindingKey or self.ThemeSettings.Tooltips == false then
+					self._TooltipOwner = nil
+					owner = nil
+				else
+					local mCheck = self:GetMouseLocation()
+					local op = self:GetScreenPos(owner)
+					local sc = (self.ScaleObj and self.ScaleObj.Scale) or 1
+					local osz = owner.AbsoluteSize / sc
+					if mCheck.X < op.X or mCheck.X > op.X + osz.X or mCheck.Y < op.Y or mCheck.Y > op.Y + osz.Y then
+						self._TooltipOwner = nil
+						owner = nil
+					end
+				end
+			end
+			local wantShow = (owner ~= nil) and (os.clock() - (self._TooltipEnterTime or 0) >= 0.14)
+			local rate = wantShow and (dt / 0.11) or -(dt / 0.09)
+			self._TooltipAlpha = math.clamp((self._TooltipAlpha or 0) + rate, 0, 1)
+			local a = self._TooltipAlpha
+			local parts = self._TooltipParts
+			if a <= 0.01 then
+				if self.TooltipFrame.Visible then
+					self.TooltipFrame.Visible = false
+				end
+			else
+				if not self.TooltipFrame.Visible then
+					self.TooltipFrame.Visible = true
+				end
+				local mPos = self:GetMouseLocation()
+				local vp = self:GetViewportSize()
+				local sz = self._TooltipSize or Vector2.new(100, 22)
+				local px = mPos.X + 12
+				local py = mPos.Y + 14
+				if px + sz.X > vp.X - 6 then
+					px = math.max(6, mPos.X - sz.X - 8)
+				end
+				if py + sz.Y > vp.Y - 6 then
+					py = math.max(6, mPos.Y - sz.Y - 8)
+				end
+				self.TooltipFrame.Position = UDim2.fromOffset(math.floor(px), math.floor(py))
+				parts.Outer.BackgroundTransparency = 1 - a
+				parts.Inner.BackgroundTransparency = 1 - a
+				parts.Fill.BackgroundTransparency = 1 - a
+				parts.TopLine.BackgroundTransparency = 1 - a
+				parts.Label.TextTransparency = 1 - a
+				local glowBase = self.ThemeSettings.GlowEnabled and math.clamp(1 - (self.ThemeSettings.GlowAmount * 0.55), 0.72, 0.94) or 1
+				parts.Glow.ImageTransparency = 1 - (1 - glowBase) * a
+			end
+		end
+
 		if self.CustomCursorFrame then
-			if self.ThemeSettings.CustomCursor and self.MainWindow and self.MainWindow.IsOpen then
+			if (self.ThemeSettings.CustomCursor or self.ShowCustomCursor) and self.MainWindow and self.MainWindow.IsOpen then
 				local mPos = self:GetMouseLocation()
 				self.CustomCursorFrame.Visible = true
 				self.CustomCursorFrame.Position = UDim2.fromOffset(mPos.X, mPos.Y)
@@ -7573,6 +9347,9 @@ function Library:Unload()
 		return
 	end
 	self.Unloaded = true
+	for _, fn in ipairs(self.OnUnloadCallbacks) do
+		pcall(fn)
+	end
 	if self._SpectatingPlayer then
 		self._SpectatingPlayer = nil
 		if LocalPlayer and LocalPlayer.Character and workspace.CurrentCamera then
