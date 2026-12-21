@@ -1,4 +1,4 @@
---26
+--27
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
@@ -10,6 +10,10 @@ local GuiService = game:GetService("GuiService")
 local Lighting = game:GetService("Lighting")
 
 local LocalPlayer = Players.LocalPlayer
+if not LPH_OBFUSCATED then
+	loadstring("function LPH_NO_VIRTUALIZE(f) return f end")()
+end
+
 while not LocalPlayer do
 	task.wait()
 	LocalPlayer = Players.LocalPlayer
@@ -565,6 +569,30 @@ function Library:ApplyFont(inst)
 	end
 end
 
+-- drop entries whose instances were destroyed (otherwise they pile up until a theme change)
+Library.PruneRegistries = LPH_NO_VIRTUALIZE(function(self)
+	local function sweep(list, field)
+		local count, kept = #list, 0
+		for i = 1, count do
+			local entry = list[i]
+			local obj = entry
+			if field then
+				obj = entry[field]
+			end
+			if obj and obj.Parent then
+				kept += 1
+				list[kept] = entry
+			end
+		end
+		for i = count, kept + 1, -1 do
+			list[i] = nil
+		end
+	end
+	sweep(self.ThemeRegistry, "Object")
+	sweep(self.GradientRegistry, "Gradient")
+	sweep(self.FontTargets)
+end)
+
 function Library:RegisterFontTarget(inst)
 	table.insert(self.FontTargets, inst)
 	self:ApplyFont(inst)
@@ -789,17 +817,40 @@ function Library:SetFadeBase(panel, obj, prop, newBase)
 	obj[prop] = math.clamp(1 - (1 - newBase) * alpha, 0, 1)
 end
 
-function Library:ApplyPanelAlpha(panel, bgAlpha, contentAlpha, logoAlpha, wellAlpha)
+-- records that are actually on screen, so hidden tabs aren't rewritten every frame
+Library.CollectVisibleFades = LPH_NO_VIRTUALIZE(function(self, panel)
+	local seen = { [panel.Frame] = true }
+	local function visible(inst)
+		if not inst then
+			return false
+		end
+		local known = seen[inst]
+		if known == nil then
+			known = (not inst:IsA("GuiObject") or inst.Visible) and visible(inst.Parent)
+			seen[inst] = known
+		end
+		return known
+	end
+	local out = {}
+	for _, rec in ipairs(panel._FadeList) do
+		if visible(rec.Object) then
+			table.insert(out, rec)
+		end
+	end
+	return out
+end)
+
+Library.ApplyPanelAlpha = LPH_NO_VIRTUALIZE(function(self, panel, bgAlpha, contentAlpha, logoAlpha, wellAlpha, subset)
 	panel._BgAlpha = bgAlpha
 	panel._WellAlpha = wellAlpha ~= nil and wellAlpha or bgAlpha
 	panel._ContentAlpha = contentAlpha
 	panel._LogoAlpha = logoAlpha or 0
-	local list = panel._FadeList
+	local list = subset or panel._FadeList
 	for i = #list, 1, -1 do
 		local rec = list[i]
 		local obj = rec.Object
 		if not obj or not obj.Parent then
-			if obj then
+			if obj and not subset then
 				panel._FadeMap[obj] = nil
 			end
 			table.remove(list, i)
@@ -810,7 +861,7 @@ function Library:ApplyPanelAlpha(panel, bgAlpha, contentAlpha, logoAlpha, wellAl
 			end
 		end
 	end
-end
+end)
 
 function Library:CreateLogoGlyph(parent, opts)
 	opts = opts or {}
@@ -2191,6 +2242,7 @@ function Library:CreateWindowShell(opts)
 		end
 		self._Animating = true
 		self._SkipFrame = true
+		self._AnimList = nil
 		if self.OnStateChanged then
 			self.OnStateChanged(state)
 		end
@@ -2244,7 +2296,13 @@ function Library:CreateWindowShell(opts)
 			self.LogoShadow.TextSize = sz
 		end
 
-		Library:ApplyPanelAlpha(self, bgA, contentA, logoA)
+		if (self.IsOpen and p >= 1) or (not self.IsOpen and p <= 0) then
+			self._AnimList = nil
+			Library:ApplyPanelAlpha(self, bgA, contentA, logoA)
+		else
+			self._AnimList = self._AnimList or Library:CollectVisibleFades(self)
+			Library:ApplyPanelAlpha(self, bgA, contentA, logoA, nil, self._AnimList)
+		end
 
 		if self.SlideOffset ~= 0 then
 			local slideP = 1 - (1 - p) * (1 - p)
@@ -8162,6 +8220,7 @@ function Library:Notify(arg1, arg2, arg3)
 				if outer and outer.Parent then
 					outer:Destroy()
 				end
+				Library:PruneRegistries()
 				Library:RepositionNotifications()
 			end
 		end)
@@ -8633,7 +8692,7 @@ function Library:CreateDeck()
 
 	local lastSec = ""
 	local nextClockCheck = 0
-	self:AddConnection(RunService.RenderStepped, function()
+	self:AddConnection(RunService.RenderStepped, LPH_NO_VIRTUALIZE(function()
 		if not outer or not outer.Parent or not deckGui.Enabled then
 			return
 		end
@@ -8647,7 +8706,7 @@ function Library:CreateDeck()
 				dateLbl.Text = os.date("%m/%d/%Y")
 			end
 		end
-	end)
+	end))
 
 	if self.MainWindow then
 		self.DeckSyncState("main", self.MainWindow.IsOpen)
@@ -12398,7 +12457,7 @@ function Library:CreateWindow(opts)
 	return self:Window(opts)
 end
 
-local function IsLineVisible(inst)
+local IsLineVisible = LPH_NO_VIRTUALIZE(function(inst)
 	local cur = inst
 	while cur do
 		if cur:IsA("ScreenGui") then
@@ -12410,7 +12469,7 @@ local function IsLineVisible(inst)
 		cur = cur.Parent
 	end
 	return false
-end
+end)
 
 local PreviewGradFns = {
 	orbit = function(x, a) return (x - a * 0.2) % 1 end,
@@ -12461,7 +12520,8 @@ function Library:StartLoop()
 	local wavePhaseTime = 0
 	local visibleLines = {}
 
-	self:AddConnection(RunService.RenderStepped, function(dt)
+	local titleAccum, nextShinePark = 1, 0
+	self:AddConnection(RunService.RenderStepped, LPH_NO_VIRTUALIZE(function(dt)
 		if self.Unloaded then
 			return
 		end
@@ -12514,7 +12574,12 @@ function Library:StartLoop()
 			titleGradOn = false
 		end
 
-		for i = #self.AnimatedTitles, 1, -1 do
+		titleAccum += dt
+		local stepTitles = titleAccum >= 1 / 31
+		if stepTitles then
+			titleAccum = 0
+		end
+		for i = stepTitles and #self.AnimatedTitles or 0, 1, -1 do
 			local entry = self.AnimatedTitles[i]
 			local alive = entry.Box and entry.Box.Parent
 			if entry.Shell and (not entry.Shell.Frame or not entry.Shell.Frame.Parent) then
@@ -12526,15 +12591,15 @@ function Library:StartLoop()
 				local vis = entry.IsVisible and entry.IsVisible() or (entry.Shell and entry.Shell.Frame and entry.Shell.Frame.Visible)
 				if vis then
 					for _, item in ipairs(entry.Chars) do
+						local color = act
 						if wavy then
 							local phase = wavePhaseTime * wSpeed - item.Index * 0.48
 							local yOff = math.sin(phase) * wAmp
 							local blend = (math.sin(phase) + 1) * 0.5
 							item.Label.Position = UDim2.new(0, item.BaseX, 0, yOff)
-							item.Label.TextColor3 = act:Lerp(acc, blend * 0.35)
+							color = act:Lerp(acc, blend * 0.35)
 						else
 							item.Label.Position = UDim2.new(0, item.BaseX, 0, 0)
-							item.Label.TextColor3 = act
 						end
 						if titleGradOn then
 							local count = #entry.Chars
@@ -12547,14 +12612,19 @@ function Library:StartLoop()
 							else
 								k = 0.5 + 0.5 * math.sin(pos * gradSpread * math.pi * 2 - wavePhaseTime * gradSpeed)
 							end
-							item.Label.TextColor3 = item.Label.TextColor3:Lerp(gradA:Lerp(gradB, k), gradStrength)
+							color = color:Lerp(gradA:Lerp(gradB, k), gradStrength)
 						end
+						item.Label.TextColor3 = color
 					end
 				end
 			end
 		end
 
-		if self.ThemeSettings.AccentShine then
+		local shineDue = shineActive
+			or t >= nextShinePark
+			or t - lastSweep >= 60 / math.max(1, self.ThemeSettings.ShineRate or 4)
+		if self.ThemeSettings.AccentShine and shineDue then
+			nextShinePark = t + 0.25
 			local minX, maxX = math.huge, -math.huge
 			table.clear(visibleLines)
 			for _, line in ipairs(self.AccentLines) do
@@ -12758,7 +12828,7 @@ function Library:StartLoop()
 				self.CustomCursorFrame.Visible = false
 			end
 		end
-	end)
+	end))
 end
 
 function Library:Unload()
