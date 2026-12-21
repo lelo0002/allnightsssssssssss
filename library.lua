@@ -1,4 +1,4 @@
---8
+--9
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
@@ -6711,11 +6711,16 @@ function Library:HttpGetRaw(url)
 	return false, nil
 end
 
-function Library:LoadCloudAvatar(cfgId, avatarPath, imgLbl, fallbackLbl)
+function Library:LoadCloudAvatar(cfgId, avatarPath, imgLbl, fallbackLbl, updatedAt)
 	if not cfgId or cfgId == "" or not avatarPath or avatarPath == "" then
 		return
 	end
-	local cached = self._CloudAvatarCache[cfgId]
+	local safeId = tostring(cfgId):gsub("[^%w_%-]", "")
+	if safeId == "" then
+		return
+	end
+	local cacheKey = safeId .. "_" .. tostring(updatedAt or 0)
+	local cached = self._CloudAvatarCache[cacheKey]
 	if cached then
 		if imgLbl and imgLbl.Parent then
 			imgLbl.Image = cached
@@ -6731,11 +6736,7 @@ function Library:LoadCloudAvatar(cfgId, avatarPath, imgLbl, fallbackLbl)
 		return
 	end
 	task.spawn(function()
-		local safeId = tostring(cfgId):gsub("[^%w_%-]", "")
-		if safeId == "" then
-			return
-		end
-		local filePath = self.Folder .. "/avatars/" .. safeId .. ".png"
+		local filePath = self.Folder .. "/avatars/" .. cacheKey .. ".png"
 		if not FsExists(filePath) then
 			local base = tostring(self.CloudApiUrl or ""):gsub("/+$", "")
 			if base == "" then
@@ -6750,7 +6751,7 @@ function Library:LoadCloudAvatar(cfgId, avatarPath, imgLbl, fallbackLbl)
 		end
 		local okAsset, assetUrl = pcall(getAsset, filePath)
 		if okAsset and type(assetUrl) == "string" and assetUrl ~= "" then
-			self._CloudAvatarCache[cfgId] = assetUrl
+			self._CloudAvatarCache[cacheKey] = assetUrl
 			if imgLbl and imgLbl.Parent then
 				imgLbl.Image = assetUrl
 				imgLbl.Visible = true
@@ -6774,6 +6775,7 @@ function Library:FetchCloudConfigs(silent)
 		return
 	end
 	self._CloudFetching = true
+	self._CloudLastFetchAt = os.clock()
 	task.spawn(function()
 		local url = base .. "/api/v1/cloud/configs?t=" .. tostring(os.time())
 		local ok, raw = self:HttpGetRaw(url)
@@ -6791,6 +6793,7 @@ function Library:FetchCloudConfigs(silent)
 			end
 			return
 		end
+		local rev = tonumber(decoded.revision) or 0
 		local list = {}
 		for _, c in ipairs(decoded.configs) do
 			if type(c) == "table" then
@@ -6807,12 +6810,17 @@ function Library:FetchCloudConfigs(silent)
 					HasAvatar = c.has_avatar == true,
 					Downloads = tonumber(c.downloads) or 0,
 					CreatedAt = tonumber(c.created_at) or 0,
+					UpdatedAt = tonumber(c.updated_at or c.created_at) or 0,
 				})
 			end
 		end
+		local changed = (self._CloudRevision ~= rev) or (#self.CloudConfigs ~= #list)
+		self._CloudRevision = rev
 		self.CloudConfigs = list
-		if self.RefreshCloudList then
-			self.RefreshCloudList()
+		if changed or not silent then
+			if self.RefreshCloudList then
+				self.RefreshCloudList()
+			end
 		end
 		if not silent then
 			local n = #list
@@ -6886,9 +6894,22 @@ function Library:CreateCloudWindow()
 			if self.DeckSyncState then
 				self.DeckSyncState("cloud", open)
 			end
-			if open and not self._CloudLoadedOnce then
-				self._CloudLoadedOnce = true
-				self:FetchCloudConfigs(true)
+			if open then
+				if (os.clock() - (self._CloudLastFetchAt or 0)) >= 3 then
+					self:FetchCloudConfigs(true)
+				end
+				if not self._CloudPollRunning then
+					self._CloudPollRunning = true
+					task.spawn(function()
+						while not self.Unloaded and self.CloudWindow and self.CloudWindow.IsOpen do
+							task.wait(15)
+							if not self.Unloaded and self.CloudWindow and self.CloudWindow.IsOpen then
+								self:FetchCloudConfigs(true)
+							end
+						end
+						self._CloudPollRunning = false
+					end)
+				end
 			end
 		end,
 	})
@@ -7030,8 +7051,8 @@ function Library:CreateCloudWindow()
 					ZIndex = 7,
 				}, pfpFill)
 
-				if item.Id and item.Id ~= "" and item.AvatarPath and item.AvatarPath ~= "" then
-					self:LoadCloudAvatar(item.Id, item.AvatarPath, pfpImg, pfpFallback)
+				if item.HasAvatar and item.Id and item.Id ~= "" and item.AvatarPath and item.AvatarPath ~= "" then
+					self:LoadCloudAvatar(item.Id, item.AvatarPath, pfpImg, pfpFallback, item.UpdatedAt)
 				end
 
 				local nameLbl = self:Create("TextLabel", {
