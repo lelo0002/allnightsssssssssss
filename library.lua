@@ -1,4 +1,4 @@
---23
+--24
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
@@ -592,6 +592,104 @@ function Library:Tween(obj, info, props)
 	local t = TweenService:Create(obj, info, props)
 	t:Play()
 	return t
+end
+
+Library._Motions = {}
+Library._Features = {}
+
+function Library:Motion(key, from, goal, step)
+	local motion = self._Motions[key]
+	if not motion then
+		motion = { Value = from }
+		self._Motions[key] = motion
+	end
+	motion.Goal, motion.Step = goal, step
+	if not self._MotionLoop then
+		self._MotionLoop = self:AddConnection(RunService.RenderStepped, function(dt)
+			local k = 1 - math.exp(-16 * math.max(0.2, self.ThemeSettings.FadeSpeed) * dt)
+			for id, m in pairs(self._Motions) do
+				m.Value += (m.Goal - m.Value) * k
+				if math.abs(m.Goal - m.Value) < 0.005 then
+					m.Value = m.Goal
+					self._Motions[id] = nil
+				end
+				m.Step(m.Value)
+			end
+		end)
+	end
+end
+
+function Library:CaptureItem(shell, root)
+	local item = { Root = root, Size = root.Size, Parts = {}, Base = {}, Alpha = 1, Shown = true }
+	local objects = root:GetDescendants()
+	table.insert(objects, root)
+	for _, obj in ipairs(objects) do
+		self:RegisterFade(shell, obj, "content")
+		local record = shell._FadeMap[obj]
+		if record then
+			item.Base[obj] = table.clone(record.Props)
+			table.insert(item.Parts, obj)
+		end
+	end
+	return item
+end
+
+function Library:SetItemAlpha(shell, item, alpha)
+	item.Alpha = alpha
+	for _, obj in ipairs(item.Parts) do
+		for prop, base in pairs(item.Base[obj]) do
+			self:SetFadeBase(shell, obj, prop, 1 - (1 - base) * alpha)
+		end
+	end
+end
+
+function Library:ReleaseItem(shell, item)
+	self._Motions[item] = nil
+	for _, obj in ipairs(item.Parts) do
+		local record = shell._FadeMap[obj]
+		if record then
+			shell._FadeMap[obj] = nil
+			local index = table.find(shell._FadeList, record)
+			if index then
+				table.remove(shell._FadeList, index)
+			end
+		end
+	end
+	item.Root:Destroy()
+end
+
+function Library:SetItemShown(shell, item, shown)
+	if item.Shown == shown then
+		if item.Dead and not item.Root.Visible then
+			self:ReleaseItem(shell, item)
+		end
+		return
+	end
+	item.Shown = shown
+	if shown then
+		item.Root.Visible = true
+	end
+	self:Motion(item, item.Alpha, shown and 1 or 0, function(alpha)
+		if not item.Root.Parent then
+			return
+		end
+		item.Root.Size = UDim2.new(item.Size.X.Scale, item.Size.X.Offset, 0, math.floor(item.Size.Y.Offset * alpha + 0.5))
+		self:SetItemAlpha(shell, item, alpha)
+		if alpha == 0 then
+			if item.Dead then
+				self:ReleaseItem(shell, item)
+			else
+				item.Root.Visible = false
+			end
+		end
+	end)
+end
+
+function Library:HideNewItem(shell, item)
+	item.Shown = false
+	item.Root.Visible = false
+	item.Root.Size = UDim2.new(item.Size.X.Scale, item.Size.X.Offset, 0, 0)
+	self:SetItemAlpha(shell, item, 0)
 end
 
 function Library:Create(className, props, parent)
@@ -1755,6 +1853,7 @@ function Library:CreateWindowShell(opts)
 		OnMoved = opts.OnMoved,
 		OnResized = opts.OnResized,
 		SlideOffset = opts.SlideOffset or 0,
+		Title = opts.Title,
 		_BasePos = startPos,
 		_Animating = false,
 	}
@@ -1818,6 +1917,54 @@ function Library:CreateWindowShell(opts)
 		self:RegisterTheme(rightLabel, "TextColor3", "active text")
 		self:RegisterFontTarget(rightLabel)
 		self:RegisterFade(shell, rightLabel, "content")
+	end
+
+	if opts.OnSearch then
+		if rightLabel then
+			rightLabel.Position = UDim2.new(1, -28, 0, 0)
+		end
+		local searchBtn = self:Create("TextButton", {
+			Name = "SearchButton",
+			AnchorPoint = Vector2.new(1, 0.5),
+			Position = UDim2.new(1, -8, 0.5, 0),
+			Size = UDim2.fromOffset(14, 14),
+			BackgroundTransparency = 1,
+			Text = "",
+			AutoButtonColor = false,
+			ZIndex = (opts.ZIndex or 12) + 3,
+		}, header)
+		local lens = self:Create("Frame", {
+			Position = UDim2.fromOffset(2, 2),
+			Size = UDim2.fromOffset(7, 7),
+			BackgroundTransparency = 1,
+			BorderSizePixel = 0,
+		}, searchBtn)
+		self:Create("UICorner", { CornerRadius = UDim.new(1, 0) }, lens)
+		local ring = self:Create("UIStroke", { Thickness = 1.3 }, lens)
+		local handle = self:Create("Frame", {
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.fromOffset(10.5, 10.5),
+			Size = UDim2.fromOffset(5, 2),
+			Rotation = 45,
+			BorderSizePixel = 0,
+		}, searchBtn)
+		self:RegisterTheme(ring, "Color", "active text")
+		self:RegisterTheme(handle, "BackgroundColor3", "active text")
+		for _, obj in ipairs({ searchBtn, lens, ring, handle }) do
+			self:RegisterFade(shell, obj, "content")
+		end
+		local function tint(key)
+			local info = TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+			self:Tween(ring, info, { Color = self.Theme[key] })
+			self:Tween(handle, info, { BackgroundColor3 = self.Theme[key] })
+		end
+		searchBtn.MouseEnter:Connect(function()
+			tint("accent")
+		end)
+		searchBtn.MouseLeave:Connect(function()
+			tint("active text")
+		end)
+		searchBtn.MouseButton1Click:Connect(opts.OnSearch)
 	end
 
 	local accentOuter, accentBar = self:CreateAccentLine(
@@ -5636,6 +5783,8 @@ function Library:AttachSectionMethods(section, shell)
 			_DepDepth = depDepth,
 			_DepIndent = indent,
 			_RefreshRail = refreshRail,
+			Path = section.Path,
+			Host = section,
 		}
 
 		function depBox:NextOrder()
@@ -5700,6 +5849,30 @@ function Library:AttachSectionMethods(section, shell)
 		table.insert(Library._Dependencies, depBox)
 		Library:AttachSectionMethods(depBox, shell)
 		return depBox
+	end
+
+	for method, kind in pairs({ Toggle = "toggle", Slider = "slider", RangeSlider = "slider", Dropdown = "dropdown", Textbox = "textbox", Button = "button", Label = "label", List = "list", DualSlider = "slider" }) do
+		local build = section[method]
+		section[method] = function(this, ...)
+			local results = table.pack(build(this, ...))
+			local first, second, _, fourth = ...
+			local name
+			if method == "DualSlider" then
+				local a, b = second or {}, fourth or {}
+				name = (a.Text or a.Name or tostring(first)) .. " / " .. (b.Text or b.Name or "")
+			elseif type(first) == "table" then
+				name = first.Name or first.Text or first.Flag
+			else
+				name = first
+			end
+			for _, row in ipairs(this.Content:GetChildren()) do
+				if row:IsA("GuiObject") and row.LayoutOrder == this._Order then
+					table.insert(Library._Features, { Name = tostring(name or kind), Kind = kind, Row = row, Host = this, Obj = results[1] })
+					break
+				end
+			end
+			return table.unpack(results, 1, results.n)
+		end
 	end
 
 	Library:AttachLinoriaMethods(section)
@@ -5899,6 +6072,7 @@ function Library:CreateTabView(parent, shell, opts)
 		OnTabChanged = opts.OnTabChanged,
 		Columns = opts.Columns or 2,
 		PagesHolder = pagesHolder,
+		Shell = shell,
 	}
 
 	local fitQueued = false
@@ -6138,6 +6312,7 @@ function Library:CreateTabView(parent, shell, opts)
 			Columns = columns,
 			_SectionCount = 0,
 			_SyncSizes = {},
+			View = view,
 		}
 
 		table.insert(Library.ThemeRegistry, {
@@ -6280,6 +6455,7 @@ function Library:CreateTabView(parent, shell, opts)
 				Container = secContent,
 				Layout = listLayout,
 				_Order = 0,
+				Path = { Tab = tabObj, Name = secName },
 			}
 			function section:NextOrder()
 				self._Order += 1
@@ -6477,6 +6653,13 @@ function Library:CreateTabView(parent, shell, opts)
 					BtnFill = bFill,
 					BtnLabel = bLbl,
 					_Order = 0,
+				}
+				subTab.Path = {
+					Tab = tabObj,
+					Name = subName,
+					Select = function()
+						selectSubTab(subTab)
+					end,
 				}
 				function subTab:NextOrder()
 					self._Order += 1
@@ -9518,6 +9701,12 @@ function Library:CreateThemeWindow()
 		end,
 	})
 
+	self.SelectTheme = function(name)
+		tabView:SelectTab(themesTab)
+		themeList:SetOptions(listThemeNames())
+		themeList:Set(name, true)
+	end
+
 	defaultThemeLbl = tsec:Label({
 		Name = "default theme: " .. self:GetDefaultThemeName(),
 		ColorKey = "body text",
@@ -10276,6 +10465,11 @@ function Library:CreateConfigWindow()
 		ColorKey = "body text",
 	})
 
+	self.SelectConfig = function(name)
+		configList:SetOptions(listConfigNames())
+		configList:Set(name, true)
+	end
+
 	self.RefreshConfigWindow = function()
 		configList:SetOptions(listConfigNames())
 		syncDefaultCfgLabel()
@@ -10283,6 +10477,487 @@ function Library:CreateConfigWindow()
 
 	self.ConfigWindow = shell
 	return shell
+end
+
+function Library:RestoreCamera()
+	local entities = workspace:FindFirstChild("WORKSPACE_Entities")
+	local folder = entities and entities:FindFirstChild("Players")
+	local char = folder and folder:FindFirstChild(LocalPlayer.Name) or LocalPlayer.Character
+	local subject = char and (char:FindFirstChildOfClass("Humanoid") or char:FindFirstChild("HumanoidRootPart") or char:FindFirstChild("Head"))
+	if subject and workspace.CurrentCamera then
+		workspace.CurrentCamera.CameraSubject = subject
+	end
+end
+
+function Library:SearchScore(query, tokens, title, detail)
+	if title == query then
+		return 1000
+	end
+	local at = title:find(query, 1, true)
+	if at == 1 then
+		return 900 - math.min(#title, 90)
+	elseif at then
+		return (title:sub(at - 1, at - 1):match("%W") and 800 or 700) - math.min(at, 90)
+	end
+	local hay = title .. " " .. detail
+	local all = true
+	for _, token in ipairs(tokens) do
+		if not hay:find(token, 1, true) then
+			all = false
+			break
+		end
+	end
+	if all then
+		return title:find(tokens[1], 1, true) and 500 or 400
+	end
+	local compact = query:gsub("%s", "")
+	if #compact < 3 then
+		return nil
+	end
+	local position, start = 0, nil
+	for char in compact:gmatch(".") do
+		position = title:find(char, position + 1, true)
+		if not position then
+			return nil
+		end
+		start = start or position
+	end
+	local span = position - start + 1
+	if span <= #compact * 2 then
+		return 200 - span
+	end
+	return nil
+end
+
+function Library:RevealFeature(entry)
+	local byObj = {}
+	for _, other in ipairs(self._Features) do
+		if other.Obj then
+			byObj[other.Obj] = other
+		end
+	end
+	local blocker
+	local host = entry.Host
+	while host and host.Host do
+		if not host.Outer.Visible then
+			for _, dep in ipairs(host.Dependencies) do
+				local ctrl = dep[1]
+				if type(ctrl) == "table" and byObj[ctrl] then
+					blocker = byObj[ctrl]
+					if ctrl.Value ~= dep[2] then
+						break
+					end
+				end
+			end
+		end
+		host = host.Host
+	end
+	if blocker then
+		self:Notify({ Title = self.Name, Description = "enable " .. blocker.Name .. " to show " .. entry.Name, Duration = 3 })
+		entry = blocker
+	end
+
+	local path = entry.Host.Path
+	local view = path.Tab.View
+	local shell = view.Shell
+	shell:SetVisible(true)
+	view:SelectTab(path.Tab)
+	if path.Select then
+		path.Select()
+	end
+
+	task.delay(0.22, function()
+		local row = entry.Row
+		local column = row.Parent and row:FindFirstAncestorWhichIsA("ScrollingFrame")
+		if not column then
+			return
+		end
+		local scale = (self.ScaleObj and self.ScaleObj.Scale) or 1
+		local target = column.CanvasPosition.Y + (row.AbsolutePosition.Y - column.AbsolutePosition.Y - column.AbsoluteSize.Y * 0.35) / scale
+		local limit = math.max(0, (column.AbsoluteCanvasSize.Y - column.AbsoluteSize.Y) / scale)
+		self:Tween(column, TweenInfo.new(0.25, Enum.EasingStyle.Quart, Enum.EasingDirection.Out), {
+			CanvasPosition = Vector2.new(0, math.clamp(target, 0, limit)),
+		})
+		local mark = self:Create("UIStroke", { Color = self.Theme["accent"], Transparency = 1 })
+		mark:SetAttribute("NoAutoFade", true)
+		mark.Parent = row
+		local function flash(alpha)
+			mark.Transparency = 1 - alpha
+		end
+		self:Motion(mark, 0, 1, flash)
+		task.delay(1.2, function()
+			self:Motion(mark, 1, 0, function(alpha)
+				flash(alpha)
+				if alpha == 0 then
+					mark:Destroy()
+				end
+			end)
+		end)
+	end)
+end
+
+function Library:BuildSearchIndex()
+	local index = {}
+	local function add(key, title, detail, run)
+		table.insert(index, {
+			Key = key,
+			Title = title,
+			Detail = detail,
+			Run = run,
+			LowerTitle = string.lower(title),
+			LowerDetail = string.lower(detail),
+		})
+	end
+
+	for _, entry in ipairs(self._Features) do
+		local path = entry.Host.Path
+		if path and entry.Row.Parent then
+			local title = entry.Name
+			if entry.Kind == "button" then
+				local names = {}
+				for _, obj in ipairs(entry.Row:GetDescendants()) do
+					if obj:IsA("TextLabel") and obj.Text ~= "" then
+						table.insert(names, obj.Text)
+					end
+				end
+				title = table.concat(names, " / ")
+			elseif entry.Kind == "label" then
+				local tray = entry.Obj and entry.Obj.RightTray
+				title = (tray and tray:FindFirstChildWhichIsA("GuiObject")) and entry.Obj.Label.Text or ""
+			end
+			if title ~= "" then
+				local shell = path.Tab.View.Shell
+				local detail = path.Tab.Name .. " > " .. path.Name
+				if shell ~= self.MainWindow then
+					detail = tostring(shell.Title) .. " > " .. detail
+				end
+				add(entry, title, detail, function()
+					self:RevealFeature(entry)
+				end)
+			end
+		end
+	end
+
+	for _, plr in ipairs(Players:GetPlayers()) do
+		if plr ~= LocalPlayer then
+			add(plr, plr.Name .. " (" .. plr.DisplayName .. ")", "player", function()
+				if plr.Parent then
+					self:CreatePlayersWindow():SetVisible(true)
+					self.SelectPlayerRow(plr)
+				end
+			end)
+		end
+	end
+	for _, name in ipairs(self:GetConfigList()) do
+		add("config:" .. name, name, "config", function()
+			self:CreateConfigWindow():SetVisible(true)
+			self.SelectConfig(name)
+		end)
+	end
+	for _, name in ipairs(self:GetThemeList()) do
+		add("theme:" .. name, name, "theme", function()
+			self:CreateThemeWindow():SetVisible(true)
+			self.SelectTheme(name)
+		end)
+	end
+	return index
+end
+
+function Library:CreateResultList(shell, scroll, onPick)
+	local list = { Items = {}, Keys = {}, Rows = {} }
+
+	local function drop(key, row)
+		self._Motions[row] = nil
+		list.Rows[key] = nil
+		self:ReleaseItem(shell, row.Item)
+	end
+
+	local function move(key, row, y, alpha)
+		if row.GoalY == y and row.GoalAlpha == alpha then
+			return
+		end
+		local fromY, fromAlpha = row.Y, row.Item.Alpha
+		row.GoalY, row.GoalAlpha = y, alpha
+		self._Motions[row] = nil
+		self:Motion(row, 0, 1, function(t)
+			if not row.Button.Parent then
+				return
+			end
+			row.Y = fromY + (y - fromY) * t
+			row.Button.Position = UDim2.fromOffset(0, math.floor(row.Y + 0.5))
+			local fade = alpha == 0 and math.min(1, t * 2) or t
+			self:SetItemAlpha(shell, row.Item, fromAlpha + (alpha - fromAlpha) * fade)
+			if t == 1 and alpha == 0 then
+				drop(key, row)
+			end
+		end)
+	end
+
+	local function createRow(key, y)
+		local button = self:Create("TextButton", {
+			Position = UDim2.fromOffset(0, y),
+			Size = UDim2.new(1, -4, 0, 19),
+			BackgroundColor3 = self.Theme["active tab top"],
+			BackgroundTransparency = 0.7,
+			BorderSizePixel = 0,
+			Text = "",
+			AutoButtonColor = false,
+		}, scroll)
+		local function label(position, size, alignment, textSize)
+			local obj = self:Create("TextLabel", {
+				Position = position,
+				Size = size,
+				BackgroundTransparency = 1,
+				TextXAlignment = alignment,
+				TextTruncate = Enum.TextTruncate.AtEnd,
+				TextSize = textSize,
+			}, button)
+			self:ApplyFont(obj)
+			return obj
+		end
+		local row = {
+			Button = button,
+			Title = label(UDim2.fromOffset(6, 0), UDim2.new(0.56, -6, 1, 0), Enum.TextXAlignment.Left, self.ThemeSettings.TextSize),
+			Detail = label(UDim2.new(0.56, 4, 0, 0), UDim2.new(0.44, -10, 1, 0), Enum.TextXAlignment.Right, 11),
+			Y = y,
+			GoalY = y,
+		}
+		row.Item = self:CaptureItem(shell, button)
+		button.MouseEnter:Connect(function()
+			self:Tween(row.Title, TweenInfo.new(0.1), { TextColor3 = self.Theme["accent"] })
+		end)
+		button.MouseLeave:Connect(function()
+			self:Tween(row.Title, TweenInfo.new(0.1), { TextColor3 = self.Theme["active text"] })
+		end)
+		button.MouseButton1Click:Connect(function()
+			if list.Keys[key] then
+				onPick(row.Data)
+			end
+		end)
+		return row
+	end
+
+	function list:Render(changed)
+		local scale = (Library.ScaleObj and Library.ScaleObj.Scale) or 1
+		local top = scroll.CanvasPosition.Y / scale
+		local height = math.max(scroll.AbsoluteSize.Y / scale, 280)
+		local wanted = {}
+		for i = math.max(1, math.floor(top / 21)), math.min(#self.Items, math.ceil((top + height) / 21) + 1) do
+			local data = self.Items[i]
+			local key, y = data.Key, (i - 1) * 21
+			wanted[key] = true
+			local row = self.Rows[key]
+			if not row then
+				row = createRow(key, y)
+				Library:SetItemAlpha(shell, row.Item, changed and 0 or 1)
+				row.GoalAlpha = changed and 0 or 1
+				self.Rows[key] = row
+			end
+			row.Data = data
+			row.Title.Text = data.Title
+			row.Detail.Text = data.Detail
+			row.Title.TextColor3 = Library.Theme["active text"]
+			row.Detail.TextColor3 = Library.Theme["body text"]
+			row.Button.BackgroundColor3 = Library.Theme["active tab top"]
+			move(key, row, y, 1)
+		end
+		for key, row in pairs(self.Rows) do
+			if not wanted[key] then
+				if changed then
+					move(key, row, row.GoalY, 0)
+				elseif self.Keys[key] then
+					drop(key, row)
+				end
+			end
+		end
+	end
+
+	function list:SetItems(items)
+		self.Items = items
+		table.clear(self.Keys)
+		for _, data in ipairs(items) do
+			self.Keys[data.Key] = true
+		end
+		self.Busy = true
+		scroll.CanvasSize = UDim2.fromOffset(0, #items * 21)
+		scroll.CanvasPosition = Vector2.zero
+		self.Busy = false
+		self:Render(true)
+	end
+
+	self:AddConnection(scroll:GetPropertyChangedSignal("CanvasPosition"), function()
+		if not list.Busy then
+			list:Render(false)
+		end
+	end)
+	return list
+end
+
+function Library:CreateSearchWindow()
+	local shell
+	shell = self:CreateWindowShell({
+		Name = "SearchWindow",
+		Title = "search",
+		Size = Vector2.new(380, 330),
+		Position = Vector2.zero,
+		DefaultOpen = false,
+		Draggable = false,
+		ZIndex = 60,
+	})
+
+	self:Create("TextButton", {
+		Name = "ClickBlocker",
+		Size = UDim2.fromScale(1, 1),
+		BackgroundTransparency = 1,
+		Text = "",
+		AutoButtonColor = false,
+		ZIndex = 0,
+	}, shell.Frame)
+
+	local _, inner, fill = self:CreateBox(shell.Content, {
+		Position = UDim2.fromOffset(6, 6),
+		Size = UDim2.new(1, -12, 0, 17),
+		Control = true,
+		TopKey = "child top",
+		BottomKey = "child bottom",
+		ClipsDescendants = true,
+	})
+	local box = self:Create("TextBox", {
+		Position = UDim2.fromOffset(6, 0),
+		Size = UDim2.new(1, -12, 1, 0),
+		BackgroundTransparency = 1,
+		Text = "",
+		PlaceholderText = "search features, players, configs, themes...",
+		TextXAlignment = Enum.TextXAlignment.Left,
+		TextSize = self.ThemeSettings.TextSize,
+		ClearTextOnFocus = false,
+		ClipsDescendants = true,
+	}, fill)
+	self:RegisterTheme(box, "TextColor3", "active text")
+	self:RegisterTheme(box, "PlaceholderColor3", "separator")
+	self:RegisterFontTarget(box)
+
+	local _, _, listFill = self:CreateBox(shell.Content, {
+		Position = UDim2.fromOffset(6, 29),
+		Size = UDim2.new(1, -12, 1, -35),
+		TopKey = "child top",
+		BottomKey = "child bottom",
+	})
+	local scroll = self:Create("ScrollingFrame", {
+		Position = UDim2.fromOffset(3, 3),
+		Size = UDim2.new(1, -6, 1, -6),
+		BackgroundTransparency = 1,
+		BorderSizePixel = 0,
+		ScrollBarThickness = 2,
+		TopImage = "rbxasset://textures/ui/Scroll/scroll-middle.png",
+		BottomImage = "rbxasset://textures/ui/Scroll/scroll-middle.png",
+		MidImage = "rbxasset://textures/ui/Scroll/scroll-middle.png",
+		CanvasSize = UDim2.fromOffset(0, 0),
+	}, listFill)
+	self:RegisterTheme(scroll, "ScrollBarImageColor3", "separator")
+
+	local empty = self:Create("TextLabel", {
+		Size = UDim2.new(1, -6, 1, -6),
+		Position = UDim2.fromOffset(3, 3),
+		BackgroundTransparency = 1,
+		Text = "no results",
+		TextSize = 12,
+		ZIndex = 2,
+	}, listFill)
+	self:RegisterTheme(empty, "TextColor3", "separator")
+	self:RegisterFontTarget(empty)
+	local emptyItem = self:CaptureItem(shell, empty)
+	self:SetItemAlpha(shell, emptyItem, 0)
+
+	local index = {}
+	local list
+	local function pick(data)
+		box:ReleaseFocus()
+		shell:SetVisible(false)
+		data.Run()
+	end
+	list = self:CreateResultList(shell, scroll, pick)
+
+	local function refresh()
+		local query = string.lower(box.Text):gsub("^%s+", ""):gsub("%s+$", "")
+		local results = index
+		if query ~= "" then
+			local tokens = string.split((query:gsub("%s+", " ")), " ")
+			results = {}
+			for order, data in ipairs(index) do
+				local score = self:SearchScore(query, tokens, data.LowerTitle, data.LowerDetail)
+				if score then
+					data.Score, data.Order = score, order
+					table.insert(results, data)
+				end
+			end
+			table.sort(results, function(a, b)
+				if a.Score ~= b.Score then
+					return a.Score > b.Score
+				end
+				return a.Order < b.Order
+			end)
+		end
+		list:SetItems(results)
+		self:Motion(emptyItem, emptyItem.Alpha, #results == 0 and 1 or 0, function(alpha)
+			self:SetItemAlpha(shell, emptyItem, alpha)
+		end)
+	end
+
+	self:AddConnection(box:GetPropertyChangedSignal("Text"), refresh)
+	self:AddConnection(box.Focused, function()
+		self:Tween(inner, TweenInfo.new(0.12), { BackgroundColor3 = self.Theme["accent"] })
+	end)
+	self:AddConnection(box.FocusLost, function(enterPressed)
+		self:Tween(inner, TweenInfo.new(0.12), { BackgroundColor3 = self.Theme["inner border"] })
+		if enterPressed and shell.IsOpen and box.Text ~= "" and list.Items[1] then
+			pick(list.Items[1])
+		end
+	end)
+
+	shell.Place = function()
+		local main = self.MainWindow
+		local position = main.Frame.Position
+		local size = Vector2.new(shell.Size.X, math.min(330, main.Size.Y - 40))
+		shell._BasePos = Vector2.new(position.X.Offset + math.floor((main.Size.X - size.X) * 0.5), position.Y.Offset + 32)
+		shell.Frame.Position = UDim2.fromOffset(shell._BasePos.X, shell._BasePos.Y)
+		shell.Frame.Size = UDim2.fromOffset(size.X, size.Y)
+	end
+
+	shell.Open = function()
+		self:CloseAllPopups()
+		shell.Place()
+		index = self:BuildSearchIndex()
+		if box.Text == "" then
+			refresh()
+		else
+			box.Text = ""
+		end
+		shell:SetVisible(true)
+		task.defer(function()
+			if shell.IsOpen then
+				box:CaptureFocus()
+			end
+		end)
+	end
+
+	shell.OnStateChanged = function(open)
+		if not open then
+			box:ReleaseFocus()
+		end
+	end
+
+	self.SearchWindow = shell
+	return shell
+end
+
+function Library:ToggleSearch()
+	local shell = self.SearchWindow or self:CreateSearchWindow()
+	if shell.IsOpen then
+		shell:SetVisible(false)
+	else
+		shell.Open()
+	end
 end
 
 function Library:GetPlayerRelation(player)
@@ -10323,7 +10998,7 @@ function Library:CreatePlayersWindow()
 	local searchQuery = ""
 	local refreshPlayers
 
-	sec:Textbox({
+	local searchBox = sec:Textbox({
 		Name = "Search",
 		Placeholder = "username...",
 		Callback = function(v)
@@ -10360,39 +11035,32 @@ function Library:CreatePlayersWindow()
 		SortOrder = Enum.SortOrder.LayoutOrder,
 	}, scroll)
 
+	local rows = {}
 	refreshPlayers = function()
-		for _, ch in ipairs(scroll:GetChildren()) do
-			if ch:IsA("GuiObject") then
-				ch:Destroy()
-			end
-		end
 		local list = Players:GetPlayers()
 		table.sort(list, function(a, b)
 			return string.lower(a.Name) < string.lower(b.Name)
 		end)
-		local order = 0
-		for _, plr in ipairs(list) do
-			local matchText = string.lower(plr.Name .. " " .. plr.DisplayName)
-			if searchQuery == "" or matchText:find(string.lower(searchQuery), 1, true) then
-				order += 1
-				local isSel = (selectedPlayer == plr)
-				local rel = (plr == LocalPlayer) and "you" or self:GetPlayerRelation(plr)
-
+		local present = {}
+		local query = string.lower(searchQuery)
+		for order, plr in ipairs(list) do
+			present[plr] = true
+			local row = rows[plr]
+			if not row then
 				local rowBtn = self:Create("TextButton", {
 					Size = UDim2.new(1, 0, 0, 19),
 					BackgroundColor3 = self.Theme["active tab top"],
-					BackgroundTransparency = isSel and 0.55 or 1,
+					BackgroundTransparency = 0.55,
 					BorderSizePixel = 0,
 					Text = "",
 					AutoButtonColor = false,
-					LayoutOrder = order,
+					ClipsDescendants = true,
 				}, scroll)
 
 				local bar = self:Create("Frame", {
 					Position = UDim2.fromOffset(0, 2),
 					Size = UDim2.new(0, 2, 1, -4),
 					BorderSizePixel = 0,
-					Visible = isSel,
 				}, rowBtn)
 				self:RegisterTheme(bar, "BackgroundColor3", "accent")
 
@@ -10404,30 +11072,16 @@ function Library:CreatePlayersWindow()
 					TextXAlignment = Enum.TextXAlignment.Left,
 					TextTruncate = Enum.TextTruncate.AtEnd,
 					TextSize = self.ThemeSettings.TextSize,
-					TextColor3 = isSel and self.Theme["accent"] or self.Theme["active text"],
 				}, rowBtn)
 				self:RegisterFontTarget(nameTxt)
-
-				local badgeCol = self.Theme["separator"]
-				if rel == "priority" then
-					local prioOpt = self.Options["OverwritePriorityCP"]
-					badgeCol = (prioOpt and prioOpt.Value) or Color3.fromRGB(235, 95, 95)
-				elseif rel == "whitelist" then
-					local frOpt = self.Options["OverwriteFriendlyCP"]
-					badgeCol = (frOpt and frOpt.Value) or Color3.fromRGB(95, 220, 130)
-				elseif rel == "you" then
-					badgeCol = self.Theme["accent"]
-				end
 
 				local badgeTxt = self:Create("TextLabel", {
 					AnchorPoint = Vector2.new(1, 0),
 					Position = UDim2.new(1, -6, 0, 0),
 					Size = UDim2.fromOffset(64, 19),
 					BackgroundTransparency = 1,
-					Text = rel,
 					TextXAlignment = Enum.TextXAlignment.Right,
 					TextSize = 11,
-					TextColor3 = badgeCol,
 				}, rowBtn)
 				self:RegisterFontTarget(badgeTxt)
 
@@ -10435,8 +11089,52 @@ function Library:CreatePlayersWindow()
 					selectedPlayer = plr
 					refreshPlayers()
 				end)
+
+				row = self:CaptureItem(shell, rowBtn)
+				row.Name, row.Badge, row.Bar = nameTxt, badgeTxt, bar
+				self:HideNewItem(shell, row)
+				rows[plr] = row
+			end
+
+			local isSel = (selectedPlayer == plr)
+			local rel = (plr == LocalPlayer) and "you" or self:GetPlayerRelation(plr)
+			local badgeCol = self.Theme["separator"]
+			if rel == "priority" then
+				local prioOpt = self.Options["OverwritePriorityCP"]
+				badgeCol = (prioOpt and prioOpt.Value) or Color3.fromRGB(235, 95, 95)
+			elseif rel == "whitelist" then
+				local frOpt = self.Options["OverwriteFriendlyCP"]
+				badgeCol = (frOpt and frOpt.Value) or Color3.fromRGB(95, 220, 130)
+			elseif rel == "you" then
+				badgeCol = self.Theme["accent"]
+			end
+
+			row.Root.LayoutOrder = order
+			row.Root.BackgroundColor3 = self.Theme["active tab top"]
+			row.Name.TextColor3 = isSel and self.Theme["accent"] or self.Theme["active text"]
+			row.Badge.Text = rel
+			row.Badge.TextColor3 = badgeCol
+			row.Bar.Visible = isSel
+			row.Base[row.Root].BackgroundTransparency = isSel and 0.55 or 1
+			self:SetItemAlpha(shell, row, row.Alpha)
+
+			local matchText = string.lower(plr.Name .. " " .. plr.DisplayName)
+			self:SetItemShown(shell, row, query == "" or matchText:find(query, 1, true) ~= nil)
+		end
+		for plr, row in pairs(rows) do
+			if not present[plr] then
+				rows[plr] = nil
+				row.Dead = true
+				self:SetItemShown(shell, row, false)
 			end
 		end
+	end
+
+	self.SelectPlayerRow = function(plr)
+		selectedPlayer = plr
+		searchBox:Set("", true)
+		searchQuery = ""
+		refreshPlayers()
 	end
 
 	sec:Button({
@@ -10480,12 +11178,7 @@ function Library:CreatePlayersWindow()
 		end
 		local prev = self._SpectatingPlayer
 		self._SpectatingPlayer = nil
-		if LocalPlayer and LocalPlayer.Character and workspace.CurrentCamera then
-			local myHum = LocalPlayer.Character:FindFirstChildOfClass("Humanoid")
-			if myHum then
-				workspace.CurrentCamera.CameraSubject = myHum
-			end
-		end
+		self:RestoreCamera()
 		if self._SpectateButtons then
 			for _, sb in ipairs(self._SpectateButtons) do
 				sb:SetText("Spectate")
@@ -10511,10 +11204,6 @@ function Library:CreatePlayersWindow()
 			if not selectedPlayer or selectedPlayer == LocalPlayer then
 				self:Notify({ Title = self.Name, Description = "select a player to spectate", Duration = 2.2 })
 				return
-			end
-			local hum = selectedPlayer.Character and selectedPlayer.Character:FindFirstChildOfClass("Humanoid")
-			if hum and workspace.CurrentCamera then
-				workspace.CurrentCamera.CameraSubject = hum
 			end
 			self._SpectatingPlayer = selectedPlayer
 			if self._SpectateButtons then
@@ -11081,11 +11770,14 @@ function Library:CreateCloudWindow()
 		SortOrder = Enum.SortOrder.LayoutOrder,
 	}, scroll)
 
+	local cards, emptyItem, builtFor = {}, nil, nil
 	local function refreshCloud()
-		for _, ch in ipairs(scroll:GetChildren()) do
-			if ch:IsA("GuiObject") then
-				ch:Destroy()
+		if builtFor ~= self.CloudConfigs then
+			for _, card in pairs(cards) do
+				self:ReleaseItem(shell, card)
 			end
+			table.clear(cards)
+			builtFor = self.CloudConfigs
 		end
 		local visibleCount = 0
 		local qLower = string.lower(query)
@@ -11095,11 +11787,14 @@ function Library:CreateCloudWindow()
 			local cat = tostring(item.Category or "rage / blatant")
 			local catMatch = (selectedCategory == "all") or (string.lower(cat) == selectedCategory)
 			local hay = string.lower(title .. " " .. author .. " " .. cat)
-			if catMatch and (qLower == "" or hay:find(qLower, 1, true)) then
+			local match = catMatch and (qLower == "" or hay:find(qLower, 1, true) ~= nil)
+			if match then
 				visibleCount += 1
+			end
+			if match and not cards[item] then
 				local postAccent = ParseHexSafe(item.Accent, self.Theme["accent"])
 
-				local _, cInner, cFill = self:CreateBox(scroll, {
+				local cOuter, cInner, cFill = self:CreateBox(scroll, {
 					Size = UDim2.new(1, 0, 0, 52),
 					TopKey = "tab top",
 					BottomKey = "tab bottom",
@@ -11270,21 +11965,32 @@ function Library:CreateCloudWindow()
 				lBtn.MouseButton1Click:Connect(function()
 					self:LoadCloudConfig(item)
 				end)
+
+				cOuter.ClipsDescendants = true
+				cards[item] = self:CaptureItem(shell, cOuter)
+				self:HideNewItem(shell, cards[item])
+			end
+			if cards[item] then
+				self:SetItemShown(shell, cards[item], match)
 			end
 		end
 
-		if visibleCount == 0 then
+		if not emptyItem then
 			local emptyLbl = self:Create("TextLabel", {
 				Size = UDim2.new(1, 0, 0, 194),
 				BackgroundTransparency = 1,
-				Text = #self.CloudConfigs == 0 and "no cloud configs available" or "no matching configs",
+				LayoutOrder = 1000000,
 				TextXAlignment = Enum.TextXAlignment.Center,
 				TextYAlignment = Enum.TextYAlignment.Center,
 				TextSize = 12,
 			}, scroll)
 			self:RegisterTheme(emptyLbl, "TextColor3", "separator")
 			self:RegisterFontTarget(emptyLbl)
+			emptyItem = self:CaptureItem(shell, emptyLbl)
+			self:HideNewItem(shell, emptyItem)
 		end
+		emptyItem.Root.Text = #self.CloudConfigs == 0 and "no cloud configs available" or "no matching configs"
+		self:SetItemShown(shell, emptyItem, visibleCount == 0)
 	end
 
 	sec:Button({
@@ -11488,6 +12194,9 @@ function Library:Window(opts)
 		Tabbed = true,
 		UseOpeningLogo = true,
 		AnimatedTitle = true,
+		OnSearch = function()
+			self:ToggleSearch()
+		end,
 		Resizable = opts.Resizable ~= false,
 		MinSize = opts.MinSize or Vector2.new(460, 360),
 		ZIndex = 12,
@@ -11498,6 +12207,9 @@ function Library:Window(opts)
 				self.DeckSyncState("main", open)
 			end
 			if not open then
+				if self.SearchWindow then
+					self.SearchWindow:SetVisible(false)
+				end
 				if self.EspPreviewWindow and self.EspPreviewWindow.IsOpen then
 					self._ReopenEspOnMain = true
 					self.EspPreviewWindow:SetVisible(false)
@@ -11510,6 +12222,9 @@ function Library:Window(opts)
 			end
 		end,
 		OnMoved = function(newBasePos)
+			if self.SearchWindow then
+				self.SearchWindow.Place()
+			end
 			if self.EspPreviewWindow then
 				self.EspPreviewWindow:SyncPositionToMain(newBasePos)
 			end
@@ -11950,12 +12665,7 @@ function Library:Unload()
 	end
 	if self._SpectatingPlayer then
 		self._SpectatingPlayer = nil
-		if LocalPlayer and LocalPlayer.Character and workspace.CurrentCamera then
-			local myHum = LocalPlayer.Character:FindFirstChildOfClass("Humanoid")
-			if myHum then
-				workspace.CurrentCamera.CameraSubject = myHum
-			end
-		end
+		self:RestoreCamera()
 	end
 	for _, conn in ipairs(self.Connections) do
 		pcall(function()
