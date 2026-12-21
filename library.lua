@@ -1,4 +1,4 @@
---12
+--13
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
@@ -57,6 +57,7 @@ local Library = {
 	_CloudAvatarCache = {},
 	_CloudLoadedOnce = false,
 	_Dependencies = {},
+	_ActiveSliderLerps = {},
 	OnUnloadCallbacks = {},
 	Registry = {},
 	RegistryMap = {},
@@ -284,7 +285,7 @@ Library.ThemeSettings = {
 	GlowAmount = 0.25,
 	KeybindListVisible = true,
 	ShowUntoggledKeybinds = true,
-	ModListVisible = true,
+	ModListVisible = false,
 	WavyWatermark = true,
 	WaveSpeed = 3.2,
 	WaveAmplitude = 1.4,
@@ -707,8 +708,10 @@ function Library:CreateLogoGlyph(parent, opts)
 		Rotation = 55,
 	}, main)
 	self:RegisterGradient(grad, function(t)
-		return t["shine"]:Lerp(t["accent"], 0.22)
-	end, "accent")
+		return t["accent"]:Lerp(t["inner border"], 0.12)
+	end, function(t)
+		return t["accent"]:Lerp(t["outer border"], 0.48)
+	end)
 
 	return holder, main, shadow, grad
 end
@@ -1235,7 +1238,7 @@ function Library:InitRoot()
 
 	local tipOuter, tipInner, tipFill, _ = self:CreateBox(self.PopupLayer, {
 		Name = "TooltipBox",
-		Size = UDim2.fromOffset(100, 22),
+		Size = UDim2.fromOffset(90, 16),
 		TopKey = "container top",
 		BottomKey = "container bottom",
 		InnerBorderKey = "inner border",
@@ -1250,10 +1253,10 @@ function Library:InitRoot()
 		Image = "rbxassetid://18245826428",
 		ScaleType = Enum.ScaleType.Slice,
 		SliceCenter = Rect.new(10, 10, 60, 60),
-		ImageTransparency = 0.86,
+		ImageTransparency = 0.9,
 		BackgroundTransparency = 1,
-		Size = UDim2.new(1, 20, 1, 20),
-		Position = UDim2.new(0, -10, 0, -10),
+		Size = UDim2.new(1, 10, 1, 10),
+		Position = UDim2.new(0, -5, 0, -5),
 		ZIndex = 84,
 	}, tipOuter)
 	self:RegisterTheme(tipGlow, "ImageColor3", "accent")
@@ -1273,14 +1276,14 @@ function Library:InitRoot()
 
 	local tipLbl = self:Create("TextLabel", {
 		Name = "TooltipText",
-		Position = UDim2.fromOffset(7, 4),
-		Size = UDim2.new(1, -14, 1, -7),
+		Position = UDim2.fromOffset(5, 1),
+		Size = UDim2.new(1, -10, 1, -2),
 		BackgroundTransparency = 1,
 		Text = "",
 		TextWrapped = true,
 		TextXAlignment = Enum.TextXAlignment.Left,
 		TextYAlignment = Enum.TextYAlignment.Center,
-		TextSize = self.ThemeSettings.TextSize,
+		TextSize = math.max(10, self.ThemeSettings.TextSize - 1),
 		ZIndex = 87,
 	}, tipFill)
 	self:RegisterTheme(tipLbl, "TextColor3", "active text")
@@ -1442,18 +1445,19 @@ function Library:ShowTooltip(owner, text)
 		if (self._TooltipAlpha or 0) < 0.15 then
 			self._TooltipEnterTime = os.clock()
 		else
-			self._TooltipEnterTime = os.clock() - 0.16
+			self._TooltipEnterTime = os.clock() - 0.10
 		end
 	end
 	if self._TooltipText ~= text then
 		self._TooltipText = text
 		local parts = self._TooltipParts
 		if parts and parts.Label then
+			local tipSize = math.max(10, (self.ThemeSettings.TextSize or 12) - 1)
 			parts.Label.Text = text
-			parts.Label.TextSize = self.ThemeSettings.TextSize
-			local bounds = self:MeasureText(text, self.ThemeSettings.TextSize, 220)
-			local w = math.clamp(math.ceil(bounds.X) + 16, 48, 236)
-			local h = math.max(21, math.ceil(bounds.Y) + 10)
+			parts.Label.TextSize = tipSize
+			local bounds = self:MeasureText(text, tipSize, 340)
+			local w = math.clamp(math.ceil(bounds.X) + 12, 36, 352)
+			local h = math.max(15, math.ceil(bounds.Y) + 3)
 			self._TooltipSize = Vector2.new(w, h)
 			parts.Outer.Size = UDim2.fromOffset(w, h)
 		end
@@ -1485,10 +1489,12 @@ function Library:BindTooltip(guiObj, initialText, objRef)
 			end
 		end
 	end
+	local wired = setmetatable({}, { __mode = "k" })
 	local function wireTarget(target)
-		if not target or not target:IsA("GuiObject") then
+		if not target or not target:IsA("GuiObject") or wired[target] then
 			return
 		end
+		wired[target] = true
 		target.MouseEnter:Connect(function()
 			if curText and #Library.ActiveDropdowns == 0 and not Library._BindingKey then
 				Library:ShowTooltip(guiObj, curText)
@@ -1509,10 +1515,15 @@ function Library:BindTooltip(guiObj, initialText, objRef)
 	end
 	wireTarget(guiObj)
 	for _, desc in ipairs(guiObj:GetDescendants()) do
-		if desc:IsA("GuiButton") or desc:IsA("TextBox") then
+		if desc:IsA("GuiButton") or desc:IsA("TextBox") or desc:IsA("TextLabel") then
 			wireTarget(desc)
 		end
 	end
+	guiObj.DescendantAdded:Connect(function(desc)
+		if desc:IsA("GuiButton") or desc:IsA("TextBox") or desc:IsA("TextLabel") then
+			wireTarget(desc)
+		end
+	end)
 end
 
 function Library:CloseAllPopups(except)
@@ -3247,14 +3258,18 @@ function Library:AttachSectionMethods(section, shell)
 
 	function section:Toggle(opts)
 		opts = opts or {}
-		local state = opts.Default == true
+		local state = (opts.Default == true) and (opts.Disabled ~= true)
 		local isRisky = opts.Risky == true
+		local isDisabled = opts.Disabled == true
 		local flag = opts.Flag
 		local hovering = false
 		local riskyOff = Color3.fromRGB(215, 70, 70)
 		local riskyHover = Color3.fromRGB(245, 92, 92)
 		local riskyOn = Color3.fromRGB(255, 82, 82)
 		local function resolveLabelColor(t, on, isHover)
+			if isDisabled then
+				return t["separator"]:Lerp(t["body text"], 0.28)
+			end
 			if isRisky then
 				return on and riskyOn or (isHover and riskyHover or riskyOff)
 			end
@@ -3345,6 +3360,7 @@ function Library:AttachSectionMethods(section, shell)
 			_Name = opts.Name or "toggle",
 			Value = state,
 			Risky = isRisky,
+			Disabled = isDisabled,
 			Flag = flag,
 			Callback = opts.Callback,
 			_OnChangedCallbacks = {},
@@ -3352,7 +3368,7 @@ function Library:AttachSectionMethods(section, shell)
 		}
 
 		local function refreshVisual()
-			local on = toggleObj.Value
+			local on = toggleObj.Value and not toggleObj.Disabled
 			local targetText = resolveLabelColor(Library.Theme, on, hovering)
 			Library:Tween(boxFill, TweenInfo.new(on and 0.16 or 0.12, on and Enum.EasingStyle.Cubic or Enum.EasingStyle.Quad, on and Enum.EasingDirection.Out or Enum.EasingDirection.In), {
 				Size = on and UDim2.new(1, -2, 1, -2) or UDim2.fromOffset(0, 0),
@@ -3372,7 +3388,14 @@ function Library:AttachSectionMethods(section, shell)
 		})
 
 		function toggleObj:Set(val, skipCb)
-			val = not not val
+			if self.Disabled then
+				if not self.Value then
+					return
+				end
+				val = false
+			else
+				val = not not val
+			end
 			self.Value = val
 			refreshVisual()
 			if self._Keybind and self._Keybind.SyncToggle then
@@ -3394,6 +3417,16 @@ function Library:AttachSectionMethods(section, shell)
 			end
 			for _, fn in ipairs(self._DepListeners) do
 				pcall(fn)
+			end
+		end
+
+		function toggleObj:SetDisabled(d)
+			self.Disabled = not not d
+			isDisabled = self.Disabled
+			if isDisabled and self.Value then
+				self:Set(false, false)
+			else
+				refreshVisual()
 			end
 		end
 
@@ -3464,7 +3497,7 @@ function Library:AttachSectionMethods(section, shell)
 
 		hitBtn.MouseEnter:Connect(function()
 			hovering = true
-			if not toggleObj.Value then
+			if not toggleObj.Value and not toggleObj.Disabled then
 				Library:Tween(label, TweenInfo.new(0.1, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
 					TextColor3 = resolveLabelColor(Library.Theme, false, true),
 				})
@@ -3473,7 +3506,7 @@ function Library:AttachSectionMethods(section, shell)
 
 		hitBtn.MouseLeave:Connect(function()
 			hovering = false
-			if not toggleObj.Value then
+			if not toggleObj.Value and not toggleObj.Disabled then
 				Library:Tween(label, TweenInfo.new(0.1, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
 					TextColor3 = resolveLabelColor(Library.Theme, false, false),
 				})
@@ -3481,10 +3514,16 @@ function Library:AttachSectionMethods(section, shell)
 		end)
 
 		hitBtn.MouseButton1Click:Connect(function()
+			if toggleObj.Disabled then
+				return
+			end
 			toggleObj:Set(not toggleObj.Value)
 		end)
 
 		hitBtn.MouseButton2Click:Connect(function()
+			if toggleObj.Disabled then
+				return
+			end
 			if toggleObj._Keybind and toggleObj._Keybind.OpenModeMenu then
 				toggleObj._Keybind.OpenModeMenu(row)
 			end
@@ -3614,7 +3653,14 @@ function Library:AttachSectionMethods(section, shell)
 		valueLbl.Text = formatNum(value)
 
 		local targetPct = initialPct
-		local visualPct = initialPct
+		local lerpState = {
+			Bar = fillBar,
+			Holder = holder,
+			Shell = shell,
+			Target = initialPct,
+			Visual = initialPct,
+			Active = false,
+		}
 		local dragging = false
 		local hovering = false
 
@@ -3642,6 +3688,11 @@ function Library:AttachSectionMethods(section, shell)
 			snapped = math.round(snapped * pow) / pow
 			self.Value = snapped
 			targetPct = (maxVal > minVal) and ((snapped - minVal) / (maxVal - minVal)) or 0
+			lerpState.Target = targetPct
+			if not lerpState.Active then
+				lerpState.Active = true
+				table.insert(Library._ActiveSliderLerps, lerpState)
+			end
 			valueLbl.Text = formatNum(snapped)
 			if flag then
 				Library.Flags[flag] = snapped
@@ -3736,15 +3787,6 @@ function Library:AttachSectionMethods(section, shell)
 					TextColor3 = hovering and Library.Theme["hover text"] or Library.Theme["body text"],
 				})
 			end
-		end)
-
-		Library:AddConnection(RunService.RenderStepped, function(dt)
-			if not holder or not holder.Parent or not shell.Frame.Visible then
-				return
-			end
-			local fastK = 1 - math.exp(-26 * dt)
-			visualPct = visualPct + (targetPct - visualPct) * fastK
-			fillBar.Size = UDim2.fromScale(math.clamp(visualPct, 0, 1), 1)
 		end)
 
 		if flag then
@@ -4895,7 +4937,14 @@ function Library:AttachSectionMethods(section, shell)
 			valueLbl.Text = formatNum(value)
 
 			local targetPct = initialPct
-			local visualPct = initialPct
+			local lerpState = {
+				Bar = fillBar,
+				Holder = rowHolder,
+				Shell = shell,
+				Target = initialPct,
+				Visual = initialPct,
+				Active = false,
+			}
 			local dragging = false
 			local hovering = false
 
@@ -4922,6 +4971,11 @@ function Library:AttachSectionMethods(section, shell)
 				snapped = math.round(snapped * pow) / pow
 				self.Value = snapped
 				targetPct = (maxVal > minVal) and ((snapped - minVal) / (maxVal - minVal)) or 0
+				lerpState.Target = targetPct
+				if not lerpState.Active then
+					lerpState.Active = true
+					table.insert(Library._ActiveSliderLerps, lerpState)
+				end
 				valueLbl.Text = formatNum(snapped)
 				if flagName then
 					Library.Flags[flagName] = snapped
@@ -4998,15 +5052,6 @@ function Library:AttachSectionMethods(section, shell)
 					})
 				end
 			end)
-			Library:AddConnection(RunService.RenderStepped, function(dt)
-				if not rowHolder or not rowHolder.Parent or not shell.Frame.Visible then
-					return
-				end
-				local fastK = 1 - math.exp(-26 * dt)
-				visualPct = visualPct + (targetPct - visualPct) * fastK
-				fillBar.Size = UDim2.fromScale(math.clamp(visualPct, 0, 1), 1)
-			end)
-
 			if flagName then
 				Library.Flags[flagName] = value
 				Library.Options[flagName] = sObj
@@ -5117,6 +5162,7 @@ function Library:AttachLinoriaMethods(target)
 			Name = info.Text or info.Name or tostring(idx),
 			Default = info.Default,
 			Risky = info.Risky == true,
+			Disabled = info.Disabled == true,
 			Flag = idx,
 			Tooltip = info.Tooltip or info.DisabledTooltip,
 			Callback = info.Callback,
@@ -5949,8 +5995,19 @@ Library.EspPreviewState = {
 	BountyText = "$2,500",
 	BountyColor = Color3.fromRGB(255, 255, 255),
 	Chams = false,
+	ChamsType = "adornment",
 	ChamsColor = Color3.fromRGB(165, 130, 245),
 	ChamsTransparency = 0.45,
+	ChamsOutlineColor = Color3.fromRGB(255, 255, 255),
+	ChamsOutlineTransparency = 0,
+	ChamsGlowEnabled = true,
+	ChamsGlowSize = 1.75,
+	TextGradient = false,
+	TextGradColor1 = Color3.fromRGB(130, 141, 157),
+	TextGradColor2 = Color3.fromRGB(255, 255, 255),
+	TextGradColor3 = Color3.fromRGB(94, 139, 255),
+	TextGradRot = false,
+	TextGradRotSpeed = 1,
 	PlayerName = LocalPlayer.Name,
 	WeaponName = "revolver",
 	DistanceText = "42s",
@@ -6109,6 +6166,9 @@ function Library:CreateEspPreview()
 	local activeBonePairs = {}
 	local skelLines = {}
 	local skelWasVisible = false
+	local adornFolder = nil
+	local adornInlines = {}
+	local adornEdges = {}
 	local R15_BONES = {
 		"Head", "UpperTorso", "LowerTorso",
 		"LeftUpperArm", "LeftLowerArm", "LeftHand",
@@ -6283,6 +6343,91 @@ function Library:CreateEspPreview()
 		end
 		model.Parent = worldModel
 		buildBonePairs(model)
+		if adornFolder and adornFolder.Parent then
+			adornFolder:Destroy()
+		elseif adornFolder then
+			adornFolder:Destroy()
+		end
+		table.clear(adornInlines)
+		table.clear(adornEdges)
+		adornFolder = Instance.new("Folder")
+		adornFolder.Name = "PreviewAdorn"
+		local bodyLimbs = {}
+		for _, ch in ipairs(model:GetChildren()) do
+			if ch:IsA("BasePart") and ch.Transparency < 0.98 then
+				local ln = string.lower(ch.Name)
+				if ch.Name ~= "HumanoidRootPart" and not string.find(ln, "hitbox", 1, true) and not string.find(ln, "collider", 1, true) then
+					table.insert(bodyLimbs, ch)
+				end
+			end
+		end
+		if #bodyLimbs == 0 then
+			for _, desc in ipairs(model:GetDescendants()) do
+				if desc:IsA("BasePart") and desc.Transparency < 0.98 then
+					local ln = string.lower(desc.Name)
+					if desc.Name ~= "HumanoidRootPart" and not string.find(ln, "hitbox", 1, true) and not string.find(ln, "collider", 1, true) and not desc:FindFirstAncestorOfClass("Accessory") then
+						table.insert(bodyLimbs, desc)
+					end
+				end
+			end
+		end
+		local edgeThick = 0.036
+		for _, limb in ipairs(bodyLimbs) do
+			local cf = limb.CFrame
+			local sz = limb.Size
+			local inl = Instance.new("Part")
+			inl.Name = "AdornInline"
+			inl.Size = sz + Vector3.new(0.03, 0.03, 0.03)
+			inl.CFrame = cf
+			inl.Material = Enum.Material.SmoothPlastic
+			inl.TopSurface = Enum.SurfaceType.Smooth
+			inl.BottomSurface = Enum.SurfaceType.Smooth
+			inl.Anchored = true
+			inl.CanCollide = false
+			inl.CanTouch = false
+			inl.CanQuery = false
+			inl.CastShadow = false
+			inl.Parent = adornFolder
+			table.insert(adornInlines, inl)
+
+			local pad = (limb.Name == "Head") and 0.14 or 0.10
+			local bsz = sz + Vector3.new(pad, pad, pad)
+			local hx, hy, hz = bsz.X * 0.5, bsz.Y * 0.5, bsz.Z * 0.5
+			local function addEdge(edgeSize, offsetVec)
+				local ep = Instance.new("Part")
+				ep.Name = "AdornEdge"
+				ep.Size = edgeSize
+				ep.CFrame = cf * CFrame.new(offsetVec)
+				ep.Material = Enum.Material.Neon
+				ep.TopSurface = Enum.SurfaceType.Smooth
+				ep.BottomSurface = Enum.SurfaceType.Smooth
+				ep.Anchored = true
+				ep.CanCollide = false
+				ep.CanTouch = false
+				ep.CanQuery = false
+				ep.CastShadow = false
+				ep.Parent = adornFolder
+				table.insert(adornEdges, ep)
+			end
+			local exSize = Vector3.new(bsz.X + edgeThick, edgeThick, edgeThick)
+			local eySize = Vector3.new(edgeThick, bsz.Y + edgeThick, edgeThick)
+			local ezSize = Vector3.new(edgeThick, edgeThick, bsz.Z + edgeThick)
+			for _, sy in ipairs({ -hy, hy }) do
+				for _, szSide in ipairs({ -hz, hz }) do
+					addEdge(exSize, Vector3.new(0, sy, szSide))
+				end
+			end
+			for _, sx in ipairs({ -hx, hx }) do
+				for _, szSide in ipairs({ -hz, hz }) do
+					addEdge(eySize, Vector3.new(sx, 0, szSide))
+				end
+			end
+			for _, sx in ipairs({ -hx, hx }) do
+				for _, sy in ipairs({ -hy, hy }) do
+					addEdge(ezSize, Vector3.new(sx, sy, 0))
+				end
+			end
+		end
 		local minX, minY, minZ = math.huge, math.huge, math.huge
 		local maxX, maxY, maxZ = -math.huge, -math.huge, -math.huge
 		local hasVis = false
@@ -6313,6 +6458,9 @@ function Library:CreateEspPreview()
 			rigDist = math.clamp(math.max(sz.Y * 2.45, sz.X * 3.0, 12.0), 9.5, 19.0)
 		end
 		updatePreviewCam()
+		if shell and shell.RefreshEspOverlay then
+			shell:RefreshEspOverlay()
+		end
 	end
 
 	local function resolveSourceCharacter()
@@ -6573,8 +6721,10 @@ function Library:CreateEspPreview()
 	shell._HpGrad = hpGrad
 	shell._HpTextLbl = hpTextLbl
 	shell._BoxFillGrad = boxFillGrad
+	shell._LiveHpPct = self.EspPreviewState.HealthPercent or 0.88
 	shell._LastHpInt = -1
 	shell._LastGradStep = 0
+	shell._LastTextGradStep = 0
 
 	local nameLbl = self:Create("TextLabel", {
 		AnchorPoint = Vector2.new(0.5, 1),
@@ -6647,6 +6797,21 @@ function Library:CreateEspPreview()
 	}, boxFrame)
 	self:RegisterFontTarget(distLbl)
 
+	local function makeTextGrad(lbl)
+		return self:Create("UIGradient", {
+			Rotation = 0,
+			Enabled = false,
+		}, lbl)
+	end
+	shell._TextGrads = {
+		{ Label = hpTextLbl, Grad = makeTextGrad(hpTextLbl), Fallback = function(s) return s.HealthTextColor or Color3.new(1, 1, 1) end },
+		{ Label = nameLbl, Grad = makeTextGrad(nameLbl), Fallback = function(s) return s.NameColor end },
+		{ Label = bountyLbl, Grad = makeTextGrad(bountyLbl), Fallback = function(s) return s.BountyColor or Color3.new(1, 1, 1) end },
+		{ Label = flagsLbl, Grad = makeTextGrad(flagsLbl), Fallback = function(s) return s.FlagsColor or Color3.fromRGB(0, 255, 0) end },
+		{ Label = toolLbl, Grad = makeTextGrad(toolLbl), Fallback = function(s) return s.ToolColor end },
+		{ Label = distLbl, Grad = makeTextGrad(distLbl), Fallback = function(s) return s.DistanceColor end },
+	}
+
 	function shell:RefreshEspOverlay()
 		local st = Library.EspPreviewState
 		boxFrame.Visible = true
@@ -6677,18 +6842,20 @@ function Library:CreateEspPreview()
 		hpOuter.Size = UDim2.new(0, thick + 2, 1, 2)
 		hpOuter.Visible = st.HealthBar
 
-		local pct = math.clamp(st.HealthPercent or 0.88, 0.05, 1)
+		local pct = math.clamp(self._LiveHpPct or st.HealthPercent or 0.88, 0.05, 1)
 		local highC = st.HealthBarColor or Color3.fromRGB(95, 225, 115)
 		local midC = st.HealthBarMidColor or Color3.fromRGB(255, 255, 0)
 		local lowC = st.HealthBarLowColor or Color3.fromRGB(255, 55, 55)
 		if st.HealthGradient then
 			hpGrad.Enabled = true
 			hpFill.BackgroundColor3 = Color3.new(1, 1, 1)
-			hpGrad.Color = ColorSequence.new({
-				ColorSequenceKeypoint.new(0, lowC),
-				ColorSequenceKeypoint.new(0.5, midC),
-				ColorSequenceKeypoint.new(1, highC),
-			})
+			if not st.HealthGradientAnim then
+				hpGrad.Color = ColorSequence.new({
+					ColorSequenceKeypoint.new(0, lowC),
+					ColorSequenceKeypoint.new(0.5, midC),
+					ColorSequenceKeypoint.new(1, highC),
+				})
+			end
 		else
 			hpGrad.Enabled = false
 			hpFill.BackgroundColor3 = (pct < 0.5) and lowC:Lerp(midC, pct * 2) or midC:Lerp(highC, (pct - 0.5) * 2)
@@ -6729,9 +6896,61 @@ function Library:CreateEspPreview()
 		distLbl.TextColor3 = st.DistanceColor
 		distLbl.Position = UDim2.new(0.5, 0, 1, st.Tool and (math.max(9, ts - 1) + 3) or 2)
 
+		local tgOn = st.TextGradient == true
+		local tgC1 = st.TextGradColor1 or Color3.fromRGB(130, 141, 157)
+		local tgC2 = st.TextGradColor2 or Color3.fromRGB(255, 255, 255)
+		local tgC3 = st.TextGradColor3 or Color3.fromRGB(94, 139, 255)
+		local tgSeq = tgOn and ColorSequence.new({
+			ColorSequenceKeypoint.new(0, tgC1),
+			ColorSequenceKeypoint.new(0.5, tgC2),
+			ColorSequenceKeypoint.new(1, tgC3),
+		}) or nil
+		for _, item in ipairs(shell._TextGrads) do
+			if tgOn then
+				item.Grad.Enabled = true
+				if not st.TextGradRot then
+					item.Grad.Color = tgSeq
+				end
+				item.Label.TextColor3 = Color3.new(1, 1, 1)
+			else
+				item.Grad.Enabled = false
+				item.Label.TextColor3 = item.Fallback(st)
+			end
+		end
+
 		if st.Chams then
-			viewport.ImageColor3 = Color3.new(1, 1, 1):Lerp(st.ChamsColor, 1 - math.clamp(st.ChamsTransparency or 0.45, 0, 0.9))
+			local cType = string.lower(tostring(st.ChamsType or "adornment"))
+			local isAdorn = (cType:find("adornment", 1, true) ~= nil) or (cType:find("obfsc", 1, true) ~= nil) or (cType == "glow")
+			local isWire = (cType == "wireframe")
+			local cCol = st.ChamsColor or Color3.fromRGB(130, 141, 157)
+			local cTr = math.clamp(st.ChamsTransparency ~= nil and st.ChamsTransparency or 0.45, 0, 0.96)
+			local oCol = st.ChamsOutlineColor or Color3.new(1, 1, 1)
+			local oTr = math.clamp(st.ChamsOutlineTransparency ~= nil and st.ChamsOutlineTransparency or 0, 0, 0.96)
+			if isAdorn or isWire then
+				viewport.ImageColor3 = Color3.new(1, 1, 1)
+				if adornFolder then
+					adornFolder.Parent = worldModel
+				end
+				local inlTr = isWire and 1 or math.clamp(cTr * 0.85, 0.16, 0.85)
+				for _, inl in ipairs(adornInlines) do
+					inl.Color = cCol
+					inl.Transparency = inlTr
+				end
+				local edgeTr = isWire and math.clamp(oTr, 0, 0.5) or ((st.ChamsGlowEnabled ~= false) and math.clamp(oTr * 0.6, 0, 0.65) or math.clamp(oTr, 0.15, 0.78))
+				for _, ep in ipairs(adornEdges) do
+					ep.Color = oCol
+					ep.Transparency = edgeTr
+				end
+			else
+				if adornFolder then
+					adornFolder.Parent = nil
+				end
+				viewport.ImageColor3 = Color3.new(1, 1, 1):Lerp(cCol, 1 - math.clamp(cTr, 0, 0.9))
+			end
 		else
+			if adornFolder then
+				adornFolder.Parent = nil
+			end
 			viewport.ImageColor3 = Color3.new(1, 1, 1)
 		end
 
@@ -9836,6 +10055,12 @@ local PreviewGradStops = {
 	ColorSequenceKeypoint.new(1, Color3.new(0, 1, 0)),
 }
 local PreviewStopU = { 0, 0.33, 0.67, 1 }
+local PreviewTextStops = {
+	ColorSequenceKeypoint.new(0, Color3.new(1, 1, 1)),
+	ColorSequenceKeypoint.new(0.33, Color3.new(1, 1, 1)),
+	ColorSequenceKeypoint.new(0.67, Color3.new(1, 1, 1)),
+	ColorSequenceKeypoint.new(1, Color3.new(1, 1, 1)),
+}
 
 function Library:StartLoop()
 	if self._LoopStarted then
@@ -9857,6 +10082,28 @@ function Library:StartLoop()
 		for _, win in ipairs(self.Windows) do
 			if win and win.StepAnimation then
 				win:StepAnimation(dt)
+			end
+		end
+
+		local lerps = self._ActiveSliderLerps
+		if #lerps > 0 then
+			local fastK = 1 - math.exp(-26 * dt)
+			for i = #lerps, 1, -1 do
+				local entry = lerps[i]
+				if not entry.Holder or not entry.Holder.Parent then
+					entry.Active = false
+					lerps[i] = lerps[#lerps]
+					lerps[#lerps] = nil
+				elseif not entry.Shell.Frame.Visible or math.abs(entry.Target - entry.Visual) < 0.0008 then
+					entry.Visual = entry.Target
+					entry.Bar.Size = UDim2.fromScale(math.clamp(entry.Visual, 0, 1), 1)
+					entry.Active = false
+					lerps[i] = lerps[#lerps]
+					lerps[#lerps] = nil
+				else
+					entry.Visual = entry.Visual + (entry.Target - entry.Visual) * fastK
+					entry.Bar.Size = UDim2.fromScale(math.clamp(entry.Visual, 0, 1), 1)
+				end
 			end
 		end
 
@@ -9985,8 +10232,8 @@ function Library:StartLoop()
 					end
 				end
 			end
-			local wantShow = (owner ~= nil) and (os.clock() - (self._TooltipEnterTime or 0) >= 0.14)
-			local rate = wantShow and (dt / 0.11) or -(dt / 0.09)
+			local wantShow = (owner ~= nil) and (os.clock() - (self._TooltipEnterTime or 0) >= 0.07)
+			local rate = wantShow and (dt / 0.10) or -(dt / 0.08)
 			self._TooltipAlpha = math.clamp((self._TooltipAlpha or 0) + rate, 0, 1)
 			local a = self._TooltipAlpha
 			local parts = self._TooltipParts
@@ -10000,7 +10247,7 @@ function Library:StartLoop()
 				end
 				local mPos = self:GetMouseLocation()
 				local vp = self:GetViewportSize()
-				local sz = self._TooltipSize or Vector2.new(100, 22)
+				local sz = self._TooltipSize or Vector2.new(90, 16)
 				local px = mPos.X + 12
 				local py = mPos.Y + 14
 				if px + sz.X > vp.X - 6 then
@@ -10027,8 +10274,27 @@ function Library:StartLoop()
 			if st.Box and st.BoxFill and st.BoxFillSpin and espWin._BoxFillGrad then
 				espWin._BoxFillGrad.Rotation = (espWin._BoxFillGrad.Rotation + (st.BoxFillSpinSpeed or 150) * dt * 0.26) % 360
 			end
+			if st.TextGradient and st.TextGradRot and espWin._TextGrads and (espPhaseTime - (espWin._LastTextGradStep or 0)) >= 0.033 then
+				espWin._LastTextGradStep = espPhaseTime
+				local c1 = st.TextGradColor1 or Color3.fromRGB(130, 141, 157)
+				local c2 = st.TextGradColor2 or Color3.fromRGB(255, 255, 255)
+				local c3 = st.TextGradColor3 or Color3.fromRGB(94, 139, 255)
+				local phase = (espPhaseTime * (st.TextGradRotSpeed or 1) * 0.35) % 1
+				for k = 1, 4 do
+					local u = PreviewStopU[k]
+					local t = (u + phase) % 1
+					PreviewTextStops[k] = ColorSequenceKeypoint.new(u, BlendPreview3(c1, c2, c3, t))
+				end
+				local seq = ColorSequence.new(PreviewTextStops)
+				for _, item in ipairs(espWin._TextGrads) do
+					if item.Label.Visible then
+						item.Grad.Color = seq
+					end
+				end
+			end
 			if st.HealthBar or st.HealthText then
 				local pct = 0.12 + 0.88 * ((math.sin(espPhaseTime * 1.45 - 0.6) + 1) * 0.5)
+				espWin._LiveHpPct = pct
 				local highC = st.HealthBarColor or Color3.fromRGB(95, 225, 115)
 				local midC = st.HealthBarMidColor or Color3.fromRGB(255, 255, 0)
 				local lowC = st.HealthBarLowColor or Color3.fromRGB(255, 55, 55)
