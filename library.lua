@@ -1,4 +1,4 @@
---20
+--21
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
@@ -360,6 +360,13 @@ Library.ThemeSettings = {
 	WavyWatermark = true,
 	WaveSpeed = 3.2,
 	WaveAmplitude = 1.4,
+	AlpineGradient = true,
+	AlpineGradStyle = "flow",
+	AlpineGradSpeed = 1,
+	AlpineGradSpread = 1,
+	AlpineGradStrength = 1,
+	AlpineGradColorA = Color3.fromHex("EEA428"),
+	AlpineGradColorB = Color3.fromHex("8FD3FF"),
 	RainbowAccent = false,
 	RainbowSpeed = 0.2,
 	MenuBlur = false,
@@ -9608,6 +9615,73 @@ function Library:CreateThemeWindow()
 		end,
 	})
 
+	local alpineSec = effectsTab:Section({ Name = "alpine title gradient" })
+	alpineSec:Label({ Name = "tints the title / watermark text, alpine preset only", ColorKey = "body text" })
+	local alpineToggle = alpineSec:Toggle({
+		Name = "enable gradient",
+		Default = self.ThemeSettings.AlpineGradient,
+		Callback = function(v)
+			self.ThemeSettings.AlpineGradient = v
+		end,
+	})
+	local alpineDep = alpineSec:DependencyBox()
+	alpineDep:Dropdown({
+		Name = "style",
+		Options = { "flow", "pulse", "static" },
+		Default = self.ThemeSettings.AlpineGradStyle,
+		Callback = function(v)
+			self.ThemeSettings.AlpineGradStyle = v
+		end,
+	})
+	alpineDep:ColorPicker({
+		Name = "start color",
+		Default = self.ThemeSettings.AlpineGradColorA,
+		Callback = function(c)
+			self.ThemeSettings.AlpineGradColorA = c
+		end,
+	})
+	alpineDep:ColorPicker({
+		Name = "end color",
+		Default = self.ThemeSettings.AlpineGradColorB,
+		Callback = function(c)
+			self.ThemeSettings.AlpineGradColorB = c
+		end,
+	})
+	alpineDep:Slider({
+		Name = "animation speed",
+		Min = 0.1,
+		Max = 4,
+		Default = self.ThemeSettings.AlpineGradSpeed,
+		Decimals = 1,
+		Suffix = "x",
+		Callback = function(v)
+			self.ThemeSettings.AlpineGradSpeed = v
+		end,
+	})
+	alpineDep:Slider({
+		Name = "spread",
+		Min = 0.25,
+		Max = 3,
+		Default = self.ThemeSettings.AlpineGradSpread,
+		Decimals = 2,
+		Suffix = "x",
+		Callback = function(v)
+			self.ThemeSettings.AlpineGradSpread = v
+		end,
+	})
+	alpineDep:Slider({
+		Name = "strength",
+		Min = 0,
+		Max = 100,
+		Default = self.ThemeSettings.AlpineGradStrength * 100,
+		Decimals = 0,
+		Suffix = "%",
+		Callback = function(v)
+			self.ThemeSettings.AlpineGradStrength = v / 100
+		end,
+	})
+	alpineDep:SetupDependencies({ { alpineToggle, true } })
+
 	local bgSec = backdropTab:Section({ Name = "background image" })
 	local S = self.ThemeSettings
 	local bgToggle = bgSec:Toggle({
@@ -11556,6 +11630,18 @@ function Library:StartLoop()
 		local acc = self.Theme["accent"]
 		local act = self.Theme["active text"]
 
+		-- alpine title gradient: only while the alpine preset is active
+		local TS = self.ThemeSettings
+		local alpineOn = TS.AlpineGradient == true and TS.CurrentPreset == "alpine"
+		local gradA, gradB = TS.AlpineGradColorA, TS.AlpineGradColorB
+		local gradStyle = TS.AlpineGradStyle
+		local gradSpeed = (TS.AlpineGradSpeed or 1) * 2
+		local gradSpread = TS.AlpineGradSpread or 1
+		local gradStrength = math.clamp(TS.AlpineGradStrength or 1, 0, 1)
+		if typeof(gradA) ~= "Color3" or typeof(gradB) ~= "Color3" then
+			alpineOn = false
+		end
+
 		for i = #self.AnimatedTitles, 1, -1 do
 			local entry = self.AnimatedTitles[i]
 			local alive = entry.Box and entry.Box.Parent
@@ -11577,6 +11663,19 @@ function Library:StartLoop()
 						else
 							item.Label.Position = UDim2.new(0, item.BaseX, 0, 0)
 							item.Label.TextColor3 = act
+						end
+						if alpineOn then
+							local count = #entry.Chars
+							local pos = count > 1 and ((item.Index - 1) / (count - 1)) or 0
+							local k
+							if gradStyle == "static" then
+								k = pos
+							elseif gradStyle == "pulse" then
+								k = 0.5 + 0.5 * math.sin(wavePhaseTime * gradSpeed + pos * gradSpread * 1.2)
+							else
+								k = 0.5 + 0.5 * math.sin(pos * gradSpread * math.pi * 2 - wavePhaseTime * gradSpeed)
+							end
+							item.Label.TextColor3 = item.Label.TextColor3:Lerp(gradA:Lerp(gradB, k), gradStrength)
 						end
 					end
 				end
