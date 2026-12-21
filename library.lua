@@ -1,4 +1,4 @@
---21
+--22
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
@@ -3159,9 +3159,11 @@ function Library:AttachSectionMethods(section, shell)
 			local ap = Library:GetScreenPos(targetCtrl)
 			local asz = targetCtrl.AbsoluteSize / scaleVal
 			local vp = Library:GetViewportSize()
-			local popW = 76
-			local rowH = 16
-			local popH = #modes * rowH + 6
+			local popW = 92
+			local rowH = 18
+			local divH = 7
+			local unbindH = 16
+			local popH = #modes * rowH + divH + unbindH + 6
 			local px = math.clamp(ap.X + asz.X - popW, 6, vp.X - popW - 6)
 			local openUp = (ap.Y + asz.Y + 2 + popH > vp.Y - 6)
 			local py = openUp and math.max(popH + 6, ap.Y - 2) or (ap.Y + asz.Y + 2)
@@ -3173,14 +3175,23 @@ function Library:AttachSectionMethods(section, shell)
 				Size = UDim2.fromOffset(popW, 0),
 				TopKey = "child top",
 				BottomKey = "child bottom",
-				InnerBorderKey = "accent",
+				InnerBorderKey = "inner border",
 				ZIndex = 60,
 				ClipsDescendants = true,
 			})
 
+			-- thin accent line along the top edge
+			local topLine = Library:Create("Frame", {
+				Size = UDim2.new(1, 0, 0, 1),
+				BorderSizePixel = 0,
+				BackgroundTransparency = 0.3,
+				ZIndex = 64,
+			}, fill)
+			Library:RegisterTheme(topLine, "BackgroundColor3", "accent")
+
 			local listHolder = Library:Create("Frame", {
-				Position = UDim2.fromOffset(0, 2),
-				Size = UDim2.new(1, 0, 1, -4),
+				Position = UDim2.fromOffset(3, 3),
+				Size = UDim2.new(1, -6, 1, -6),
 				BackgroundTransparency = 1,
 				ZIndex = 62,
 			}, fill)
@@ -3190,59 +3201,64 @@ function Library:AttachSectionMethods(section, shell)
 
 			local popup = { IsOpen = true }
 			local rowItems = {}
+			local hoverTween = TweenInfo.new(0.08, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
 
-			for i, m in ipairs(modes) do
-				local mBtn = Library:Create("TextButton", {
-					Size = UDim2.new(1, 0, 0, rowH),
+			local function makeRow(order, text, height)
+				local row = Library:Create("TextButton", {
+					Size = UDim2.new(1, 0, 0, height),
 					BackgroundColor3 = Library.Theme["active tab top"],
 					BackgroundTransparency = 1,
 					BorderSizePixel = 0,
 					Text = "",
 					AutoButtonColor = false,
-					LayoutOrder = i,
+					LayoutOrder = order,
 					ZIndex = 63,
 				}, listHolder)
-
-				local bar = Library:Create("Frame", {
-					Position = UDim2.fromOffset(0, 2),
-					Size = UDim2.new(0, 2, 1, -4),
-					BorderSizePixel = 0,
-					Visible = (kbObj.Mode == m),
-					ZIndex = 64,
-				}, mBtn)
-				Library:RegisterTheme(bar, "BackgroundColor3", "accent")
-
-				local mTxt = Library:Create("TextLabel", {
-					Position = UDim2.fromOffset(7, 0),
-					Size = UDim2.new(1, -10, 1, 0),
+				local lbl = Library:Create("TextLabel", {
+					Position = UDim2.fromOffset(9, 0),
+					Size = UDim2.new(1, -12, 1, 0),
 					BackgroundTransparency = 1,
-					Text = m,
+					Text = text,
 					TextXAlignment = Enum.TextXAlignment.Left,
 					TextYAlignment = Enum.TextYAlignment.Center,
 					TextSize = Library.ThemeSettings.TextSize,
-					TextColor3 = (kbObj.Mode == m) and Library.Theme["accent"] or Library.Theme["body text"],
+					TextColor3 = Library.Theme["body text"],
 					ZIndex = 64,
+				}, row)
+				Library:RegisterFontTarget(lbl)
+				return row, lbl
+			end
+
+			for i, m in ipairs(modes) do
+				local isCurrent = (kbObj.Mode == m)
+				local mBtn, mTxt = makeRow(i, m, rowH)
+				if isCurrent then
+					-- selected row: soft accent tint + accent bar + accent text
+					mBtn.BackgroundColor3 = Library.Theme["accent"]
+					mBtn.BackgroundTransparency = 0.88
+					mTxt.TextColor3 = Library.Theme["accent"]
+				end
+
+				local bar = Library:Create("Frame", {
+					Position = UDim2.fromOffset(0, 3),
+					Size = UDim2.new(0, 2, 1, -6),
+					BorderSizePixel = 0,
+					Visible = isCurrent,
+					ZIndex = 65,
 				}, mBtn)
-				Library:RegisterFontTarget(mTxt)
+				Library:RegisterTheme(bar, "BackgroundColor3", "accent")
 
 				mBtn.MouseEnter:Connect(function()
-					Library:Tween(mBtn, TweenInfo.new(0.08, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
-						BackgroundTransparency = 0.65,
-					})
-					if kbObj.Mode ~= m then
-						Library:Tween(mTxt, TweenInfo.new(0.08, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
-							TextColor3 = Library.Theme["hover text"],
-						})
+					if not isCurrent then
+						mBtn.BackgroundColor3 = Library.Theme["active tab top"]
+						Library:Tween(mBtn, hoverTween, { BackgroundTransparency = 0.5 })
+						Library:Tween(mTxt, hoverTween, { TextColor3 = Library.Theme["hover text"] })
 					end
 				end)
 				mBtn.MouseLeave:Connect(function()
-					Library:Tween(mBtn, TweenInfo.new(0.08, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
-						BackgroundTransparency = 1,
-					})
-					if kbObj.Mode ~= m then
-						Library:Tween(mTxt, TweenInfo.new(0.08, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
-							TextColor3 = Library.Theme["body text"],
-						})
+					if not isCurrent then
+						Library:Tween(mBtn, hoverTween, { BackgroundTransparency = 1 })
+						Library:Tween(mTxt, hoverTween, { TextColor3 = Library.Theme["body text"] })
 					end
 				end)
 				mBtn.MouseButton1Down:Connect(function()
@@ -3250,6 +3266,41 @@ function Library:AttachSectionMethods(section, shell)
 					popup:Close()
 				end)
 				table.insert(rowItems, { Mode = m, Bar = bar, Label = mTxt })
+			end
+
+			-- divider + compact unbind action
+			local divHolder = Library:Create("Frame", {
+				Size = UDim2.new(1, 0, 0, divH),
+				BackgroundTransparency = 1,
+				LayoutOrder = #modes + 1,
+				ZIndex = 62,
+			}, listHolder)
+			local divLine = Library:Create("Frame", {
+				Position = UDim2.new(0, 4, 0.5, 0),
+				Size = UDim2.new(1, -8, 0, 1),
+				BorderSizePixel = 0,
+				BackgroundTransparency = 0.35,
+				ZIndex = 63,
+			}, divHolder)
+			Library:RegisterTheme(divLine, "BackgroundColor3", "separator")
+
+			local canUnbind = kbObj.Value ~= nil
+			local ubBtn, ubTxt = makeRow(#modes + 2, "unbind key", unbindH)
+			ubTxt.TextSize = math.max(10, Library.ThemeSettings.TextSize - 1)
+			ubTxt.TextTransparency = canUnbind and 0 or 0.55
+			if canUnbind then
+				ubBtn.MouseEnter:Connect(function()
+					Library:Tween(ubBtn, hoverTween, { BackgroundTransparency = 0.5 })
+					Library:Tween(ubTxt, hoverTween, { TextColor3 = Library.Theme["hover text"] })
+				end)
+				ubBtn.MouseLeave:Connect(function()
+					Library:Tween(ubBtn, hoverTween, { BackgroundTransparency = 1 })
+					Library:Tween(ubTxt, hoverTween, { TextColor3 = Library.Theme["body text"] })
+				end)
+				ubBtn.MouseButton1Down:Connect(function()
+					kbObj:Set("None")
+					popup:Close()
+				end)
 			end
 
 			Library:Tween(outer, TweenInfo.new(0.14, Enum.EasingStyle.Quart, Enum.EasingDirection.Out), {
