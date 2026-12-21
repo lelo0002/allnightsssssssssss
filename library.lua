@@ -1,4 +1,4 @@
---14
+--15
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
@@ -3810,6 +3810,247 @@ function Library:AttachSectionMethods(section, shell)
 		return sliderObj
 	end
 
+	-- One track with two handles for picking a min/max range
+	function section:RangeSlider(opts)
+		opts = opts or {}
+		local minVal = opts.Min or 0
+		local maxVal = opts.Max or 100
+		local decimals = opts.Decimals or opts.Rounding or 0
+		local step = opts.Increment or 10 ^ -decimals
+		local suffix = opts.Suffix or ""
+		local flag = opts.Flag
+
+		local function snap(n)
+			n = math.round((n - minVal) / step) * step + minVal
+			local pow = 10 ^ decimals
+			return math.clamp(math.round(n * pow) / pow, minVal, maxVal)
+		end
+		local function pct(n)
+			return (maxVal > minVal) and (n - minVal) / (maxVal - minVal) or 0
+		end
+
+		local default = opts.Default or {}
+		local low = snap(tonumber(default.Min or default[1]) or minVal)
+		local high = snap(tonumber(default.Max or default[2]) or maxVal)
+		if low > high then
+			low, high = high, low
+		end
+
+		local holder = Library:Create("Frame", {
+			Name = "RangeSliderRow",
+			Size = UDim2.new(1, 0, 0, 26),
+			BackgroundTransparency = 1,
+			LayoutOrder = section:NextOrder(),
+		}, content)
+
+		local function makeLabel(props, colorKey)
+			local lbl = Library:Create("TextLabel", props, holder)
+			lbl.BackgroundTransparency = 1
+			lbl.TextSize = Library.ThemeSettings.TextSize
+			Library:RegisterTheme(lbl, "TextColor3", colorKey)
+			Library:RegisterFontTarget(lbl)
+			return lbl
+		end
+		local titleLbl = makeLabel({
+			Size = UDim2.new(0.62, 0, 0, 12),
+			Text = opts.Name or "range",
+			TextXAlignment = Enum.TextXAlignment.Left,
+		}, "body text")
+		local valueLbl = makeLabel({
+			AnchorPoint = Vector2.new(1, 0),
+			Position = UDim2.fromScale(1, 0),
+			Size = UDim2.new(0.38, 0, 0, 12),
+			TextXAlignment = Enum.TextXAlignment.Right,
+		}, "active text")
+
+		local function makeBox(parent, position, size, colorKey, zIndex)
+			local frame = Library:Create("Frame", {
+				Position = position,
+				Size = size,
+				BorderSizePixel = 0,
+				ZIndex = zIndex or 1,
+			}, parent)
+			Library:RegisterTheme(frame, "BackgroundColor3", colorKey)
+			return frame
+		end
+		local trackOuter = makeBox(holder, UDim2.fromOffset(0, 16), UDim2.new(1, 0, 0, 7), "outer border")
+		local trackInner = makeBox(trackOuter, UDim2.fromOffset(1, 1), UDim2.new(1, -2, 1, -2), "inner border")
+		local track = makeBox(trackInner, UDim2.fromOffset(1, 1), UDim2.new(1, -2, 1, -2), "child bottom")
+		local fill = makeBox(track, UDim2.fromScale(0, 0), UDim2.fromScale(1, 1), "accent", 2)
+
+		-- handles live in an inset layer so they never overhang the groupbox
+		local rail = Library:Create("Frame", {
+			Position = UDim2.fromOffset(3, 14),
+			Size = UDim2.new(1, -6, 0, 11),
+			BackgroundTransparency = 1,
+			ZIndex = 4,
+		}, holder)
+		local function makeHandle()
+			local outer = makeBox(rail, UDim2.fromScale(0, 0), UDim2.fromOffset(7, 11), "outer border", 4)
+			outer.AnchorPoint = Vector2.new(0.5, 0)
+			local core = makeBox(outer, UDim2.fromOffset(1, 1), UDim2.new(1, -2, 1, -2), "active text", 5)
+			return { Outer = outer, Core = core }
+		end
+		local handles = { Min = makeHandle(), Max = makeHandle() }
+
+		local hitBtn = Library:Create("TextButton", {
+			Position = UDim2.fromOffset(0, 12),
+			Size = UDim2.new(1, 0, 0, 14),
+			BackgroundTransparency = 1,
+			Text = "",
+			ZIndex = 6,
+		}, holder)
+
+		local rangeObj = {
+			Type = "RangeSlider",
+			Value = { Min = low, Max = high },
+			Min = minVal,
+			Max = maxVal,
+			Flag = flag,
+			Callback = opts.Callback,
+			_OnChangedCallbacks = {},
+			_DepListeners = {},
+		}
+
+		local function format(n)
+			return string.format("%." .. decimals .. "f", n) .. suffix
+		end
+		local function redraw()
+			local a, b = pct(rangeObj.Value.Min), pct(rangeObj.Value.Max)
+			handles.Min.Outer.Position = UDim2.fromScale(a, 0)
+			handles.Max.Outer.Position = UDim2.fromScale(b, 0)
+			fill.Position = UDim2.fromScale(a, 0)
+			fill.Size = UDim2.fromScale(b - a, 1)
+			valueLbl.Text = format(rangeObj.Value.Min) .. " - " .. format(rangeObj.Value.Max)
+		end
+
+		function rangeObj:Set(range, skipCb)
+			if type(range) ~= "table" then
+				return
+			end
+			local newLow = snap(tonumber(range.Min or range[1]) or self.Value.Min)
+			local newHigh = snap(tonumber(range.Max or range[2]) or self.Value.Max)
+			if newLow > newHigh then
+				newLow, newHigh = newHigh, newLow
+			end
+			local changed = newLow ~= self.Value.Min or newHigh ~= self.Value.Max
+			self.Value = { Min = newLow, Max = newHigh }
+			redraw()
+			if flag then
+				Library.Flags[flag] = self.Value
+			end
+			if changed and not skipCb then
+				if self.Callback then
+					task.spawn(self.Callback, self.Value)
+				end
+				for _, fn in ipairs(self._OnChangedCallbacks) do
+					task.spawn(fn, self.Value)
+				end
+			end
+			for _, fn in ipairs(self._DepListeners) do
+				pcall(fn)
+			end
+		end
+		function rangeObj:SetValue(range)
+			self:Set(range)
+		end
+		function rangeObj:OnChanged(fn)
+			if type(fn) == "function" then
+				table.insert(self._OnChangedCallbacks, fn)
+			end
+		end
+		function rangeObj:SetVisible(v)
+			holder.Visible = not not v
+		end
+		function rangeObj:Get()
+			return self.Value.Min, self.Value.Max
+		end
+
+		local active = nil -- "Min", "Max", or "Either" while the handles overlap
+		local hovering = false
+
+		local function mouseValue()
+			local scale = (Library.ScaleObj and Library.ScaleObj.Scale) or 1
+			local left = rail.AbsolutePosition.X / scale
+			local width = math.max(1, rail.AbsoluteSize.X / scale)
+			local p = math.clamp((Library:GetMouseLocation().X - left) / width, 0, 1)
+			return snap(minVal + (maxVal - minVal) * p)
+		end
+		local function highlight()
+			for key, handle in pairs(handles) do
+				local on = active == key or active == "Either"
+				handle.Core.BackgroundColor3 = Library.Theme[on and "accent" or "active text"]
+			end
+			titleLbl.TextColor3 = Library.Theme[active and "active text" or (hovering and "hover text" or "body text")]
+		end
+		local function drag()
+			local v = mouseValue()
+			local cur = rangeObj.Value
+			if active == "Either" then
+				if v == cur.Min then
+					return
+				end
+				active = v < cur.Min and "Min" or "Max"
+				highlight()
+			end
+			if active == "Min" then
+				rangeObj:Set({ Min = math.min(v, cur.Max), Max = cur.Max })
+			else
+				rangeObj:Set({ Min = cur.Min, Max = math.max(v, cur.Min) })
+			end
+		end
+
+		hitBtn.MouseEnter:Connect(function()
+			hovering = true
+			highlight()
+		end)
+		hitBtn.MouseLeave:Connect(function()
+			hovering = false
+			highlight()
+		end)
+		hitBtn.InputBegan:Connect(function(inp)
+			if inp.UserInputType ~= Enum.UserInputType.MouseButton1 then
+				return
+			end
+			-- grab whichever handle is closest to the click
+			local v = mouseValue()
+			local toMin = math.abs(v - rangeObj.Value.Min)
+			local toMax = math.abs(v - rangeObj.Value.Max)
+			if toMin < toMax then
+				active = "Min"
+			elseif toMax < toMin then
+				active = "Max"
+			elseif rangeObj.Value.Min == rangeObj.Value.Max then
+				active = "Either"
+			else
+				active = "Max"
+			end
+			highlight()
+			drag()
+		end)
+		Library:AddConnection(UserInputService.InputChanged, function(inp)
+			if active and inp.UserInputType == Enum.UserInputType.MouseMovement then
+				drag()
+			end
+		end)
+		Library:AddConnection(UserInputService.InputEnded, function(inp)
+			if active and inp.UserInputType == Enum.UserInputType.MouseButton1 then
+				active = nil
+				highlight()
+			end
+		end)
+
+		redraw()
+		if flag then
+			Library.Flags[flag] = rangeObj.Value
+			Library.Options[flag] = rangeObj
+			Library.FlagObjects[flag] = rangeObj
+		end
+
+		Library:BindTooltip(holder, opts.Tooltip, rangeObj)
+		return rangeObj
+	end
+
 	function section:Button(opts)
 		opts = opts or {}
 		local row = Library:Create("Frame", {
@@ -5231,6 +5472,22 @@ function Library:AttachLinoriaMethods(target)
 			Increment = info.Increment,
 			Suffix = info.Suffix,
 			Compact = info.Compact,
+			Flag = idx,
+			Tooltip = info.Tooltip,
+			Callback = info.Callback,
+		})
+	end
+
+	function target:AddRangeSlider(idx, info)
+		info = info or {}
+		return self:RangeSlider({
+			Name = info.Text or info.Name or tostring(idx),
+			Min = info.Min,
+			Max = info.Max,
+			Default = info.Default,
+			Decimals = info.Rounding,
+			Increment = info.Increment,
+			Suffix = info.Suffix,
 			Flag = idx,
 			Tooltip = info.Tooltip,
 			Callback = info.Callback,
@@ -8415,6 +8672,8 @@ function Library:SerializeFlags()
 				table.insert(objects, { type = "Toggle", idx = flag, value = obj.Value == true })
 			elseif obj.Type == "Slider" then
 				table.insert(objects, { type = "Slider", idx = flag, value = obj.Value })
+			elseif obj.Type == "RangeSlider" then
+				table.insert(objects, { type = "RangeSlider", idx = flag, value = obj.Value })
 			elseif obj.Type == "Textbox" then
 				table.insert(objects, { type = "Input", idx = flag, text = obj.Value })
 			elseif obj.Type == "Dropdown" then
