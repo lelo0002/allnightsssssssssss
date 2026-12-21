@@ -1,4 +1,4 @@
---11
+--12
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
@@ -286,8 +286,8 @@ Library.ThemeSettings = {
 	ShowUntoggledKeybinds = true,
 	ModListVisible = true,
 	WavyWatermark = true,
-	WaveSpeed = 3.6,
-	WaveAmplitude = 1.8,
+	WaveSpeed = 3.2,
+	WaveAmplitude = 1.4,
 	RainbowAccent = false,
 	RainbowSpeed = 0.2,
 	MenuBlur = false,
@@ -299,6 +299,7 @@ Library.ThemeSettings = {
 	NotifySide = "bottom",
 	NotifyDuration = 4,
 	MenuKey = Enum.KeyCode.RightShift,
+	DeckKey = nil,
 	CustomCursor = false,
 	Tooltips = true,
 	DpiScale = 1,
@@ -874,9 +875,106 @@ function Library:RefreshTheme()
 			self:ApplyFont(obj)
 		end
 	end
+	for i = #self.AnimatedTitles, 1, -1 do
+		local entry = self.AnimatedTitles[i]
+		if entry and entry.Relayout then
+			entry.Relayout()
+		end
+	end
 	if self.OnThemeRefresh then
 		self.OnThemeRefresh()
 	end
+end
+
+function Library:CreateWavyTitle(parent, opts)
+	opts = opts or {}
+	local text = tostring(opts.Text or self.Name or "columba.cc")
+	local textSize = opts.TextSize or self.ThemeSettings.TextSize
+	local zIdx = opts.ZIndex or 4
+	local box = self:Create("Frame", {
+		Name = opts.Name or "AnimatedTitle",
+		Position = opts.Position or UDim2.fromOffset(0, 0),
+		Size = UDim2.fromOffset(80, 18),
+		BackgroundTransparency = 1,
+		LayoutOrder = opts.LayoutOrder or 0,
+		ZIndex = zIdx,
+	}, parent)
+
+	local chars = {}
+	for i = 1, #text do
+		local ch = text:sub(i, i)
+		local chLbl = self:Create("TextLabel", {
+			Position = UDim2.fromOffset(0, 0),
+			Size = UDim2.fromOffset(10, 18),
+			BackgroundTransparency = 1,
+			Text = ch,
+			TextSize = textSize,
+			TextXAlignment = Enum.TextXAlignment.Center,
+			TextYAlignment = Enum.TextYAlignment.Center,
+			ZIndex = zIdx,
+		}, box)
+		self:RegisterFontTarget(chLbl)
+		if opts.Shell then
+			self:RegisterFade(opts.Shell, chLbl, "content")
+		end
+		table.insert(chars, { Label = chLbl, BaseX = 0, Index = i, Char = ch })
+	end
+
+	local function layoutChars()
+		if not box or not box.Parent then
+			return
+		end
+		local cx = 0
+		for _, item in ipairs(chars) do
+			local bx = item.Label.TextBounds.X
+			if bx <= 0 then
+				bx = self:MeasureText(item.Char, textSize).X
+			end
+			local adv
+			if item.Char == " " then
+				adv = math.max(4, math.ceil(textSize * 0.32))
+			elseif item.Char == "." or item.Char == "," or item.Char == ":" or item.Char == "i" or item.Char == "l" then
+				adv = math.max(4, math.ceil(bx) + 1.5)
+			else
+				adv = math.max(6, math.ceil(bx) + 1.5)
+			end
+			local slotW = math.max(8, math.ceil(adv) + 4)
+			item.Label.Size = UDim2.fromOffset(slotW, 18)
+			item.BaseX = cx + (adv - slotW) * 0.5
+			item.Label.Position = UDim2.new(0, item.BaseX, 0, item.Label.Position.Y.Offset)
+			cx += adv
+		end
+		box.Size = UDim2.fromOffset(math.max(20, math.ceil(cx)), 18)
+	end
+
+	local layoutQueued = false
+	local function queueLayout()
+		if layoutQueued then
+			return
+		end
+		layoutQueued = true
+		task.defer(function()
+			layoutQueued = false
+			layoutChars()
+		end)
+	end
+
+	for _, item in ipairs(chars) do
+		item.Label:GetPropertyChangedSignal("TextBounds"):Connect(queueLayout)
+	end
+
+	layoutChars()
+	queueLayout()
+
+	local entry = {
+		Box = box,
+		Chars = chars,
+		Shell = opts.Shell,
+		IsVisible = opts.IsVisible,
+		Relayout = queueLayout,
+	}
+	table.insert(self.AnimatedTitles, entry)
+	return box, entry
 end
 
 function Library:GetConfigDir()
@@ -1253,11 +1351,18 @@ function Library:InitRoot()
 		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.MouseButton2 then
 			self:HandleGlobalClick()
 		end
-		local menuKey = self.ThemeSettings.MenuKey
+		local menuKey = (self.ToggleKeybind and self.ToggleKeybind.Value) or self.ThemeSettings.MenuKey
 		if not gp and not self._BindingKey and menuKey and self.MainWindow then
 			local keyMatch = (input.KeyCode == menuKey and input.KeyCode ~= Enum.KeyCode.Unknown) or input.UserInputType == menuKey
 			if keyMatch then
 				self.MainWindow:Toggle()
+			end
+		end
+		local deckKey = (self.DeckToggleKeybind and self.DeckToggleKeybind.Value) or self.ThemeSettings.DeckKey
+		if not gp and not self._BindingKey and deckKey then
+			local deckMatch = (input.KeyCode == deckKey and input.KeyCode ~= Enum.KeyCode.Unknown) or input.UserInputType == deckKey
+			if deckMatch then
+				self:SetDeckVisible(not self.ThemeSettings.DeckVisible)
 			end
 		end
 	end)
@@ -1331,11 +1436,14 @@ function Library:ShowTooltip(owner, text)
 	if not self.TooltipFrame or not self.TooltipFrame.Parent then
 		self:InitRoot()
 	end
+	local sameOwner = (self._TooltipOwner == owner)
 	self._TooltipOwner = owner
-	if self._TooltipAlpha < 0.15 then
-		self._TooltipEnterTime = os.clock()
-	else
-		self._TooltipEnterTime = os.clock() - 0.16
+	if not sameOwner then
+		if (self._TooltipAlpha or 0) < 0.15 then
+			self._TooltipEnterTime = os.clock()
+		else
+			self._TooltipEnterTime = os.clock() - 0.16
+		end
 	end
 	if self._TooltipText ~= text then
 		self._TooltipText = text
@@ -1377,14 +1485,34 @@ function Library:BindTooltip(guiObj, initialText, objRef)
 			end
 		end
 	end
-	guiObj.MouseEnter:Connect(function()
-		if curText and #Library.ActiveDropdowns == 0 and not Library._BindingKey then
-			Library:ShowTooltip(guiObj, curText)
+	local function wireTarget(target)
+		if not target or not target:IsA("GuiObject") then
+			return
 		end
-	end)
-	guiObj.MouseLeave:Connect(function()
-		Library:HideTooltip(guiObj)
-	end)
+		target.MouseEnter:Connect(function()
+			if curText and #Library.ActiveDropdowns == 0 and not Library._BindingKey then
+				Library:ShowTooltip(guiObj, curText)
+			end
+		end)
+		target.MouseLeave:Connect(function()
+			if Library._TooltipOwner ~= guiObj then
+				return
+			end
+			local m = Library:GetMouseLocation()
+			local op = Library:GetScreenPos(guiObj)
+			local sc = (Library.ScaleObj and Library.ScaleObj.Scale) or 1
+			local osz = guiObj.AbsoluteSize / sc
+			if m.X < op.X - 2 or m.X > op.X + osz.X + 2 or m.Y < op.Y - 2 or m.Y > op.Y + osz.Y + 2 then
+				Library:HideTooltip(guiObj)
+			end
+		end)
+	end
+	wireTarget(guiObj)
+	for _, desc in ipairs(guiObj:GetDescendants()) do
+		if desc:IsA("GuiButton") or desc:IsA("TextBox") then
+			wireTarget(desc)
+		end
+	end
 end
 
 function Library:CloseAllPopups(except)
@@ -1477,37 +1605,14 @@ function Library:CreateWindowShell(opts)
 	local titleStr = opts.Title or "columba.cc"
 	local titleLabel
 	if opts.AnimatedTitle then
-		local titleWaveBox = self:Create("Frame", {
+		titleLabel = self:CreateWavyTitle(header, {
 			Name = "AnimatedTitle",
 			Position = UDim2.fromOffset(8, 4),
-			Size = UDim2.fromOffset(80, 18),
-			BackgroundTransparency = 1,
+			Text = titleStr,
+			TextSize = self.ThemeSettings.TextSize,
 			ZIndex = (opts.ZIndex or 12) + 2,
-		}, header)
-		local chars = {}
-		local cx = 0
-		for i = 1, #titleStr do
-			local ch = titleStr:sub(i, i)
-			local sz = self:MeasureText(ch, self.ThemeSettings.TextSize)
-			local cw = math.max(4, math.ceil(sz.X))
-			local chLbl = self:Create("TextLabel", {
-				Position = UDim2.fromOffset(cx, 0),
-				Size = UDim2.fromOffset(cw + 1, 18),
-				BackgroundTransparency = 1,
-				Text = ch,
-				TextSize = self.ThemeSettings.TextSize,
-				TextXAlignment = Enum.TextXAlignment.Center,
-				TextYAlignment = Enum.TextYAlignment.Center,
-				ZIndex = (opts.ZIndex or 12) + 2,
-			}, titleWaveBox)
-			self:RegisterFontTarget(chLbl)
-			self:RegisterFade(shell, chLbl, "content")
-			table.insert(chars, { Label = chLbl, BaseX = cx, Index = i })
-			cx += cw
-		end
-		titleWaveBox.Size = UDim2.fromOffset(math.max(20, cx), 18)
-		table.insert(self.AnimatedTitles, { Chars = chars, Shell = shell })
-		titleLabel = titleWaveBox
+			Shell = shell,
+		})
 	else
 		titleLabel = self:Create("TextLabel", {
 			Name = "Title",
@@ -2819,6 +2924,8 @@ function Library:AttachSectionMethods(section, shell)
 			end
 			if Library.ToggleKeybind == self or flag == "MenuKeybind" then
 				Library.ThemeSettings.MenuKey = self.Value
+			elseif Library.DeckToggleKeybind == self or flag == "DeckKeybind" then
+				Library.ThemeSettings.DeckKey = self.Value
 			end
 			if Library.RefreshKeybindList then
 				Library:RefreshKeybindList()
@@ -3141,8 +3248,18 @@ function Library:AttachSectionMethods(section, shell)
 	function section:Toggle(opts)
 		opts = opts or {}
 		local state = opts.Default == true
+		local isRisky = opts.Risky == true
 		local flag = opts.Flag
 		local hovering = false
+		local riskyOff = Color3.fromRGB(215, 70, 70)
+		local riskyHover = Color3.fromRGB(245, 92, 92)
+		local riskyOn = Color3.fromRGB(255, 82, 82)
+		local function resolveLabelColor(t, on, isHover)
+			if isRisky then
+				return on and riskyOn or (isHover and riskyHover or riskyOff)
+			end
+			return on and t["active text"] or (isHover and t["hover text"] or t["body text"])
+		end
 
 		local row = Library:Create("Frame", {
 			Name = "ToggleRow",
@@ -3196,7 +3313,7 @@ function Library:AttachSectionMethods(section, shell)
 			TextXAlignment = Enum.TextXAlignment.Left,
 			TextYAlignment = Enum.TextYAlignment.Center,
 			TextSize = Library.ThemeSettings.TextSize,
-			TextColor3 = state and Library.Theme["active text"] or Library.Theme["body text"],
+			TextColor3 = resolveLabelColor(Library.Theme, state, false),
 		}, row)
 		Library:RegisterFontTarget(label)
 
@@ -3227,6 +3344,7 @@ function Library:AttachSectionMethods(section, shell)
 			Type = "Toggle",
 			_Name = opts.Name or "toggle",
 			Value = state,
+			Risky = isRisky,
 			Flag = flag,
 			Callback = opts.Callback,
 			_OnChangedCallbacks = {},
@@ -3235,7 +3353,7 @@ function Library:AttachSectionMethods(section, shell)
 
 		local function refreshVisual()
 			local on = toggleObj.Value
-			local targetText = on and Library.Theme["active text"] or (hovering and Library.Theme["hover text"] or Library.Theme["body text"])
+			local targetText = resolveLabelColor(Library.Theme, on, hovering)
 			Library:Tween(boxFill, TweenInfo.new(on and 0.16 or 0.12, on and Enum.EasingStyle.Cubic or Enum.EasingStyle.Quad, on and Enum.EasingDirection.Out or Enum.EasingDirection.In), {
 				Size = on and UDim2.new(1, -2, 1, -2) or UDim2.fromOffset(0, 0),
 			})
@@ -3249,7 +3367,7 @@ function Library:AttachSectionMethods(section, shell)
 			Object = label,
 			Property = "TextColor3",
 			Key = function(t)
-				return toggleObj.Value and t["active text"] or (hovering and t["hover text"] or t["body text"])
+				return resolveLabelColor(t, toggleObj.Value, hovering)
 			end,
 		})
 
@@ -3348,7 +3466,7 @@ function Library:AttachSectionMethods(section, shell)
 			hovering = true
 			if not toggleObj.Value then
 				Library:Tween(label, TweenInfo.new(0.1, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
-					TextColor3 = Library.Theme["hover text"],
+					TextColor3 = resolveLabelColor(Library.Theme, false, true),
 				})
 			end
 		end)
@@ -3357,7 +3475,7 @@ function Library:AttachSectionMethods(section, shell)
 			hovering = false
 			if not toggleObj.Value then
 				Library:Tween(label, TweenInfo.new(0.1, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
-					TextColor3 = Library.Theme["body text"],
+					TextColor3 = resolveLabelColor(Library.Theme, false, false),
 				})
 			end
 		end)
@@ -4998,8 +5116,9 @@ function Library:AttachLinoriaMethods(target)
 		return self:Toggle({
 			Name = info.Text or info.Name or tostring(idx),
 			Default = info.Default,
+			Risky = info.Risky == true,
 			Flag = idx,
-			Tooltip = info.Tooltip,
+			Tooltip = info.Tooltip or info.DisabledTooltip,
 			Callback = info.Callback,
 		})
 	end
@@ -5795,10 +5914,23 @@ end
 Library.EspPreviewState = {
 	Box = true,
 	BoxColor = Color3.fromHex("8b93a4"),
+	BoxFill = false,
+	BoxFillColor1 = Color3.fromRGB(255, 255, 255),
+	BoxFillTrans1 = 0.5,
+	BoxFillColor2 = Color3.fromRGB(255, 255, 255),
+	BoxFillTrans2 = 1.0,
+	BoxFillSpin = false,
+	BoxFillSpinSpeed = 150,
 	HealthBar = true,
 	HealthBarColor = Color3.fromRGB(95, 225, 115),
 	HealthBarMidColor = Color3.fromRGB(255, 255, 0),
 	HealthBarLowColor = Color3.fromRGB(255, 55, 55),
+	HealthBarThickness = 2,
+	HealthBarOffset = 5,
+	HealthGradient = false,
+	HealthGradientAnim = false,
+	HealthGradientAnimSpeed = 1,
+	HealthGradientAnimStyle = "stream",
 	HealthText = false,
 	HealthTextColor = Color3.fromRGB(255, 255, 255),
 	Name = true,
@@ -5807,12 +5939,22 @@ Library.EspPreviewState = {
 	DistanceColor = Color3.fromRGB(190, 196, 206),
 	Tool = true,
 	ToolColor = Color3.fromHex("8b93a4"),
+	Skeleton = false,
+	SkeletonColor = Color3.fromRGB(255, 255, 255),
+	SkeletonTransparency = 0,
+	Flags = false,
+	FlagsText = "visible",
+	FlagsColor = Color3.fromRGB(0, 255, 0),
+	Bounty = false,
+	BountyText = "$2,500",
+	BountyColor = Color3.fromRGB(255, 255, 255),
 	Chams = false,
 	ChamsColor = Color3.fromRGB(165, 130, 245),
 	ChamsTransparency = 0.45,
 	PlayerName = LocalPlayer.Name,
-	WeaponName = "[revolver]",
-	DistanceText = "42m",
+	WeaponName = "revolver",
+	DistanceText = "42s",
+	TextSize = 11,
 	HealthPercent = 0.88,
 }
 
@@ -5959,11 +6101,113 @@ function Library:CreateEspPreview()
 
 	local previewModel = nil
 	local rigCenter = Vector3.new(0, 0, 0)
-	local rigDist = 11
+	local rigDist = 12.5
 	local yaw = 0
 	local pitch = 0.06
 	local spinning = false
 	local spinStart
+	local activeBonePairs = {}
+	local skelLines = {}
+	local skelWasVisible = false
+	local R15_BONES = {
+		"Head", "UpperTorso", "LowerTorso",
+		"LeftUpperArm", "LeftLowerArm", "LeftHand",
+		"RightUpperArm", "RightLowerArm", "RightHand",
+		"LeftUpperLeg", "LeftLowerLeg", "LeftFoot",
+		"RightUpperLeg", "RightLowerLeg", "RightFoot",
+	}
+	local R15_LINKS = {
+		{1, 2}, {2, 3},
+		{2, 4}, {4, 5}, {5, 6},
+		{2, 7}, {7, 8}, {8, 9},
+		{3, 10}, {10, 11}, {11, 12},
+		{3, 13}, {13, 14}, {14, 15},
+	}
+	local R6_BONES = { "Head", "Torso", "Left Arm", "Right Arm", "Left Leg", "Right Leg" }
+	local R6_LINKS = { {1, 2}, {2, 3}, {2, 4}, {2, 5}, {2, 6} }
+
+	local function buildBonePairs(model)
+		table.clear(activeBonePairs)
+		if not model then
+			return
+		end
+		local isR15 = model:FindFirstChild("UpperTorso") ~= nil
+		local names = isR15 and R15_BONES or R6_BONES
+		local links = isR15 and R15_LINKS or R6_LINKS
+		local parts = {}
+		for i = 1, #names do
+			parts[i] = model:FindFirstChild(names[i])
+		end
+		for i = 1, #links do
+			local a = parts[links[i][1]]
+			local b = parts[links[i][2]]
+			if a and b and a:IsA("BasePart") and b:IsA("BasePart") then
+				table.insert(activeBonePairs, { a, b })
+			end
+		end
+	end
+
+	local function updateSkeletonProjection()
+		local st = Library.EspPreviewState
+		if not st.Skeleton or #activeBonePairs == 0 or not viewport or not viewport.Parent then
+			if skelWasVisible then
+				skelWasVisible = false
+				for i = 1, #skelLines do
+					skelLines[i].Out.Visible = false
+					skelLines[i].Fill.Visible = false
+				end
+			end
+			return
+		end
+		local vs = viewport.AbsoluteSize
+		if vs.X < 8 or vs.Y < 8 then
+			return
+		end
+		skelWasVisible = true
+		local camCF = cam.CFrame
+		local tanHalfY = math.tan(math.rad(cam.FieldOfView) * 0.5)
+		local aspect = vs.X / vs.Y
+		local skCol = st.SkeletonColor or Color3.new(1, 1, 1)
+		local skTrans = math.clamp(st.SkeletonTransparency or 0, 0, 1)
+		local used = 0
+		for i = 1, #activeBonePairs do
+			local slot = skelLines[i]
+			if slot then
+				local pA = activeBonePairs[i][1].Position
+				local pB = activeBonePairs[i][2].Position
+				local lA = camCF:PointToObjectSpace(pA)
+				local lB = camCF:PointToObjectSpace(pB)
+				local dA = -lA.Z
+				local dB = -lB.Z
+				if dA > 0.05 and dB > 0.05 then
+					used += 1
+					local x1 = (0.5 + 0.5 * (lA.X / (dA * tanHalfY * aspect))) * vs.X
+					local y1 = (0.5 - 0.5 * (lA.Y / (dA * tanHalfY))) * vs.Y
+					local x2 = (0.5 + 0.5 * (lB.X / (dB * tanHalfY * aspect))) * vs.X
+					local y2 = (0.5 - 0.5 * (lB.Y / (dB * tanHalfY))) * vs.Y
+					local dx, dy = x2 - x1, y2 - y1
+					local len = math.sqrt(dx * dx + dy * dy)
+					local ang = math.deg(math.atan2(dy, dx))
+					local pos = UDim2.fromOffset((x1 + x2) * 0.5, (y1 + y2) * 0.5)
+					slot.Out.Position = pos
+					slot.Out.Size = UDim2.fromOffset(math.max(1, math.floor(len + 2.5)), 3)
+					slot.Out.Rotation = ang
+					slot.Out.BackgroundTransparency = skTrans
+					slot.Out.Visible = true
+					slot.Fill.Position = pos
+					slot.Fill.Size = UDim2.fromOffset(math.max(1, math.floor(len + 0.5)), 1)
+					slot.Fill.Rotation = ang
+					slot.Fill.BackgroundColor3 = skCol
+					slot.Fill.BackgroundTransparency = skTrans
+					slot.Fill.Visible = true
+				end
+			end
+		end
+		for i = used + 1, #skelLines do
+			skelLines[i].Out.Visible = false
+			skelLines[i].Fill.Visible = false
+		end
+	end
 
 	local function updatePreviewCam()
 		if not cam or not cam.Parent then
@@ -5972,6 +6216,9 @@ function Library:CreateEspPreview()
 		local cosP = math.cos(pitch)
 		local dir = Vector3.new(math.sin(yaw) * cosP, math.sin(pitch), -math.cos(yaw) * cosP)
 		cam.CFrame = CFrame.lookAt(rigCenter + dir * rigDist, rigCenter)
+		if #skelLines > 0 then
+			updateSkeletonProjection()
+		end
 	end
 
 	local function setRigModel(model)
@@ -5980,12 +6227,7 @@ function Library:CreateEspPreview()
 		end
 		previewModel = model
 		for _, desc in ipairs(model:GetDescendants()) do
-			if desc:IsA("BasePart") then
-				desc.Anchored = true
-				desc.CanCollide = false
-				desc.CanTouch = false
-				desc.CanQuery = false
-			elseif desc:IsA("Humanoid") then
+			if desc:IsA("Humanoid") then
 				desc.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
 				desc.HealthDisplayType = Enum.HumanoidHealthDisplayType.AlwaysOff
 			elseif desc:IsA("Script") or desc:IsA("LocalScript") or desc:IsA("ModuleScript") or desc:IsA("ForceField") or desc:IsA("Sound") or desc:IsA("ParticleEmitter") or desc:IsA("Trail") or desc:IsA("Beam") or desc:IsA("BillboardGui") or desc:IsA("SurfaceGui") or desc:IsA("Highlight") or desc:IsA("Animator") then
@@ -5995,11 +6237,52 @@ function Library:CreateEspPreview()
 		local hrp = model:FindFirstChild("HumanoidRootPart") or model:FindFirstChild("Torso") or model:FindFirstChild("UpperTorso")
 		if hrp and hrp:IsA("BasePart") then
 			model.PrimaryPart = hrp
+			hrp.CFrame = CFrame.new(0, 0, 0)
+		end
+		local joints = {}
+		for _, desc in ipairs(model:GetDescendants()) do
+			if desc:IsA("Motor6D") or desc:IsA("Weld") then
+				if desc:IsA("Motor6D") then
+					desc.Transform = CFrame.identity
+				end
+				if desc.Part0 and desc.Part1 then
+					table.insert(joints, desc)
+				end
+			end
+		end
+		if hrp and #joints > 0 then
+			local placed = { [hrp] = true }
+			for _ = 1, 8 do
+				local progressed = false
+				for _, j in ipairs(joints) do
+					local p0, p1 = j.Part0, j.Part1
+					if placed[p0] and not placed[p1] and not p1:FindFirstAncestorOfClass("Accessory") then
+						p1.CFrame = p0.CFrame * j.C0 * j.C1:Inverse()
+						placed[p1] = true
+						progressed = true
+					end
+				end
+				if not progressed then
+					break
+				end
+			end
+			for _, j in ipairs(joints) do
+				local p0, p1 = j.Part0, j.Part1
+				if p1 and p1:FindFirstAncestorOfClass("Accessory") and placed[p0] then
+					p1.CFrame = p0.CFrame * j.C0 * j.C1:Inverse()
+				end
+			end
+		end
+		for _, desc in ipairs(model:GetDescendants()) do
+			if desc:IsA("BasePart") then
+				desc.Anchored = true
+				desc.CanCollide = false
+				desc.CanTouch = false
+				desc.CanQuery = false
+			end
 		end
 		model.Parent = worldModel
-		pcall(function()
-			model:PivotTo(CFrame.new(0, 0, 0))
-		end)
+		buildBonePairs(model)
 		local minX, minY, minZ = math.huge, math.huge, math.huge
 		local maxX, maxY, maxZ = -math.huge, -math.huge, -math.huge
 		local hasVis = false
@@ -6023,11 +6306,11 @@ function Library:CreateEspPreview()
 			rigCenter = Vector3.new((minX + maxX) * 0.5, (minY + maxY) * 0.5, (minZ + maxZ) * 0.5)
 			local vy = math.max(2, maxY - minY)
 			local vx = math.max(1.5, maxX - minX)
-			rigDist = math.clamp(math.max(vy * 2.05, vx * 2.5), 7.5, 16)
+			rigDist = math.clamp(math.max(vy * 2.45, vx * 3.0), 9.5, 19.0)
 		else
 			local cf, sz = model:GetBoundingBox()
 			rigCenter = cf.Position
-			rigDist = math.clamp(math.max(sz.Y * 2.05, sz.X * 2.5, 10.5), 7.5, 16)
+			rigDist = math.clamp(math.max(sz.Y * 2.45, sz.X * 3.0, 12.0), 9.5, 19.0)
 		end
 		updatePreviewCam()
 	end
@@ -6196,10 +6479,30 @@ function Library:CreateEspPreview()
 		end
 	end)
 
+	for i = 1, 15 do
+		local sOut = self:Create("Frame", {
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			BackgroundColor3 = Color3.new(0, 0, 0),
+			BorderSizePixel = 0,
+			Visible = false,
+			ZIndex = 16,
+		}, overlay)
+		local sFill = self:Create("Frame", {
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			BackgroundColor3 = Color3.new(1, 1, 1),
+			BorderSizePixel = 0,
+			Visible = false,
+			ZIndex = 17,
+		}, overlay)
+		skelLines[i] = { Out = sOut, Fill = sFill }
+	end
+	viewport:GetPropertyChangedSignal("AbsoluteSize"):Connect(updateSkeletonProjection)
+	task.defer(updateSkeletonProjection)
+
 	local boxFrame = self:Create("Frame", {
 		AnchorPoint = Vector2.new(0.5, 0.5),
 		Position = UDim2.fromScale(0.5, 0.5),
-		Size = UDim2.fromOffset(92, 152),
+		Size = UDim2.fromOffset(76, 126),
 		BackgroundTransparency = 1,
 		ZIndex = 17,
 	}, overlay)
@@ -6218,10 +6521,20 @@ function Library:CreateEspPreview()
 		Color = self.EspPreviewState.BoxColor,
 		ApplyStrokeMode = Enum.ApplyStrokeMode.Border,
 	}, boxInnerFrame)
+	local boxFillFrame = self:Create("Frame", {
+		Size = UDim2.fromScale(1, 1),
+		BackgroundColor3 = Color3.new(1, 1, 1),
+		BorderSizePixel = 0,
+		Visible = false,
+		ZIndex = 16,
+	}, boxInnerFrame)
+	local boxFillGrad = self:Create("UIGradient", {
+		Rotation = -90,
+	}, boxFillFrame)
 
 	local hpOuter = self:Create("Frame", {
-		Position = UDim2.fromOffset(-6, -1),
-		Size = UDim2.new(0, 3, 1, 2),
+		Position = UDim2.fromOffset(-7, -1),
+		Size = UDim2.new(0, 4, 1, 2),
 		BackgroundColor3 = Color3.new(0, 0, 0),
 		BorderSizePixel = 0,
 		ZIndex = 17,
@@ -6234,14 +6547,18 @@ function Library:CreateEspPreview()
 		BorderSizePixel = 0,
 		ZIndex = 18,
 	}, hpOuter)
+	local hpGrad = self:Create("UIGradient", {
+		Rotation = -90,
+		Enabled = false,
+	}, hpFill)
 	local hpTextLbl = self:Create("TextLabel", {
 		AnchorPoint = Vector2.new(1, 0.5),
-		Position = UDim2.new(0, -9, 1 - self.EspPreviewState.HealthPercent, 0),
-		Size = UDim2.fromOffset(32, 12),
+		Position = UDim2.new(0, -12, 1 - self.EspPreviewState.HealthPercent, 0),
+		Size = UDim2.fromOffset(38, 14),
 		BackgroundTransparency = 1,
 		Text = tostring(math.floor(self.EspPreviewState.HealthPercent * 100 + 0.5)),
 		TextColor3 = self.EspPreviewState.HealthTextColor,
-		TextSize = 10,
+		TextSize = 12,
 		TextXAlignment = Enum.TextXAlignment.Right,
 		TextYAlignment = Enum.TextYAlignment.Center,
 		TextStrokeTransparency = 0.25,
@@ -6253,8 +6570,11 @@ function Library:CreateEspPreview()
 
 	shell._HpOuter = hpOuter
 	shell._HpFill = hpFill
+	shell._HpGrad = hpGrad
 	shell._HpTextLbl = hpTextLbl
+	shell._BoxFillGrad = boxFillGrad
 	shell._LastHpInt = -1
+	shell._LastGradStep = 0
 
 	local nameLbl = self:Create("TextLabel", {
 		AnchorPoint = Vector2.new(0.5, 1),
@@ -6262,38 +6582,70 @@ function Library:CreateEspPreview()
 		Size = UDim2.fromOffset(180, 14),
 		BackgroundTransparency = 1,
 		Text = self.EspPreviewState.PlayerName,
-		TextSize = 12,
+		TextSize = 11,
 		TextStrokeTransparency = 0.25,
 		TextStrokeColor3 = Color3.new(0, 0, 0),
 		ZIndex = 18,
 	}, boxFrame)
 	self:RegisterFontTarget(nameLbl)
 
-	local distLbl = self:Create("TextLabel", {
-		AnchorPoint = Vector2.new(0.5, 0),
-		Position = UDim2.new(0.5, 0, 1, 3),
-		Size = UDim2.fromOffset(160, 13),
+	local bountyLbl = self:Create("TextLabel", {
+		AnchorPoint = Vector2.new(0, 0),
+		Position = UDim2.new(1, 5, 0, -1),
+		Size = UDim2.fromOffset(72, 12),
 		BackgroundTransparency = 1,
-		Text = self.EspPreviewState.DistanceText,
-		TextSize = 11,
+		Text = self.EspPreviewState.BountyText,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		TextYAlignment = Enum.TextYAlignment.Top,
+		TextSize = 10,
 		TextStrokeTransparency = 0.25,
 		TextStrokeColor3 = Color3.new(0, 0, 0),
+		Visible = false,
 		ZIndex = 18,
 	}, boxFrame)
-	self:RegisterFontTarget(distLbl)
+	self:RegisterFontTarget(bountyLbl)
+
+	local flagsLbl = self:Create("TextLabel", {
+		AnchorPoint = Vector2.new(0, 0),
+		Position = UDim2.new(1, 5, 0, 11),
+		Size = UDim2.fromOffset(72, 12),
+		BackgroundTransparency = 1,
+		Text = self.EspPreviewState.FlagsText,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		TextYAlignment = Enum.TextYAlignment.Top,
+		TextSize = 10,
+		TextStrokeTransparency = 0.25,
+		TextStrokeColor3 = Color3.new(0, 0, 0),
+		Visible = false,
+		ZIndex = 18,
+	}, boxFrame)
+	self:RegisterFontTarget(flagsLbl)
 
 	local toolLbl = self:Create("TextLabel", {
 		AnchorPoint = Vector2.new(0.5, 0),
-		Position = UDim2.new(0.5, 0, 1, 16),
+		Position = UDim2.new(0.5, 0, 1, 2),
 		Size = UDim2.fromOffset(160, 13),
 		BackgroundTransparency = 1,
 		Text = self.EspPreviewState.WeaponName,
-		TextSize = 11,
+		TextSize = 10,
 		TextStrokeTransparency = 0.25,
 		TextStrokeColor3 = Color3.new(0, 0, 0),
 		ZIndex = 18,
 	}, boxFrame)
 	self:RegisterFontTarget(toolLbl)
+
+	local distLbl = self:Create("TextLabel", {
+		AnchorPoint = Vector2.new(0.5, 0),
+		Position = UDim2.new(0.5, 0, 1, 14),
+		Size = UDim2.fromOffset(160, 13),
+		BackgroundTransparency = 1,
+		Text = self.EspPreviewState.DistanceText,
+		TextSize = 10,
+		TextStrokeTransparency = 0.25,
+		TextStrokeColor3 = Color3.new(0, 0, 0),
+		ZIndex = 18,
+	}, boxFrame)
+	self:RegisterFontTarget(distLbl)
 
 	function shell:RefreshEspOverlay()
 		local st = Library.EspPreviewState
@@ -6301,32 +6653,89 @@ function Library:CreateEspPreview()
 		Library:SetFadeBase(self, boxStroke, "Transparency", st.Box and 0 or 1)
 		Library:SetFadeBase(self, boxOutline, "Transparency", st.Box and 0 or 1)
 		boxStroke.Color = st.BoxColor
+
+		local showFill = (st.Box and st.BoxFill) == true
+		boxFillFrame.Visible = showFill
+		if showFill then
+			local c1 = st.BoxFillColor1 or Color3.new(1, 1, 1)
+			local c2 = st.BoxFillColor2 or c1
+			local t1 = math.clamp(st.BoxFillTrans1 ~= nil and st.BoxFillTrans1 or 0.5, 0, 1)
+			local t2 = math.clamp(st.BoxFillTrans2 ~= nil and st.BoxFillTrans2 or 1.0, 0, 1)
+			boxFillGrad.Color = ColorSequence.new(c1, c2)
+			boxFillGrad.Transparency = NumberSequence.new({
+				NumberSequenceKeypoint.new(0, t1),
+				NumberSequenceKeypoint.new(1, t2),
+			})
+			if not st.BoxFillSpin then
+				boxFillGrad.Rotation = -90
+			end
+		end
+
+		local thick = math.clamp(math.floor(st.HealthBarThickness or 2), 1, 10)
+		local hOff = math.clamp(math.floor(st.HealthBarOffset or 5), 1, 20)
+		hpOuter.Position = UDim2.fromOffset(-(hOff + thick + 1), -1)
+		hpOuter.Size = UDim2.new(0, thick + 2, 1, 2)
 		hpOuter.Visible = st.HealthBar
+
 		local pct = math.clamp(st.HealthPercent or 0.88, 0.05, 1)
 		local highC = st.HealthBarColor or Color3.fromRGB(95, 225, 115)
 		local midC = st.HealthBarMidColor or Color3.fromRGB(255, 255, 0)
 		local lowC = st.HealthBarLowColor or Color3.fromRGB(255, 55, 55)
-		hpFill.BackgroundColor3 = (pct < 0.5) and lowC:Lerp(midC, pct * 2) or midC:Lerp(highC, (pct - 0.5) * 2)
+		if st.HealthGradient then
+			hpGrad.Enabled = true
+			hpFill.BackgroundColor3 = Color3.new(1, 1, 1)
+			hpGrad.Color = ColorSequence.new({
+				ColorSequenceKeypoint.new(0, lowC),
+				ColorSequenceKeypoint.new(0.5, midC),
+				ColorSequenceKeypoint.new(1, highC),
+			})
+		else
+			hpGrad.Enabled = false
+			hpFill.BackgroundColor3 = (pct < 0.5) and lowC:Lerp(midC, pct * 2) or midC:Lerp(highC, (pct - 0.5) * 2)
+		end
 		hpFill.Size = UDim2.new(1, -2, pct, -2)
+
+		local ts = math.clamp(math.floor(st.TextSize or 11), 9, 14)
+		local txtX = st.HealthBar and -(hOff + thick + 5) or -4
+		hpTextLbl.TextSize = math.clamp(math.floor(st.TextSize or 13) - 1, 12, 15)
 		hpTextLbl.Visible = st.HealthText == true
 		hpTextLbl.TextColor3 = st.HealthTextColor or Color3.new(1, 1, 1)
-		hpTextLbl.Position = UDim2.new(0, st.HealthBar and -9 or -4, 1 - pct, 0)
+		hpTextLbl.Position = UDim2.new(0, txtX, 1 - pct, 0)
+		nameLbl.TextSize = ts
 		nameLbl.Visible = st.Name
 		nameLbl.Text = st.PlayerName
 		nameLbl.TextColor3 = st.NameColor
-		distLbl.Visible = st.Distance
-		distLbl.Text = st.DistanceText
-		distLbl.TextColor3 = st.DistanceColor
-		distLbl.Position = UDim2.new(0.5, 0, 1, 3)
+
+		bountyLbl.TextSize = math.max(9, ts - 1)
+		bountyLbl.Visible = st.Bounty == true
+		bountyLbl.Text = st.BountyText or "$2,500"
+		bountyLbl.TextColor3 = st.BountyColor or Color3.new(1, 1, 1)
+
+		flagsLbl.TextSize = math.max(9, ts - 1)
+		flagsLbl.Visible = st.Flags == true
+		flagsLbl.Text = st.FlagsText or "visible"
+		flagsLbl.TextColor3 = st.FlagsColor or Color3.fromRGB(0, 255, 0)
+		flagsLbl.Position = UDim2.new(1, 5, 0, st.Bounty and (math.max(9, ts - 1) + 1) or -1)
+
+		toolLbl.TextSize = math.max(9, ts - 1)
 		toolLbl.Visible = st.Tool
 		toolLbl.Text = st.WeaponName
 		toolLbl.TextColor3 = st.ToolColor
-		toolLbl.Position = UDim2.new(0.5, 0, 1, st.Distance and 16 or 3)
+		toolLbl.Position = UDim2.new(0.5, 0, 1, 2)
+
+		distLbl.TextSize = math.max(9, ts - 1)
+		distLbl.Visible = st.Distance
+		distLbl.Text = st.DistanceText
+		distLbl.TextColor3 = st.DistanceColor
+		distLbl.Position = UDim2.new(0.5, 0, 1, st.Tool and (math.max(9, ts - 1) + 3) or 2)
+
 		if st.Chams then
-			viewport.ImageColor3 = Color3.new(1, 1, 1):Lerp(st.ChamsColor, 1 - (st.ChamsTransparency or 0.35))
+			viewport.ImageColor3 = Color3.new(1, 1, 1):Lerp(st.ChamsColor, 1 - math.clamp(st.ChamsTransparency or 0.45, 0, 0.9))
 		else
 			viewport.ImageColor3 = Color3.new(1, 1, 1)
 		end
+
+		updateSkeletonProjection()
 	end
 
 	function shell:SyncPositionToMain(mainBasePos)
@@ -6781,6 +7190,9 @@ function Library:SetDeckVisible(state)
 	if self.DeckGui then
 		self.DeckGui.Enabled = self.ThemeSettings.DeckVisible
 	end
+	if self.Toggles and self.Toggles.WatermarkToggle and self.Toggles.WatermarkToggle.Value ~= self.ThemeSettings.DeckVisible then
+		self.Toggles.WatermarkToggle:Set(self.ThemeSettings.DeckVisible, true)
+	end
 end
 
 function Library:CreateDeck()
@@ -6899,34 +7311,16 @@ function Library:CreateDeck()
 	})
 
 	local titleStr = self.Name
-	local waveContainer = self:Create("Frame", {
-		Size = UDim2.fromOffset(64, 18),
-		BackgroundTransparency = 1,
+	self:CreateWavyTitle(fill, {
+		Name = "DeckWaveTitle",
+		Text = titleStr,
+		TextSize = 12,
 		LayoutOrder = 2,
 		ZIndex = 4,
-	}, fill)
-
-	local waveChars = {}
-	local charX = 0
-	for i = 1, #titleStr do
-		local ch = titleStr:sub(i, i)
-		local sz = self:MeasureText(ch, 12)
-		local cw = math.max(4, math.ceil(sz.X))
-		local chLbl = self:Create("TextLabel", {
-			Position = UDim2.fromOffset(charX, 0),
-			Size = UDim2.fromOffset(cw + 1, 18),
-			BackgroundTransparency = 1,
-			Text = ch,
-			TextSize = 12,
-			TextXAlignment = Enum.TextXAlignment.Center,
-			TextYAlignment = Enum.TextYAlignment.Center,
-			ZIndex = 4,
-		}, waveContainer)
-		self:RegisterFontTarget(chLbl)
-		table.insert(waveChars, { Label = chLbl, BaseX = charX, Index = i })
-		charX += cw
-	end
-	waveContainer.Size = UDim2.fromOffset(math.max(20, charX), 18)
+		IsVisible = function()
+			return outer and outer.Parent and deckGui.Enabled
+		end,
+	})
 
 	local function makeSlash(order)
 		local s = self:Create("TextLabel", {
@@ -7199,34 +7593,19 @@ function Library:CreateDeck()
 	end)
 
 	local lastSec = ""
+	local nextClockCheck = 0
 	self:AddConnection(RunService.RenderStepped, function()
 		if not outer or not outer.Parent or not deckGui.Enabled then
 			return
 		end
-		local t = os.clock()
-		local sec = os.date("%H:%M:%S")
-		if sec ~= lastSec then
-			lastSec = sec
-			timeLbl.Text = sec
-			dateLbl.Text = os.date("%m/%d/%Y")
-		end
-
-		local wavy = self.ThemeSettings.WavyWatermark
-		local wSpeed = self.ThemeSettings.WaveSpeed
-		local wAmp = self.ThemeSettings.WaveAmplitude
-		local acc = self.Theme["accent"]
-		local act = self.Theme["active text"]
-
-		for _, item in ipairs(waveChars) do
-			if wavy then
-				local phase = t * wSpeed - item.Index * 0.55
-				local yOff = math.sin(phase) * wAmp
-				local blend = (math.sin(phase) + 1) * 0.5
-				item.Label.Position = UDim2.fromOffset(item.BaseX, math.round(yOff))
-				item.Label.TextColor3 = act:Lerp(acc, blend * 0.35)
-			else
-				item.Label.Position = UDim2.fromOffset(item.BaseX, 0)
-				item.Label.TextColor3 = act
+		local now = os.clock()
+		if now >= nextClockCheck then
+			nextClockCheck = now + 0.25
+			local sec = os.date("%H:%M:%S")
+			if sec ~= lastSec then
+				lastSec = sec
+				timeLbl.Text = sec
+				dateLbl.Text = os.date("%m/%d/%Y")
 			end
 		end
 	end)
@@ -9428,6 +9807,36 @@ local function IsLineVisible(inst)
 	return false
 end
 
+local PreviewGradFns = {
+	orbit = function(x, a) return (x - a * 0.2) % 1 end,
+	helix = function(x, a) return math.clamp(x + math.sin(a * 1.5) * 0.15, 0, 1) end,
+	stream = function(x, a) return math.sin(x * math.pi + a * 0.5) * 0.5 + 0.5 end,
+	flux = function(x, a) return math.clamp(x + math.sin(x * 3 + a) * 0.1, 0, 1) end,
+	nova = function(x, a) return math.clamp(x + math.cos(a * 0.8) * 0.2, 0, 1) end,
+	drift = function(x, a) return (x + a * 0.05) % 1 end,
+	pulse = function(x, a) return math.clamp(x + math.sin(a * 3) * 0.3, 0, 1) end,
+	wave = function(x, a) return (math.sin(x * math.pi * 2 + a * 2) + 1) * 0.5 end,
+	aurora = function(x, a) return math.sin(x * math.pi + math.sin(a * 0.5) * math.pi) * 0.5 + 0.5 end,
+	breathe = function(x, a) return math.clamp(x + math.sin(a * 2) * 0.5, 0, 1) end,
+	flash = function(_, a) return (math.floor(a * 4) % 2 == 0) and 1 or 0 end,
+	rainbow = function(_, a) return (a * 0.5) % 1 end,
+}
+
+local function BlendPreview3(lowC, midC, highC, x)
+	if x < 0.5 then
+		return lowC:Lerp(midC, x * 2)
+	end
+	return midC:Lerp(highC, (x - 0.5) * 2)
+end
+
+local PreviewGradStops = {
+	ColorSequenceKeypoint.new(0, Color3.new(1, 0, 0)),
+	ColorSequenceKeypoint.new(0.33, Color3.new(1, 1, 0)),
+	ColorSequenceKeypoint.new(0.67, Color3.new(0.5, 1, 0)),
+	ColorSequenceKeypoint.new(1, Color3.new(0, 1, 0)),
+}
+local PreviewStopU = { 0, 0.33, 0.67, 1 }
+
 function Library:StartLoop()
 	if self._LoopStarted then
 		return
@@ -9436,6 +9845,8 @@ function Library:StartLoop()
 	local beamX = nil
 	local shineCooldown = 0
 	local rainbowHue = 0
+	local espPhaseTime = 0.85
+	local wavePhaseTime = 0
 	local visibleLines = {}
 
 	self:AddConnection(RunService.RenderStepped, function(dt)
@@ -9449,6 +9860,7 @@ function Library:StartLoop()
 			end
 		end
 
+		wavePhaseTime += dt
 		local t = os.clock()
 		local wavy = self.ThemeSettings.WavyWatermark
 		local wSpeed = self.ThemeSettings.WaveSpeed
@@ -9458,19 +9870,26 @@ function Library:StartLoop()
 
 		for i = #self.AnimatedTitles, 1, -1 do
 			local entry = self.AnimatedTitles[i]
-			if not entry.Shell or not entry.Shell.Frame or not entry.Shell.Frame.Parent then
+			local alive = entry.Box and entry.Box.Parent
+			if entry.Shell and (not entry.Shell.Frame or not entry.Shell.Frame.Parent) then
+				alive = false
+			end
+			if not alive then
 				table.remove(self.AnimatedTitles, i)
-			elseif entry.Shell.Frame.Visible then
-				for _, item in ipairs(entry.Chars) do
-					if wavy then
-						local phase = t * wSpeed - item.Index * 0.55
-						local yOff = math.sin(phase) * wAmp
-						local blend = (math.sin(phase) + 1) * 0.5
-						item.Label.Position = UDim2.fromOffset(item.BaseX, math.round(yOff))
-						item.Label.TextColor3 = act:Lerp(acc, blend * 0.35)
-					else
-						item.Label.Position = UDim2.fromOffset(item.BaseX, 0)
-						item.Label.TextColor3 = act
+			else
+				local vis = entry.IsVisible and entry.IsVisible() or (entry.Shell and entry.Shell.Frame and entry.Shell.Frame.Visible)
+				if vis then
+					for _, item in ipairs(entry.Chars) do
+						if wavy then
+							local phase = wavePhaseTime * wSpeed - item.Index * 0.48
+							local yOff = math.sin(phase) * wAmp
+							local blend = (math.sin(phase) + 1) * 0.5
+							item.Label.Position = UDim2.new(0, item.BaseX, 0, yOff)
+							item.Label.TextColor3 = act:Lerp(acc, blend * 0.35)
+						else
+							item.Label.Position = UDim2.new(0, item.BaseX, 0, 0)
+							item.Label.TextColor3 = act
+						end
 					end
 				end
 			end
@@ -9560,7 +9979,7 @@ function Library:StartLoop()
 					local op = self:GetScreenPos(owner)
 					local sc = (self.ScaleObj and self.ScaleObj.Scale) or 1
 					local osz = owner.AbsoluteSize / sc
-					if mCheck.X < op.X or mCheck.X > op.X + osz.X or mCheck.Y < op.Y or mCheck.Y > op.Y + osz.Y then
+					if mCheck.X < op.X - 2 or mCheck.X > op.X + osz.X + 2 or mCheck.Y < op.Y - 2 or mCheck.Y > op.Y + osz.Y + 2 then
 						self._TooltipOwner = nil
 						owner = nil
 					end
@@ -9603,19 +10022,41 @@ function Library:StartLoop()
 
 		local espWin = self.EspPreviewWindow
 		if espWin and espWin.IsOpen then
+			espPhaseTime += dt
 			local st = self.EspPreviewState
+			if st.Box and st.BoxFill and st.BoxFillSpin and espWin._BoxFillGrad then
+				espWin._BoxFillGrad.Rotation = (espWin._BoxFillGrad.Rotation + (st.BoxFillSpinSpeed or 150) * dt * 0.26) % 360
+			end
 			if st.HealthBar or st.HealthText then
-				local pct = 0.12 + 0.88 * ((math.sin(t * 1.45 - 0.6) + 1) * 0.5)
+				local pct = 0.12 + 0.88 * ((math.sin(espPhaseTime * 1.45 - 0.6) + 1) * 0.5)
 				local highC = st.HealthBarColor or Color3.fromRGB(95, 225, 115)
 				local midC = st.HealthBarMidColor or Color3.fromRGB(255, 255, 0)
 				local lowC = st.HealthBarLowColor or Color3.fromRGB(255, 55, 55)
-				local barC = (pct < 0.5) and lowC:Lerp(midC, pct * 2) or midC:Lerp(highC, (pct - 0.5) * 2)
 				if st.HealthBar and espWin._HpFill then
 					espWin._HpFill.Size = UDim2.new(1, -2, pct, -2)
-					espWin._HpFill.BackgroundColor3 = barC
+					if st.HealthGradient and espWin._HpGrad then
+						if st.HealthGradientAnim and (espPhaseTime - (espWin._LastGradStep or 0)) >= 0.033 then
+							espWin._LastGradStep = espPhaseTime
+							local styleKey = string.lower(tostring(st.HealthGradientAnimStyle or "stream"))
+							local fn = PreviewGradFns[styleKey] or PreviewGradFns.stream
+							local isRainbow = (styleKey == "rainbow")
+							local anim = espPhaseTime * (st.HealthGradientAnimSpeed or 1)
+							for k = 1, 4 do
+								local u = PreviewStopU[k]
+								local v = fn(u, anim)
+								local c = isRainbow and Color3.fromHSV(v, 1, 1) or BlendPreview3(lowC, midC, highC, v)
+								PreviewGradStops[k] = ColorSequenceKeypoint.new(u, c)
+							end
+							espWin._HpGrad.Color = ColorSequence.new(PreviewGradStops)
+						end
+					else
+						espWin._HpFill.BackgroundColor3 = BlendPreview3(lowC, midC, highC, pct)
+					end
 				end
 				if st.HealthText and espWin._HpTextLbl then
-					espWin._HpTextLbl.Position = UDim2.new(0, st.HealthBar and -9 or -4, 1 - pct, 0)
+					local thick = math.clamp(math.floor(st.HealthBarThickness or 2), 1, 10)
+					local hOff = math.clamp(math.floor(st.HealthBarOffset or 5), 1, 20)
+					espWin._HpTextLbl.Position = UDim2.new(0, st.HealthBar and -(hOff + thick + 5) or -4, 1 - pct, 0)
 					espWin._HpTextLbl.TextColor3 = st.HealthTextColor or Color3.new(1, 1, 1)
 					local hpInt = math.floor(pct * 100 + 0.5)
 					if espWin._LastHpInt ~= hpInt then
