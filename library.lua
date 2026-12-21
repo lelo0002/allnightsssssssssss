@@ -1,4 +1,4 @@
---25
+--26
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
@@ -1311,6 +1311,32 @@ function Library:SetColor(key, color3)
 	end
 end
 
+-- title gradient per preset: white -> accent. Presets with a white-like accent
+-- get a grey end color so the gradient stays visible.
+Library.PresetGradients = {}
+local GradientEndOverrides = {
+	["void black"] = "6B7280",
+	["ghost white"] = "9CA3AF",
+}
+
+function Library:GetPresetGradient(presetName)
+	local saved = self.PresetGradients[presetName]
+	if saved then
+		return saved[1], saved[2]
+	end
+	local override = GradientEndOverrides[presetName]
+	local finish = override and Color3.fromHex(override) or self.Presets[presetName]["accent"]
+	return Color3.new(1, 1, 1), finish
+end
+
+-- reads the gradient stored in a saved theme file, if it has one
+function Library:ReadThemeGradient(name, decoded)
+	local ok, a, b = pcall(function()
+		return Color3.fromHex(decoded["title start"]), Color3.fromHex(decoded["title end"])
+	end)
+	self.PresetGradients[name] = ok and { a, b } or nil
+end
+
 function Library:SetPreset(presetName)
 	local p = self.Presets[presetName]
 	if not p then
@@ -1319,6 +1345,11 @@ function Library:SetPreset(presetName)
 	self.ThemeSettings.CurrentPreset = presetName
 	for k, v in pairs(p) do
 		self.Theme[k] = v
+	end
+	local settings = self.ThemeSettings
+	settings.TitleGradColorA, settings.TitleGradColorB = self:GetPresetGradient(presetName)
+	if self.SyncTitleGradientPickers then
+		self.SyncTitleGradientPickers()
 	end
 	self:RefreshTheme()
 	if self.SyncThemeColorPickers then
@@ -8697,6 +8728,7 @@ function Library:LoadSavedThemes()
 					local parsed = self:ParseThemeTable(decoded.colors or decoded.Colors or decoded)
 					if parsed then
 						self.Presets[tName] = parsed
+						self:ReadThemeGradient(tName, decoded)
 						if not table.find(self.PresetOrder, tName) then
 							table.insert(self.PresetOrder, tName)
 						end
@@ -8747,6 +8779,9 @@ function Library:SaveTheme(name)
 	for _, key in ipairs(self.ColorKeys) do
 		data[key] = self.Theme[key]:ToHex()
 	end
+	data["title start"] = self.ThemeSettings.TitleGradColorA:ToHex()
+	data["title end"] = self.ThemeSettings.TitleGradColorB:ToHex()
+	self:ReadThemeGradient(name, data)
 	FsWrite(self.Folder .. "/themes/" .. name .. ".json", HttpService:JSONEncode(data))
 	self.Presets[name] = {}
 	for _, key in ipairs(self.ColorKeys) do
@@ -8772,6 +8807,7 @@ function Library:LoadTheme(name)
 			local parsed = self:ParseThemeTable(decoded.colors or decoded.Colors or decoded)
 			if parsed then
 				self.Presets[name] = parsed
+				self:ReadThemeGradient(name, decoded)
 				if not table.find(self.PresetOrder, name) then
 					table.insert(self.PresetOrder, name)
 				end
@@ -8795,6 +8831,7 @@ function Library:DeleteTheme(name)
 	if idx and name ~= "columba (default)" then
 		table.remove(self.PresetOrder, idx)
 		self.Presets[name] = nil
+		self.PresetGradients[name] = nil
 	end
 	if self:GetDefaultThemeName() == name then
 		self:SetDefaultTheme("")
@@ -9838,20 +9875,24 @@ function Library:CreateThemeWindow()
 			self.ThemeSettings.TitleGradStyle = v
 		end,
 	})
-	titleGradDep:ColorPicker({
+	local gradStartPicker = titleGradDep:ColorPicker({
 		Name = "start color",
 		Default = self.ThemeSettings.TitleGradColorA,
 		Callback = function(c)
 			self.ThemeSettings.TitleGradColorA = c
 		end,
 	})
-	titleGradDep:ColorPicker({
+	local gradEndPicker = titleGradDep:ColorPicker({
 		Name = "end color",
 		Default = self.ThemeSettings.TitleGradColorB,
 		Callback = function(c)
 			self.ThemeSettings.TitleGradColorB = c
 		end,
 	})
+	function self.SyncTitleGradientPickers()
+		gradStartPicker:Set(self.ThemeSettings.TitleGradColorA, nil, true)
+		gradEndPicker:Set(self.ThemeSettings.TitleGradColorB, nil, true)
+	end
 	titleGradDep:Slider({
 		Name = "animation speed",
 		Min = 0.1,
