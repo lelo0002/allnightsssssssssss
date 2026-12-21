@@ -1,4 +1,4 @@
---29
+--30
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
@@ -5337,23 +5337,64 @@ function Library:AttachSectionMethods(section, shell)
 			return s
 		end
 
-		if isMulti then
-			if type(opts.Default) == "table" then
-				for k, v in pairs(opts.Default) do
-					if type(k) == "number" then
-						local s = tostring(v)
-						if not multiMap[s] then
-							multiMap[s] = true
-							table.insert(multiList, s)
-						end
-					elseif v == true then
-						local s = tostring(k)
-						if not multiMap[s] then
-							multiMap[s] = true
-							table.insert(multiList, s)
-						end
+		local function resolveMultiOption(rawVal)
+			if rawVal == nil then
+				return nil
+			end
+			if type(rawVal) == "number" and optionsList[rawVal] ~= nil then
+				return optionsList[rawVal]
+			end
+			local s = tostring(rawVal)
+			if table.find(optionsList, s) then
+				return s
+			end
+			local low = string.lower(s)
+			for _, candidate in ipairs(optionsList) do
+				if string.lower(candidate) == low then
+					return candidate
+				end
+			end
+			return s
+		end
+
+		local function applyMultiTable(val)
+			local parsed = {}
+			local seen = {}
+			local function push(raw)
+				local s = resolveMultiOption(raw)
+				if s ~= nil and not seen[s] then
+					seen[s] = true
+					table.insert(parsed, s)
+				end
+			end
+			if type(val) == "table" then
+				local n = #val
+				for i = 1, n do
+					if val[i] ~= nil then
+						push(val[i])
 					end
 				end
+				for k, v in pairs(val) do
+					if type(k) == "number" then
+						if k < 1 or k > n or k % 1 ~= 0 then
+							push(v)
+						end
+					elseif v == true then
+						push(k)
+					end
+				end
+			end
+			table.clear(multiList)
+			table.clear(multiMap)
+			for _, s in ipairs(parsed) do
+				multiMap[s] = true
+				table.insert(multiList, s)
+			end
+		end
+
+		if isMulti then
+			if type(opts.Default) == "table" then
+				applyMultiTable(opts.Default)
 			end
 		else
 			if opts.Default ~= nil then
@@ -5470,25 +5511,7 @@ function Library:AttachSectionMethods(section, shell)
 
 		function ddObj:Set(val, skipCb)
 			if isMulti then
-				table.clear(multiList)
-				table.clear(multiMap)
-				if type(val) == "table" then
-					for k, v in pairs(val) do
-						if type(k) == "number" then
-							local s = tostring(v)
-							if not multiMap[s] then
-								multiMap[s] = true
-								table.insert(multiList, s)
-							end
-						elseif v == true then
-							local s = tostring(k)
-							if not multiMap[s] then
-								multiMap[s] = true
-								table.insert(multiList, s)
-							end
-						end
-					end
-				end
+				applyMultiTable(val)
 				self.Value = isMapValue and multiMap or multiList
 			else
 				selected = val ~= nil and resolveSingleOption(val) or nil
@@ -5666,15 +5689,19 @@ function Library:AttachSectionMethods(section, shell)
 				}, rFrame)
 				Library:RegisterFontTarget(rTxt)
 
+				local isRowHovered = false
 				local function syncRowStyle(hovering)
+					if hovering ~= nil then
+						isRowHovered = hovering
+					end
 					local sel = ddObj:IsSelected(optName)
 					bar.Visible = sel
-					local targetCol = sel and Library.Theme["accent"] or (hovering and Library.Theme["hover text"] or Library.Theme["body text"])
+					local targetCol = sel and Library.Theme["accent"] or (isRowHovered and Library.Theme["hover text"] or Library.Theme["body text"])
 					Library:Tween(rTxt, TweenInfo.new(0.1, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
 						TextColor3 = targetCol,
 					})
 					Library:Tween(rFrame, TweenInfo.new(0.1, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
-						BackgroundTransparency = hovering and 0.65 or 1,
+						BackgroundTransparency = isRowHovered and 0.65 or 1,
 					})
 				end
 
@@ -5691,17 +5718,17 @@ function Library:AttachSectionMethods(section, shell)
 				end)
 				rFrame.MouseButton1Down:Connect(function()
 					if isMulti then
-						if multiMap[optName] then
-							multiMap[optName] = nil
-							local idx = table.find(multiList, optName)
-							if idx then
-								table.remove(multiList, idx)
+						local nextList = {}
+						local removing = multiMap[optName] == true
+						for _, item in ipairs(multiList) do
+							if not (removing and item == optName) then
+								table.insert(nextList, item)
 							end
-						else
-							multiMap[optName] = true
-							table.insert(multiList, optName)
 						end
-						ddObj:Set(multiList)
+						if not removing then
+							table.insert(nextList, optName)
+						end
+						ddObj:Set(nextList)
 					else
 						ddObj:Set(optName)
 						if activePopup then
@@ -5727,7 +5754,7 @@ function Library:AttachSectionMethods(section, shell)
 			local popup = { IsOpen = true }
 			function popup.RefreshRows()
 				for _, rw in ipairs(rowWidgets) do
-					rw.Sync(false)
+					rw.Sync()
 				end
 			end
 
