@@ -1,4 +1,4 @@
----17
+--18
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
@@ -349,7 +349,8 @@ Library.ThemeSettings = {
 	Font = Enum.Font.RobotoMono,
 	TextSize = 12,
 	AccentShine = true,
-	ShineSpeed = 1.65,
+	ShineSpeed = 0.9,
+	ShineRate = 4, -- sweeps per minute
 	FadeSpeed = 1.0,
 	GlowEnabled = true,
 	GlowAmount = 0.25,
@@ -1190,6 +1191,25 @@ function Library:OnUnload(fn)
 	end
 end
 
+function Library:RefreshDepRails()
+	for _, dep in ipairs(self._Dependencies) do
+		if dep and dep._RefreshRail and dep.Outer and dep.Outer.Visible then
+			pcall(dep._RefreshRail)
+		end
+	end
+end
+
+function Library:QueueDepRailRefresh()
+	if self._RailRefreshQueued then
+		return
+	end
+	self._RailRefreshQueued = true
+	task.defer(function()
+		self._RailRefreshQueued = false
+		self:RefreshDepRails()
+	end)
+end
+
 function Library:RefreshAllDependencies()
 	for _, dep in ipairs(self._Dependencies) do
 		if dep and dep.Update then
@@ -1572,24 +1592,23 @@ function Library:ShowTooltip(owner, text)
 			parts.Label.Text = text
 			parts.Label.TextSize = tipSize
 			local maxW = 280
-			local bounds = self:MeasureText(text, tipSize, maxW)
-			local tw, th = math.ceil(bounds.X), math.ceil(bounds.Y)
-			if tw >= maxW - 1 then
-				-- text wrapped: GetTextSize reports the wrap width, not the widest line,
-				-- so binary search the narrowest width that keeps the same line count
-				local lo, hi = 20, maxW
-				while hi - lo > 1 do
-					local mid = math.floor((lo + hi) / 2)
-					if self:MeasureText(text, tipSize, mid).Y <= th then
-						hi = mid
-					else
-						lo = mid
-					end
-				end
-				tw = hi
+			local ok, bounds = pcall(function()
+				local params = Instance.new("GetTextBoundsParams")
+				params.Text = text
+				params.Font = parts.Label.FontFace
+				params.Size = tipSize
+				params.Width = maxW
+				return TextService:GetTextBoundsAsync(params)
+			end)
+			if not ok then
+				bounds = self:MeasureText(text, tipSize, maxW)
 			end
-			local w = math.clamp(tw + 10, 30, maxW + 10)
-			local h = math.max(15, th + 2)
+			if self._TooltipText ~= text then
+				return -- another tooltip took over while the font was loading
+			end
+			-- 15 = borders and label padding (14) + 1px so the last word never wraps
+			local w = math.ceil(bounds.X) + 15
+			local h = math.max(15, math.ceil(bounds.Y) + 2)
 			self._TooltipSize = Vector2.new(w, h)
 			parts.Outer.Size = UDim2.fromOffset(w, h)
 		end
@@ -1713,6 +1732,8 @@ function Library:CreateWindowShell(opts)
 		Gradient = grad,
 		GlowImage = glowImg,
 		Size = size,
+		FitContent = opts.FitContent == true,
+		_DesignHeight = size.Y,
 		IsOpen = opts.DefaultOpen ~= false,
 		_Progress = (opts.DefaultOpen ~= false) and 1 or 0,
 		_BgAlpha = (opts.DefaultOpen ~= false) and 1 or 0,
@@ -1989,7 +2010,16 @@ function Library:CreateWindowShell(opts)
 				local maxW = math.max(minSz.X, math.floor(vp.X - shell._BasePos.X - 8))
 				local maxH = math.max(minSz.Y, math.floor(vp.Y - shell._BasePos.Y - 8))
 				local newW = math.clamp(math.floor(startSz.X + delta.X), minSz.X, maxW)
-				local newH = math.clamp(math.floor(startSz.Y + delta.Y), minSz.Y, maxH)
+				local minH = minSz.Y
+				local fitH = shell.FitContent and shell._FitHeight
+				if fitH then
+					maxH = math.min(maxH, fitH)
+					minH = math.min(minH, maxH)
+				end
+				local newH = math.clamp(math.floor(startSz.Y + delta.Y), minH, maxH)
+				if fitH then
+					shell._UserHeight = newH < fitH and newH or math.huge
+				end
 				shell.Size = Vector2.new(newW, newH)
 				outer.Size = UDim2.fromOffset(newW, newH)
 				if shell.LogoGlyph then
@@ -5463,38 +5493,66 @@ function Library:AttachSectionMethods(section, shell)
 		end)
 
 		local depDepth = (section._DepDepth or 0) + 1
+		local parentIndent = section._DepIndent or 0
 		local indent = depDepth > 1 and 7 or 9
-		local railGradient = Library:Create("UIGradient", { Rotation = 90 }, depRail)
+		Library:SetFadeBase(shell, depRail, "BackgroundTransparency", 0.4)
+
+		-- nested boxes hang off their parent's rail with a small elbow so the
+		-- whole dependency tree reads as one connected line
+		local elbow
 		if depDepth > 1 then
-			-- nested: solid, slightly dimmer rail that overlaps its padding so
-			-- neighbouring/nested rails read as one continuous line
-			depRail.Position = UDim2.fromOffset(2, -1)
-			depRail.Size = UDim2.new(0, 1, 1, 2)
-			Library:SetFadeBase(shell, depRail, "BackgroundTransparency", 0.45)
-		else
-			-- top level: soft fade on both ends
-			depRail.Position = UDim2.fromOffset(2, 0)
-			depRail.Size = UDim2.new(0, 1, 1, 0)
-			local railFade = 0
-			local function updateRailFade()
-				local h = depOuter.AbsoluteSize.Y
-				if h <= 0 then
-					return
-				end
-				local f = math.clamp(math.min(14, h * 0.4) / h, 0.01, 0.49)
-				if f == railFade then
-					return
-				end
-				railFade = f
-				railGradient.Transparency = NumberSequence.new({
-					NumberSequenceKeypoint.new(0, 1),
-					NumberSequenceKeypoint.new(f, 0.3),
-					NumberSequenceKeypoint.new(1 - f, 0.3),
-					NumberSequenceKeypoint.new(1, 1),
-				})
-			end
-			depOuter:GetPropertyChangedSignal("AbsoluteSize"):Connect(updateRailFade)
+			elbow = Library:Create("Frame", {
+				Name = "DependencyElbow",
+				Position = UDim2.fromOffset(3 - parentIndent, 0),
+				Size = UDim2.fromOffset(math.max(1, parentIndent - 1), 1),
+				BorderSizePixel = 0,
+			}, depOuter)
+			Library:RegisterTheme(elbow, "BackgroundColor3", function(t)
+				return t["inner border"]:Lerp(t["accent"], 0.75)
+			end)
+			Library:SetFadeBase(shell, elbow, "BackgroundTransparency", 0.4)
 		end
+
+		-- consecutive visible boxes share one unbroken line: each box stretches its
+		-- rail up over the gap to the box above it. Hidden and empty boxes are skipped.
+		local function refreshRail()
+			local parent = depOuter.Parent
+			if not parent or depOuter.AbsoluteSize.Y <= 0 then
+				return
+			end
+			local order = depOuter.LayoutOrder
+			local above
+			local empties = {}
+			for _, sib in ipairs(parent:GetChildren()) do
+				if sib:IsA("GuiObject") and sib.Visible and sib.LayoutOrder < order then
+					if sib.Name == "DependencyBox" and sib.AbsoluteSize.Y <= 0 then
+						table.insert(empties, sib.LayoutOrder)
+					elseif not above or sib.LayoutOrder > above.LayoutOrder then
+						above = sib
+					end
+				end
+			end
+			local gap = 0
+			local joined = above ~= nil and above.Name == "DependencyBox"
+			if joined then
+				local layout = parent:FindFirstChildOfClass("UIListLayout")
+				local pad = layout and layout.Padding.Offset or 0
+				gap = pad
+				for _, emptyOrder in ipairs(empties) do
+					if emptyOrder > above.LayoutOrder then
+						gap += pad
+					end
+				end
+			end
+			depRail.Position = UDim2.fromOffset(2, -gap)
+			depRail.Size = UDim2.new(0, 1, 1, gap)
+			if elbow then
+				elbow.Visible = not joined
+			end
+		end
+		depOuter:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
+			Library:QueueDepRailRefresh()
+		end)
 
 		local depInner = Library:Create("Frame", {
 			Name = "DependencyContent",
@@ -5518,6 +5576,8 @@ function Library:AttachSectionMethods(section, shell)
 			Dependencies = {},
 			_Order = 0,
 			_DepDepth = depDepth,
+			_DepIndent = indent,
+			_RefreshRail = refreshRail,
 		}
 
 		function depBox:NextOrder()
@@ -5555,6 +5615,7 @@ function Library:AttachSectionMethods(section, shell)
 				end
 			end
 			depOuter.Visible = show
+			Library:QueueDepRailRefresh()
 		end
 
 		function depBox:SetupDependencies(deps)
@@ -5782,6 +5843,39 @@ function Library:CreateTabView(parent, shell, opts)
 		PagesHolder = pagesHolder,
 	}
 
+	local fitQueued = false
+	local function fitWindow()
+		fitQueued = false
+		local tab = view.ActiveTab
+		if not tab or not shell.Frame.Visible then
+			return
+		end
+		local col = tab.Columns.Left
+		local layout = col:FindFirstChildOfClass("UIListLayout")
+		local scale = (Library.ScaleObj and Library.ScaleObj.Scale) or 1
+		local content = layout.AbsoluteContentSize.Y / scale
+		if content <= 0 then
+			return
+		end
+		-- swap the column's visible height for what it actually needs (+8 = its padding)
+		local fitH = math.floor(shell.Size.Y - col.AbsoluteSize.Y / scale + content + 8 + 0.5)
+		shell._FitHeight = fitH
+		local height = math.min(fitH, shell._UserHeight or shell._DesignHeight)
+		if math.abs(height - shell.Size.Y) > 1 then
+			shell.Size = Vector2.new(shell.Size.X, height)
+			shell.Frame.Size = UDim2.fromOffset(shell.Size.X, height)
+		end
+	end
+	local function queueFit()
+		if shell and shell.FitContent and not fitQueued then
+			fitQueued = true
+			task.defer(fitWindow)
+		end
+	end
+	if shell and shell.FitContent then
+		shell.Frame:GetPropertyChangedSignal("Visible"):Connect(queueFit)
+	end
+
 	local function layoutTabButtons()
 		local count = #view.Tabs
 		if count == 0 then
@@ -5830,6 +5924,7 @@ function Library:CreateTabView(parent, shell, opts)
 			end
 		end
 		self.ActiveTab = tab
+		queueFit()
 		if self.OnTabChanged then
 			self.OnTabChanged(tab)
 		end
@@ -5966,6 +6061,12 @@ function Library:CreateTabView(parent, shell, opts)
 
 			columns.Left = leftCol
 			columns.Right = rightCol
+		end
+
+		if shell and shell.FitContent then
+			local col = columns.Left
+			col:FindFirstChildOfClass("UIListLayout"):GetPropertyChangedSignal("AbsoluteContentSize"):Connect(queueFit)
+			col:GetPropertyChangedSignal("AbsoluteSize"):Connect(queueFit)
 		end
 
 		local tabObj = {
@@ -8388,6 +8489,102 @@ function Library:LoadSavedThemes()
 	end
 end
 
+function Library:GetThemeList()
+	local out = {}
+	for _, fname in ipairs(FsList(self.Folder .. "/themes")) do
+		local nm = fname:match("^(.+)%.json$")
+		if nm and nm ~= "" then
+			table.insert(out, nm)
+		end
+	end
+	table.sort(out)
+	return out
+end
+
+function Library:GetDefaultThemeName()
+	local raw = FsRead(self.Folder .. "/themes/default.txt")
+	if raw and raw ~= "" then
+		local t = raw:gsub("^%s+", ""):gsub("%s+$", "")
+		if t ~= "" then
+			return t
+		end
+	end
+	return "none"
+end
+
+function Library:SetDefaultTheme(name)
+	FsMakeDir(self.Folder .. "/themes")
+	FsWrite(self.Folder .. "/themes/default.txt", tostring(name or ""))
+	return true
+end
+
+function Library:SaveTheme(name)
+	name = tostring(name or ""):gsub("[%s/\\]+", "_")
+	if name == "" or name == "default" then
+		self:Notify({ Title = self.Name, Description = "enter a theme name", Duration = 2.5 })
+		return nil
+	end
+	FsMakeDir(self.Folder .. "/themes")
+	local data = {}
+	for _, key in ipairs(self.ColorKeys) do
+		data[key] = self.Theme[key]:ToHex()
+	end
+	FsWrite(self.Folder .. "/themes/" .. name .. ".json", HttpService:JSONEncode(data))
+	self.Presets[name] = {}
+	for _, key in ipairs(self.ColorKeys) do
+		self.Presets[name][key] = self.Theme[key]
+	end
+	if not table.find(self.PresetOrder, name) then
+		table.insert(self.PresetOrder, name)
+	end
+	self.ThemeSettings.CurrentPreset = name
+	self:Notify({ Title = self.Name, Description = "saved theme: " .. name, Duration = 2.5 })
+	return name
+end
+
+function Library:LoadTheme(name)
+	name = tostring(name or ""):gsub("[%s/\\]+", "_")
+	if name == "" then
+		return false
+	end
+	local raw = FsRead(self.Folder .. "/themes/" .. name .. ".json")
+	if raw then
+		local ok, decoded = pcall(HttpService.JSONDecode, HttpService, raw)
+		if ok and type(decoded) == "table" then
+			local parsed = self:ParseThemeTable(decoded.colors or decoded.Colors or decoded)
+			if parsed then
+				self.Presets[name] = parsed
+				if not table.find(self.PresetOrder, name) then
+					table.insert(self.PresetOrder, name)
+				end
+				self:SetPreset(name)
+				self:Notify({ Title = self.Name, Description = "loaded theme: " .. name, Duration = 2.5 })
+				return true
+			end
+		end
+	end
+	self:Notify({ Title = self.Name, Description = "theme not found: " .. name, Duration = 2.5 })
+	return false
+end
+
+function Library:DeleteTheme(name)
+	name = tostring(name or ""):gsub("[%s/\\]+", "_")
+	if name == "" or name == "default" then
+		return false
+	end
+	FsDelete(self.Folder .. "/themes/" .. name .. ".json")
+	local idx = table.find(self.PresetOrder, name)
+	if idx and name ~= "columba (default)" then
+		table.remove(self.PresetOrder, idx)
+		self.Presets[name] = nil
+	end
+	if self:GetDefaultThemeName() == name then
+		self:SetDefaultTheme("")
+	end
+	self:Notify({ Title = self.Name, Description = "deleted theme: " .. name, Duration = 2.5 })
+	return true
+end
+
 function Library:LoadDefaultTheme()
 	self:LoadSavedThemes()
 	local defRaw = FsRead(self.Folder .. "/themes/default.txt")
@@ -9042,13 +9239,14 @@ function Library:CreateThemeWindow()
 	local vp = self:GetViewportSize()
 	local shell = self:CreateWindowShell({
 		Name = "ThemeManagerWindow",
+		FitContent = true,
 		Title = "theme",
-		Size = Vector2.new(294, 480),
+		Size = Vector2.new(330, 480),
 		Position = Vector2.new(math.max(16, math.floor(vp.X * 0.5 - 624)), math.max(58, GuiInset + 48)),
 		DefaultOpen = false,
 		Tabbed = true,
 		Resizable = true,
-		MinSize = Vector2.new(260, 320),
+		MinSize = Vector2.new(300, 320),
 		ZIndex = 14,
 		OnStateChanged = function(open)
 			if self.DeckSyncState then
@@ -9064,6 +9262,7 @@ function Library:CreateThemeWindow()
 	local panelsTab = tabView:AddTab("panels")
 	local effectsTab = tabView:AddTab("effects")
 	local backdropTab = tabView:AddTab("backdrop")
+	local themesTab = tabView:AddTab("themes")
 
 	local colorsSec = colorsTab:Section({ Name = "colors" })
 	colorsSec.Layout.Padding = UDim.new(0, 2)
@@ -9088,6 +9287,7 @@ function Library:CreateThemeWindow()
 	end
 
 	self:LoadSavedThemes()
+	local themeList
 	local presetDropdown = colorsSec:Dropdown({
 		Name = "preset",
 		Options = self.PresetOrder,
@@ -9107,69 +9307,109 @@ function Library:CreateThemeWindow()
 		presetDropdown:Refresh(self.PresetOrder, true)
 	end
 
-	local themeNameBox = colorsSec:Textbox({
-		Name = "custom theme name",
-		Placeholder = "theme name...",
+	-- ---------- themes tab (same layout as the config dock) ----------
+	local tsec = themesTab:Section({ Name = "Theme Configuration" })
+	local defaultThemeLbl
+	local function syncDefaultThemeLabel()
+		if defaultThemeLbl then
+			defaultThemeLbl:Set("default theme: " .. self:GetDefaultThemeName())
+		end
+	end
+	local function listThemeNames()
+		local out = self:GetThemeList()
+		if #out == 0 then
+			table.insert(out, "default")
+		end
+		return out
+	end
+	local function refreshThemeUi(selectName)
+		self.RefreshThemePresetList()
+		themeList:SetOptions(listThemeNames())
+		if selectName then
+			themeList:Set(selectName, true)
+		end
+		syncDefaultThemeLabel()
+	end
+
+	themeList = tsec:List({
+		Name = "Themes",
+		Options = listThemeNames(),
+		Default = listThemeNames()[1] or "default",
+		Height = 90,
+	})
+	local themeNameBox = tsec:Textbox({
+		Name = "Theme Name",
+		Placeholder = "name...",
 		Callback = function()
 		end,
 	})
 
-	colorsSec:Button({
-		Name = "save",
+	tsec:Button({
+		Name = "Save",
 		Callback = function()
-			local customName = tostring(themeNameBox:Get() or ""):gsub("[%s/\\]+", "_")
-			local targetName = customName ~= "" and customName or (self.ThemeSettings.CurrentPreset or "custom")
-			local data = {}
-			for _, key in ipairs(self.ColorKeys) do
-				data[key] = self.Theme[key]:ToHex()
+			local target = themeNameBox:Get()
+			if target == "" then
+				target = themeList:Get()
 			end
-			data.AccentColor = self.Theme["accent"]:ToHex()
-			data.FontColor = self.Theme["active text"]:ToHex()
-			data.MainColor = self.Theme["container top"]:ToHex()
-			data.BackgroundColor = self.Theme["child bottom"]:ToHex()
-			data.OutlineColor = self.Theme["inner border"]:ToHex()
-			FsWrite(self.Folder .. "/themes/" .. targetName .. ".json", HttpService:JSONEncode(data))
-			FsWrite(self.Folder .. "/themes/default.txt", targetName)
-			self.Presets[targetName] = {}
-			for _, key in ipairs(self.ColorKeys) do
-				self.Presets[targetName][key] = self.Theme[key]
+			local saved = self:SaveTheme(target)
+			if saved then
+				refreshThemeUi(saved)
 			end
-			if not table.find(self.PresetOrder, targetName) then
-				table.insert(self.PresetOrder, targetName)
-			end
-			self.ThemeSettings.CurrentPreset = targetName
-			self.RefreshThemePresetList()
-			presetDropdown:Set(targetName, true)
-			self:Notify({ Title = self.Name, Description = "saved theme: " .. targetName, Duration = 2.5 })
 		end,
 	}):Button({
-		Name = "load",
+		Name = "Load",
 		Callback = function()
-			local targetName = tostring(themeNameBox:Get() or ""):gsub("[%s/\\]+", "_")
-			if targetName == "" then
-				targetName = tostring(presetDropdown:Get() or self.ThemeSettings.CurrentPreset or "custom")
+			local target = themeList:Get()
+			if target == "" then
+				target = themeNameBox:Get()
 			end
-			local path = self.Folder .. "/themes/" .. targetName .. ".json"
-			local raw = FsRead(path)
-			if raw then
-				local ok, parsedTbl = pcall(HttpService.JSONDecode, HttpService, raw)
-				if ok and type(parsedTbl) == "table" then
-					local parsed = self:ParseThemeTable(parsedTbl.colors or parsedTbl.Colors or parsedTbl)
-					if parsed then
-						for _, key in ipairs(self.ColorKeys) do
-							self.Theme[key] = parsed[key]
-						end
-						self.ThemeSettings.CurrentPreset = targetName
-						self:RefreshTheme()
-						self.SyncThemeColorPickers()
-						self:Notify({ Title = self.Name, Description = "loaded saved theme: " .. targetName, Duration = 2.5 })
-						return
-					end
-				end
+			if self:LoadTheme(target) then
+				presetDropdown:Set(self.ThemeSettings.CurrentPreset, true)
 			end
-			self:SetPreset(presetDropdown:Get())
-			self:Notify({ Title = self.Name, Description = "applied preset: " .. tostring(presetDropdown:Get()), Duration = 2.5 })
 		end,
+	})
+
+	tsec:Button({
+		Name = "Delete",
+		Confirm = true,
+		Callback = function()
+			local target = themeList:Get()
+			if self:DeleteTheme(target) then
+				refreshThemeUi()
+			end
+		end,
+	}):Button({
+		Name = "Refresh",
+		Callback = function()
+			refreshThemeUi()
+			self:Notify({ Title = self.Name, Description = "refreshed themes", Duration = 2 })
+		end,
+	})
+
+	tsec:Button({
+		Name = "Set As Auto Load",
+		Callback = function()
+			local target = themeList:Get()
+			if table.find(self:GetThemeList(), target) and self:SetDefaultTheme(target) then
+				syncDefaultThemeLabel()
+				self:Notify({ Title = self.Name, Description = "auto-load theme: " .. target, Duration = 2.5 })
+			end
+		end,
+	})
+
+	tsec:Button({
+		Name = "Remove Auto Load",
+		Confirm = true,
+		Callback = function()
+			self:SetDefaultTheme("")
+			syncDefaultThemeLabel()
+			self:Notify({ Title = self.Name, Description = "theme auto-load cleared", Duration = 2.5 })
+		end,
+	})
+
+	defaultThemeLbl = tsec:Label({
+		Name = "default theme: " .. self:GetDefaultThemeName(),
+		ColorKey = "body text",
 	})
 
 	local panelsSec = panelsTab:Section({ Name = "panels" })
@@ -9224,13 +9464,24 @@ function Library:CreateThemeWindow()
 	})
 	effectsSec:Slider({
 		Name = "shine speed",
-		Min = 0.5,
+		Min = 0.2,
 		Max = 4.0,
 		Default = self.ThemeSettings.ShineSpeed,
 		Decimals = 2,
 		Suffix = "x",
 		Callback = function(v)
 			self.ThemeSettings.ShineSpeed = v
+		end,
+	})
+	effectsSec:Slider({
+		Name = "shine rate",
+		Min = 1,
+		Max = 20,
+		Default = self.ThemeSettings.ShineRate,
+		Decimals = 0,
+		Suffix = "/min",
+		Callback = function(v)
+			self.ThemeSettings.ShineRate = v
 		end,
 	})
 	effectsSec:Toggle({
@@ -9698,6 +9949,7 @@ function Library:CreateConfigWindow()
 	local vp = self:GetViewportSize()
 	local shell = self:CreateWindowShell({
 		Name = "ConfigManagerWindow",
+		FitContent = true,
 		Title = "config",
 		Size = Vector2.new(274, 384),
 		Position = Vector2.new(math.min(vp.X - 290, math.floor(vp.X * 0.5 + 328)), math.max(58, GuiInset + 48)),
@@ -9869,6 +10121,7 @@ function Library:CreatePlayersWindow()
 	local vp = self:GetViewportSize()
 	local shell = self:CreateWindowShell({
 		Name = "PlayerListWindow",
+		FitContent = true,
 		Title = "players",
 		Size = Vector2.new(290, 386),
 		Position = Vector2.new(math.min(vp.X - 306, math.floor(vp.X * 0.5 + 328)), math.max(58, GuiInset + 48)),
@@ -10561,6 +10814,7 @@ function Library:CreateCloudWindow()
 	local vp = self:GetViewportSize()
 	local shell = self:CreateWindowShell({
 		Name = "CloudWindow",
+		FitContent = true,
 		Title = "cloud",
 		Size = Vector2.new(334, 416),
 		Position = Vector2.new(math.min(vp.X - 348, math.floor(vp.X * 0.5 + 328)), math.max(58, GuiInset + 48)),
@@ -11191,7 +11445,8 @@ function Library:StartLoop()
 	end
 	self._LoopStarted = true
 	local beamX = nil
-	local shineCooldown = 0
+	local shineActive = false
+	local lastSweep = -math.huge
 	local rainbowHue = 0
 	local espPhaseTime = 0.85
 	local wavePhaseTime = 0
@@ -11290,14 +11545,18 @@ function Library:StartLoop()
 				if beamX == nil then
 					beamX = startEdge
 				end
-				if shineCooldown > 0 then
-					shineCooldown -= dt
+				local rate = math.max(1, self.ThemeSettings.ShineRate or 4)
+				if not shineActive then
+					beamX = startEdge
+					if t - lastSweep >= 60 / rate then
+						shineActive = true
+						lastSweep = t
+					end
 				else
-					local speed = (self.ThemeSettings.ShineSpeed or 1.65) * 680
-					beamX += dt * speed
+					beamX += dt * (self.ThemeSettings.ShineSpeed or 0.9) * 680
 					if beamX >= endEdge then
 						beamX = startEdge
-						shineCooldown = 0.65
+						shineActive = false
 					end
 				end
 				for _, line in ipairs(visibleLines) do
