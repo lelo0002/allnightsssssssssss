@@ -1,4 +1,4 @@
---28
+--29
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
@@ -2200,8 +2200,8 @@ function Library:CreateWindowShell(opts)
 	if opts.OnClose then
 		closeBtn = self:Create("TextButton", {
 			Name = "CloseButton",
-			AnchorPoint = Vector2.new(0, 0.5),
-			Position = UDim2.new(0, 6, 0.5, 0),
+			AnchorPoint = Vector2.new(1, 0.5),
+			Position = UDim2.new(1, opts.OnSearch and -26 or -8, 0.5, 0),
 			Size = UDim2.fromOffset(12, 12),
 			BackgroundTransparency = 1,
 			Text = "",
@@ -2273,7 +2273,7 @@ function Library:CreateWindowShell(opts)
 		end
 	end
 
-	local titleX = opts.OnClose and 22 or 8
+	local titleX = 8
 	local titleStr = opts.Title or "columba.cc"
 	local titleLabel
 	if opts.AnimatedTitle then
@@ -2321,9 +2321,13 @@ function Library:CreateWindowShell(opts)
 		self:RegisterFade(shell, rightLabel, "content")
 	end
 
+	if rightLabel and opts.OnClose and not opts.OnSearch then
+		rightLabel.Position = UDim2.new(1, -26, 0, 0)
+	end
+
 	if opts.OnSearch then
 		if rightLabel then
-			rightLabel.Position = UDim2.new(1, -28, 0, 0)
+			rightLabel.Position = UDim2.new(1, opts.OnClose and -44 or -28, 0, 0)
 		end
 		local searchBtn = self:Create("TextButton", {
 			Name = "SearchButton",
