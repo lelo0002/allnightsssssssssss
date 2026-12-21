@@ -1,4 +1,4 @@
---19
+--20
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
@@ -11193,7 +11193,7 @@ function Library:CreateKeybindList()
 		Name = "KeybindListWindow",
 		Title = "keybinds",
 		Size = Vector2.new(width, 72),
-		Position = Vector2.new(0, 0), -- placed by refreshList
+		Position = Vector2.new(16, 0), -- placed by refreshList
 		DefaultOpen = self.ThemeSettings.KeybindListVisible,
 		ZIndex = 15,
 	})
@@ -11284,8 +11284,8 @@ function Library:CreateKeybindList()
 		shell.Frame.Size = UDim2.fromOffset(width, newH)
 		if not shell._Dragged then
 			local vp = self:GetViewportSize()
-			-- 110px up from the bottom leaves room for bottom notifications
-			local pos = Vector2.new(math.floor((vp.X - width) * 0.5), math.floor(vp.Y - 110 - newH))
+			-- middle of the left edge, staying centered as the list changes height
+			local pos = Vector2.new(16, math.floor((vp.Y - newH) * 0.5))
 			shell._BasePos = pos
 			shell.Frame.Position = UDim2.fromOffset(pos.X, pos.Y)
 		end
