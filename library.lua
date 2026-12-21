@@ -1,4 +1,4 @@
---27
+--28
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
@@ -11,7 +11,7 @@ local Lighting = game:GetService("Lighting")
 
 local LocalPlayer = Players.LocalPlayer
 if not LPH_OBFUSCATED then
-	loadstring("function LPH_NO_VIRTUALIZE(f) return f end")()
+	loadstring("function LPH_NO_VIRTUALIZE(f) return f end function LPH_JIT(f) return f end function LPH_JIT_MAX(f) return f end function LPH_NO_UPVALUES(f) return f end")()
 end
 
 while not LocalPlayer do
@@ -62,6 +62,9 @@ local Library = {
 	_CloudLoadedOnce = false,
 	_Dependencies = {},
 	_ActiveSliderLerps = {},
+	_ActiveDrag = nil,
+	_PendingDragShell = nil,
+	_NotifFades = {},
 	OnUnloadCallbacks = {},
 	Registry = {},
 	RegistryMap = {},
@@ -362,7 +365,7 @@ Library.ThemeSettings = {
 	ShowUntoggledKeybinds = true,
 	ModListVisible = false,
 	WavyWatermark = true,
-	WaveSpeed = 5,
+	WaveSpeed = 3.2,
 	WaveAmplitude = 3.5,
 	TitleGradient = true,
 	TitleGradStyle = "flow",
@@ -757,48 +760,98 @@ function Library:GapSequence(W, x1, x2)
 	})
 end
 
-function Library:RegisterFade(panel, obj, role)
+Library.RegisterFade = LPH_NO_VIRTUALIZE(function(self, panel, obj, role)
 	if not panel or not obj then
 		return
 	end
-	panel._FadeMap = panel._FadeMap or {}
-	if panel._FadeMap[obj] then
+	local map = panel._FadeMap
+	if not map then
+		map = {}
+		panel._FadeMap = map
+	end
+	if map[obj] then
 		return
 	end
 	local props = {}
+	local ap, ab, al = {}, {}, {}
+	local an = 0
 	if obj:IsA("GuiObject") then
-		props.BackgroundTransparency = obj.BackgroundTransparency
+		local v = obj.BackgroundTransparency
+		props.BackgroundTransparency = v
+		if v < 0.999 then
+			an += 1; ap[an] = "BackgroundTransparency"; ab[an] = v
+		end
 	end
 	if obj:IsA("TextLabel") or obj:IsA("TextButton") or obj:IsA("TextBox") then
-		props.TextTransparency = obj.TextTransparency
-		props.TextStrokeTransparency = obj.TextStrokeTransparency
+		local v1 = obj.TextTransparency
+		props.TextTransparency = v1
+		if v1 < 0.999 then
+			an += 1; ap[an] = "TextTransparency"; ab[an] = v1
+		end
+		local v2 = obj.TextStrokeTransparency
+		props.TextStrokeTransparency = v2
+		if v2 < 0.999 then
+			an += 1; ap[an] = "TextStrokeTransparency"; ab[an] = v2
+		end
 	end
 	if obj:IsA("ImageLabel") or obj:IsA("ImageButton") or obj:IsA("ViewportFrame") then
-		props.ImageTransparency = obj.ImageTransparency
+		local v = obj.ImageTransparency
+		props.ImageTransparency = v
+		if v < 0.999 then
+			an += 1; ap[an] = "ImageTransparency"; ab[an] = v
+		end
 	end
 	if obj:IsA("ScrollingFrame") then
-		props.ScrollBarImageTransparency = obj.ScrollBarImageTransparency
+		local v = obj.ScrollBarImageTransparency
+		props.ScrollBarImageTransparency = v
+		if v < 0.999 then
+			an += 1; ap[an] = "ScrollBarImageTransparency"; ab[an] = v
+		end
 	end
 	if obj:IsA("UIStroke") then
-		props.Transparency = obj.Transparency
+		local v = obj.Transparency
+		props.Transparency = v
+		if v < 0.999 then
+			an += 1; ap[an] = "Transparency"; ab[an] = v
+		end
 	end
 	if not next(props) then
 		return
 	end
+	local rName = role or "content"
+	local rc = (rName == "bg") and 1 or ((rName == "well") and 2 or ((rName == "logo") and 3 or 4))
 	local record = {
 		Object = obj,
-		Role = role or "content",
+		Role = rName,
 		Props = props,
+		_RC = rc,
+		_AP = ap,
+		_AB = ab,
+		_AL = al,
+		_AN = an,
+		_ListIdx = nil,
 	}
-	panel._FadeMap[obj] = record
-	table.insert(panel._FadeList, record)
-	local alpha = (record.Role == "bg") and panel._BgAlpha or ((record.Role == "well") and (panel._WellAlpha or panel._BgAlpha) or ((record.Role == "logo") and panel._LogoAlpha or panel._ContentAlpha))
-	for prop, base in pairs(props) do
-		obj[prop] = math.clamp(1 - (1 - base) * alpha, 0, 1)
+	map[obj] = record
+	if an > 0 then
+		local list = panel._FadeList
+		local idx = #list + 1
+		list[idx] = record
+		record._ListIdx = idx
+		local alpha = (rc == 1) and panel._BgAlpha or ((rc == 2) and (panel._WellAlpha or panel._BgAlpha) or ((rc == 3) and panel._LogoAlpha or panel._ContentAlpha))
+		for j = 1, an do
+			local base = ab[j]
+			if alpha >= 0.999 then
+				al[j] = base
+			else
+				local val = (alpha <= 0.001) and 1 or math.clamp(1 - (1 - base) * alpha, 0, 1)
+				al[j] = val
+				obj[ap[j]] = val
+			end
+		end
 	end
-end
+end)
 
-function Library:SetFadeBase(panel, obj, prop, newBase)
+Library.SetFadeBase = LPH_NO_VIRTUALIZE(function(self, panel, obj, prop, newBase)
 	if not obj then
 		return
 	end
@@ -813,9 +866,64 @@ function Library:SetFadeBase(panel, obj, prop, newBase)
 		return
 	end
 	rec.Props[prop] = newBase
-	local alpha = (rec.Role == "bg") and panel._BgAlpha or ((rec.Role == "well") and (panel._WellAlpha or panel._BgAlpha) or ((rec.Role == "logo") and panel._LogoAlpha or panel._ContentAlpha))
-	obj[prop] = math.clamp(1 - (1 - newBase) * alpha, 0, 1)
-end
+	local ap, ab, al = rec._AP, rec._AB, rec._AL
+	local an = rec._AN
+	local found = nil
+	for j = 1, an do
+		if ap[j] == prop then
+			found = j
+			break
+		end
+	end
+	local rc = rec._RC
+	local alpha = (rc == 1) and panel._BgAlpha or ((rc == 2) and (panel._WellAlpha or panel._BgAlpha) or ((rc == 3) and panel._LogoAlpha or panel._ContentAlpha))
+	if found then
+		if newBase >= 0.999 then
+			if found ~= an then
+				ap[found] = ap[an]
+				ab[found] = ab[an]
+				al[found] = al[an]
+			end
+			ap[an] = nil; ab[an] = nil; al[an] = nil
+			an -= 1
+			rec._AN = an
+			obj[prop] = 1
+			if an == 0 and rec._ListIdx then
+				local list = panel._FadeList
+				local idx = rec._ListIdx
+				local last = #list
+				local tail = list[last]
+				list[idx] = tail
+				if tail and idx ~= last then
+					tail._ListIdx = idx
+				end
+				list[last] = nil
+				rec._ListIdx = nil
+			end
+		else
+			ab[found] = newBase
+			local val = (alpha >= 0.999) and newBase or ((alpha <= 0.001) and 1 or math.clamp(1 - (1 - newBase) * alpha, 0, 1))
+			al[found] = val
+			obj[prop] = val
+		end
+	elseif newBase < 0.999 then
+		an += 1
+		rec._AN = an
+		ap[an] = prop
+		ab[an] = newBase
+		local val = (alpha >= 0.999) and newBase or ((alpha <= 0.001) and 1 or math.clamp(1 - (1 - newBase) * alpha, 0, 1))
+		al[an] = val
+		obj[prop] = val
+		if not rec._ListIdx then
+			local list = panel._FadeList
+			local idx = #list + 1
+			list[idx] = rec
+			rec._ListIdx = idx
+		end
+	else
+		obj[prop] = newBase
+	end
+end)
 
 -- records that are actually on screen, so hidden tabs aren't rewritten every frame
 Library.CollectVisibleFades = LPH_NO_VIRTUALIZE(function(self, panel)
@@ -832,32 +940,83 @@ Library.CollectVisibleFades = LPH_NO_VIRTUALIZE(function(self, panel)
 		return known
 	end
 	local out = {}
+	local n = 0
 	for _, rec in ipairs(panel._FadeList) do
-		if visible(rec.Object) then
-			table.insert(out, rec)
+		if rec._AN > 0 and visible(rec.Object) then
+			n += 1
+			out[n] = rec
 		end
 	end
 	return out
 end)
 
+Library.SyncContainerFades = LPH_NO_VIRTUALIZE(function(self, panel, container)
+	if not panel or not container or not panel._FadeMap then
+		return
+	end
+	local map = panel._FadeMap
+	local bgAlpha = panel._BgAlpha or 1
+	local wellAlpha = panel._WellAlpha or bgAlpha
+	local contentAlpha = panel._ContentAlpha or 1
+	local logoAlpha = panel._LogoAlpha or 0
+	local descs = container:GetDescendants()
+	for i = 1, #descs do
+		local rec = map[descs[i]]
+		if rec and rec._AN > 0 then
+			local rc = rec._RC
+			local a = (rc == 1) and bgAlpha or ((rc == 2) and wellAlpha or ((rc == 3) and logoAlpha or contentAlpha))
+			local ap, ab, al = rec._AP, rec._AB, rec._AL
+			local obj = rec.Object
+			for j = 1, rec._AN do
+				local base = ab[j]
+				local val = (a >= 0.999) and base or ((a <= 0.001) and 1 or math.clamp(1 - (1 - base) * a, 0, 1))
+				if al[j] == nil or math.abs(al[j] - val) > 0.0005 then
+					al[j] = val
+					obj[ap[j]] = val
+				end
+			end
+		end
+	end
+end)
+
 Library.ApplyPanelAlpha = LPH_NO_VIRTUALIZE(function(self, panel, bgAlpha, contentAlpha, logoAlpha, wellAlpha, subset)
+	local wAlpha = wellAlpha ~= nil and wellAlpha or bgAlpha
+	local lAlpha = logoAlpha or 0
 	panel._BgAlpha = bgAlpha
-	panel._WellAlpha = wellAlpha ~= nil and wellAlpha or bgAlpha
+	panel._WellAlpha = wAlpha
 	panel._ContentAlpha = contentAlpha
-	panel._LogoAlpha = logoAlpha or 0
+	panel._LogoAlpha = lAlpha
 	local list = subset or panel._FadeList
+	local map = panel._FadeMap
 	for i = #list, 1, -1 do
 		local rec = list[i]
 		local obj = rec.Object
 		if not obj or not obj.Parent then
-			if obj and not subset then
-				panel._FadeMap[obj] = nil
+			if obj and not subset and map then
+				map[obj] = nil
 			end
-			table.remove(list, i)
+			local last = #list
+			local tail = list[last]
+			list[i] = tail
+			if not subset then
+				if tail and i ~= last then
+					tail._ListIdx = i
+				end
+				rec._ListIdx = nil
+			end
+			list[last] = nil
 		else
-			local a = (rec.Role == "bg") and bgAlpha or ((rec.Role == "well") and panel._WellAlpha or ((rec.Role == "logo") and panel._LogoAlpha or contentAlpha))
-			for prop, base in pairs(rec.Props) do
-				obj[prop] = math.clamp(1 - (1 - base) * a, 0, 1)
+			local rc = rec._RC
+			local a = (rc == 1) and bgAlpha or ((rc == 2) and wAlpha or ((rc == 3) and lAlpha or contentAlpha))
+			local ap, ab, al = rec._AP, rec._AB, rec._AL
+			for j = 1, rec._AN do
+				local base = ab[j]
+				local val = (a >= 0.999) and base or ((a <= 0.001) and 1 or math.clamp(1 - (1 - base) * a, 0, 1))
+				local prev = al[j]
+				if prev == nil or math.abs(prev - val) > 0.0005 then
+					al[j] = val
+					obj[ap[j]] = val
+				end
 			end
 		end
 	end
@@ -869,6 +1028,7 @@ function Library:CreateLogoGlyph(parent, opts)
 	local slotH = opts.Height or opts.Size or 20
 	local textSize = opts.TextSize or 18
 	local z = opts.ZIndex or 4
+	local glyphFont = opts.Font or Enum.Font.GothamBlack
 
 	local holder = self:Create("Frame", {
 		Name = opts.Name or "LogoGlyph",
@@ -886,7 +1046,7 @@ function Library:CreateLogoGlyph(parent, opts)
 		Size = UDim2.fromScale(1, 1),
 		BackgroundTransparency = 1,
 		Text = opts.Letter or "C",
-		Font = Enum.Font.Michroma,
+		Font = glyphFont,
 		TextSize = textSize,
 		TextColor3 = Color3.new(0, 0, 0),
 		TextTransparency = opts.InitialTransparency or 0.45,
@@ -901,7 +1061,7 @@ function Library:CreateLogoGlyph(parent, opts)
 		Size = UDim2.fromScale(1, 1),
 		BackgroundTransparency = 1,
 		Text = opts.Letter or "C",
-		Font = Enum.Font.Michroma,
+		Font = glyphFont,
 		TextSize = textSize,
 		TextColor3 = Color3.new(1, 1, 1),
 		TextTransparency = opts.InitialTransparency or 0,
@@ -1257,9 +1417,11 @@ function Library:SetGlowAmount(val)
 	self.GlowAmount = n
 	self.ThemeSettings.GlowAmount = n
 	self.ThemeSettings.GlowEnabled = (n > 0.001)
+	local glowActive = self.ThemeSettings.GlowEnabled and (n > 0.001)
 	for _, win in ipairs(self.Windows) do
 		if win.GlowImage then
-			self:SetFadeBase(win, win.GlowImage, "ImageTransparency", self.ThemeSettings.GlowEnabled and (1 - n) or 1)
+			win.GlowImage.Visible = glowActive
+			self:SetFadeBase(win, win.GlowImage, "ImageTransparency", glowActive and (1 - n) or 1)
 		end
 	end
 end
@@ -1434,6 +1596,15 @@ function Library:SetNotifySide(side)
 		self.Options["_NotifySide"]:Set(s, true)
 	end
 	self:RepositionNotifications()
+end
+
+function Library:BeginDrag(onMove, onEnd)
+	if self._ActiveDrag and self._ActiveDrag.OnEnd then
+		local prevEnd = self._ActiveDrag.OnEnd
+		self._ActiveDrag = nil
+		pcall(prevEnd)
+	end
+	self._ActiveDrag = { OnMove = onMove, OnEnd = onEnd }
 end
 
 function Library:InitRoot()
@@ -1642,6 +1813,23 @@ function Library:InitRoot()
 		end
 	end)
 
+	self:AddConnection(UserInputService.InputChanged, LPH_NO_VIRTUALIZE(function(input)
+		local drag = self._ActiveDrag
+		if drag and input.UserInputType == Enum.UserInputType.MouseMovement and drag.OnMove then
+			drag.OnMove(input)
+		end
+	end))
+
+	self:AddConnection(UserInputService.InputEnded, LPH_NO_VIRTUALIZE(function(input)
+		local drag = self._ActiveDrag
+		if drag and input.UserInputType == Enum.UserInputType.MouseButton1 then
+			self._ActiveDrag = nil
+			if drag.OnEnd then
+				drag.OnEnd(input)
+			end
+		end
+	end))
+
 	return gui
 end
 
@@ -1762,21 +1950,8 @@ function Library:BindTooltip(guiObj, initialText, objRef)
 		return
 	end
 	local curText = (type(initialText) == "string" and initialText ~= "") and initialText or nil
-	if objRef then
-		objRef._TooltipText = curText
-		function objRef:SetTooltip(newText)
-			curText = (type(newText) == "string" and newText ~= "") and newText or nil
-			self._TooltipText = curText
-			if Library._TooltipOwner == guiObj then
-				if curText then
-					Library:ShowTooltip(guiObj, curText)
-				else
-					Library:HideTooltip(guiObj)
-				end
-			end
-		end
-	end
-	local wired = setmetatable({}, { __mode = "k" })
+	local isWired = false
+	local wired = nil
 	local function wireTarget(target)
 		if not target or not target:IsA("GuiObject") or wired[target] then
 			return
@@ -1800,17 +1975,44 @@ function Library:BindTooltip(guiObj, initialText, objRef)
 			end
 		end)
 	end
-	wireTarget(guiObj)
-	for _, desc in ipairs(guiObj:GetDescendants()) do
-		if desc:IsA("GuiButton") or desc:IsA("TextBox") or desc:IsA("TextLabel") then
-			wireTarget(desc)
+	local function wireAll()
+		if isWired then
+			return
+		end
+		isWired = true
+		wired = setmetatable({}, { __mode = "k" })
+		wireTarget(guiObj)
+		for _, desc in ipairs(guiObj:GetDescendants()) do
+			if desc:IsA("GuiButton") or desc:IsA("TextBox") or desc:IsA("TextLabel") then
+				wireTarget(desc)
+			end
+		end
+		guiObj.DescendantAdded:Connect(function(desc)
+			if desc:IsA("GuiButton") or desc:IsA("TextBox") or desc:IsA("TextLabel") then
+				wireTarget(desc)
+			end
+		end)
+	end
+	if objRef then
+		objRef._TooltipText = curText
+		function objRef:SetTooltip(newText)
+			curText = (type(newText) == "string" and newText ~= "") and newText or nil
+			self._TooltipText = curText
+			if curText then
+				wireAll()
+			end
+			if Library._TooltipOwner == guiObj then
+				if curText then
+					Library:ShowTooltip(guiObj, curText)
+				else
+					Library:HideTooltip(guiObj)
+				end
+			end
 		end
 	end
-	guiObj.DescendantAdded:Connect(function(desc)
-		if desc:IsA("GuiButton") or desc:IsA("TextBox") or desc:IsA("TextLabel") then
-			wireTarget(desc)
-		end
-	end)
+	if curText then
+		wireAll()
+	end
 end
 
 function Library:CloseAllPopups(except)
@@ -1823,6 +2025,92 @@ function Library:CloseAllPopups(except)
 	end
 	self:SyncPopupCatcher()
 end
+
+local StepWindowAnimation = LPH_NO_VIRTUALIZE(function(self, dt)
+	if not self._Animating then
+		return
+	end
+	-- the first dt includes the time spent building the window, so don't animate with it
+	if self._SkipFrame then
+		self._SkipFrame = false
+		return
+	end
+	dt = math.min(dt, 1 / 30)
+	local speed = math.max(0.2, Library.ThemeSettings.FadeSpeed)
+	local duration = (self.UseOpeningLogo and 0.38 or 0.20) / speed
+	local dir = self.IsOpen and 1 or -1
+	self._Progress = math.clamp(self._Progress + (dt / duration) * dir, 0, 1)
+
+	local p = self._Progress
+	local bgA, contentA, logoA
+	if self.UseOpeningLogo and Library.ThemeSettings.OpeningLogo then
+		bgA = math.clamp(p / 0.42, 0, 1)
+		contentA = math.clamp((p - 0.52) / 0.48, 0, 1)
+		logoA = 0
+		if p > 0.04 and p < 0.96 then
+			if p < 0.42 then
+				logoA = math.clamp((p - 0.04) / 0.34, 0, 1)
+			elseif p <= 0.58 then
+				logoA = 1
+			else
+				logoA = math.clamp(1 - (p - 0.58) / 0.36, 0, 1)
+			end
+		end
+	else
+		local eased = 1 - (1 - p) * (1 - p)
+		bgA = eased
+		contentA = eased
+		logoA = 0
+	end
+
+	if self.LogoMain and self.LogoShadow then
+		local baseSz = self._BaseLogoTextSize or 68
+		local sz = math.floor(baseSz * (0.86 + 0.16 * p))
+		self.LogoMain.TextSize = sz
+		self.LogoShadow.TextSize = sz
+	end
+
+	local finished = (self.IsOpen and p >= 1) or (not self.IsOpen and p <= 0)
+	if finished then
+		local finalList = self._AnimList
+		if self.IsOpen and p >= 1 then
+			finalList = finalList or Library:CollectVisibleFades(self)
+		end
+		if finalList then
+			Library:ApplyPanelAlpha(self, bgA, contentA, logoA, nil, finalList)
+		else
+			self._BgAlpha = bgA
+			self._WellAlpha = bgA
+			self._ContentAlpha = contentA
+			self._LogoAlpha = logoA
+		end
+		self._AnimList = nil
+		self._FadeEpoch = (self._FadeEpoch or 0) + 1
+		if self._TabView and self._TabView.ActiveTab then
+			self._TabView.ActiveTab._SyncedAlpha = contentA
+			self._TabView.ActiveTab._SyncedEpoch = self._FadeEpoch
+		end
+	else
+		self._AnimList = self._AnimList or Library:CollectVisibleFades(self)
+		Library:ApplyPanelAlpha(self, bgA, contentA, logoA, nil, self._AnimList)
+	end
+
+	if self.SlideOffset ~= 0 then
+		local slideP = 1 - (1 - p) * (1 - p)
+		local offsetX = math.floor((1 - slideP) * self.SlideOffset)
+		self.Frame.Position = UDim2.fromOffset(self._BasePos.X + offsetX, self._BasePos.Y)
+	end
+
+	if finished then
+		self._Animating = false
+		if not self.IsOpen then
+			self.Frame.Visible = false
+			if self.OnHidden then
+				self.OnHidden()
+			end
+		end
+	end
+end)
 
 function Library:CreateWindowShell(opts)
 	self:InitRoot()
@@ -1848,13 +2136,15 @@ function Library:CreateWindowShell(opts)
 		ClipsDescendants = false,
 	})
 
+	local glowActive = self.ThemeSettings.GlowEnabled and (self.ThemeSettings.GlowAmount or 0) > 0.001
 	local glowImg = self:Create("ImageLabel", {
 		Name = "GlowEffect",
 		Image = "rbxassetid://18245826428",
 		ScaleType = Enum.ScaleType.Slice,
 		SliceCenter = Rect.new(10, 10, 60, 60),
-		ImageTransparency = self.ThemeSettings.GlowEnabled and (1 - self.ThemeSettings.GlowAmount) or 1,
+		ImageTransparency = glowActive and (1 - self.ThemeSettings.GlowAmount) or 1,
 		BackgroundTransparency = 1,
+		Visible = glowActive,
 		Size = UDim2.new(1, 36, 1, 36),
 		Position = UDim2.new(0, -18, 0, -18),
 		ZIndex = (opts.ZIndex or 12) - 1,
@@ -1879,6 +2169,7 @@ function Library:CreateWindowShell(opts)
 		_Dragging = false,
 		_FadeMap = {},
 		_FadeList = {},
+		_FadeEpoch = 0,
 		UseOpeningLogo = opts.UseOpeningLogo == true,
 		OnStateChanged = opts.OnStateChanged,
 		OnMoved = opts.OnMoved,
@@ -1903,12 +2194,92 @@ function Library:CreateWindowShell(opts)
 		ZIndex = (opts.ZIndex or 12) + 2,
 	}, fill)
 
+	local closeBtn, closeDiagA, closeDiagB, syncCloseTint, closeHovered, closePressed
+	local closeBaseGrey = Color3.fromRGB(138, 138, 138)
+	local closeActiveWhite = Color3.fromRGB(255, 255, 255)
+	if opts.OnClose then
+		closeBtn = self:Create("TextButton", {
+			Name = "CloseButton",
+			AnchorPoint = Vector2.new(0, 0.5),
+			Position = UDim2.new(0, 6, 0.5, 0),
+			Size = UDim2.fromOffset(12, 12),
+			BackgroundTransparency = 1,
+			Text = "",
+			AutoButtonColor = false,
+			ZIndex = (opts.ZIndex or 12) + 3,
+		}, header)
+		closeDiagA = self:Create("Frame", {
+			Name = "CloseDiagA",
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.fromScale(0.5, 0.5),
+			Size = UDim2.fromOffset(9, 1.5),
+			Rotation = 45,
+			BackgroundColor3 = closeBaseGrey,
+			BorderSizePixel = 0,
+			ZIndex = (opts.ZIndex or 12) + 3,
+		}, closeBtn)
+		closeDiagB = self:Create("Frame", {
+			Name = "CloseDiagB",
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = UDim2.fromScale(0.5, 0.5),
+			Size = UDim2.fromOffset(9, 1.5),
+			Rotation = -45,
+			BackgroundColor3 = closeBaseGrey,
+			BorderSizePixel = 0,
+			ZIndex = (opts.ZIndex or 12) + 3,
+		}, closeBtn)
+		for _, obj in ipairs({ closeBtn, closeDiagA, closeDiagB }) do
+			self:RegisterFade(shell, obj, "content")
+		end
+		closeHovered = false
+		closePressed = false
+		syncCloseTint = function(fast)
+			local target = (closeHovered or closePressed) and closeActiveWhite or closeBaseGrey
+			local info = TweenInfo.new(fast and 0.08 or 0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+			self:Tween(closeDiagA, info, { BackgroundColor3 = target })
+			self:Tween(closeDiagB, info, { BackgroundColor3 = target })
+		end
+		closeBtn.MouseEnter:Connect(function()
+			closeHovered = true
+			syncCloseTint(false)
+		end)
+		closeBtn.MouseLeave:Connect(function()
+			closeHovered = false
+			closePressed = false
+			syncCloseTint(false)
+		end)
+		closeBtn.MouseButton1Down:Connect(function()
+			closePressed = true
+			syncCloseTint(true)
+		end)
+		closeBtn.MouseButton1Up:Connect(function()
+			closePressed = false
+			syncCloseTint(false)
+		end)
+		closeBtn.MouseButton1Click:Connect(function()
+			closePressed = true
+			syncCloseTint(true)
+			opts.OnClose()
+		end)
+		shell._ResetCloseTint = function()
+			closeHovered = false
+			closePressed = false
+			if closeDiagA then
+				closeDiagA.BackgroundColor3 = closeBaseGrey
+			end
+			if closeDiagB then
+				closeDiagB.BackgroundColor3 = closeBaseGrey
+			end
+		end
+	end
+
+	local titleX = opts.OnClose and 22 or 8
 	local titleStr = opts.Title or "columba.cc"
 	local titleLabel
 	if opts.AnimatedTitle then
 		titleLabel = self:CreateWavyTitle(header, {
 			Name = "AnimatedTitle",
-			Position = UDim2.fromOffset(8, 4),
+			Position = UDim2.fromOffset(titleX, 4),
 			Text = titleStr,
 			TextSize = self.ThemeSettings.TextSize,
 			ZIndex = (opts.ZIndex or 12) + 2,
@@ -1917,8 +2288,8 @@ function Library:CreateWindowShell(opts)
 	else
 		titleLabel = self:Create("TextLabel", {
 			Name = "Title",
-			Position = UDim2.fromOffset(8, 0),
-			Size = UDim2.new(0.65, -8, 1, 0),
+			Position = UDim2.fromOffset(titleX, 0),
+			Size = UDim2.new(0.65, -titleX, 1, 0),
 			BackgroundTransparency = 1,
 			Text = titleStr,
 			TextXAlignment = Enum.TextXAlignment.Left,
@@ -2092,26 +2463,30 @@ function Library:CreateWindowShell(opts)
 				shell._Dragging = true
 				dragStart = self:GetMouseLocation()
 				startPosVec = Vector2.new(outer.Position.X.Offset, outer.Position.Y.Offset)
-			end
-		end)
-
-		self:AddConnection(UserInputService.InputChanged, function(input)
-			if shell._Dragging and input.UserInputType == Enum.UserInputType.MouseMovement then
-				local cur = self:GetMouseLocation()
-				local delta = cur - dragStart
-				local nx = math.floor(startPosVec.X + delta.X)
-				local ny = math.floor(startPosVec.Y + delta.Y)
-				shell._BasePos = Vector2.new(nx, ny)
-				outer.Position = UDim2.fromOffset(nx, ny)
-				if shell.OnMoved then
-					shell.OnMoved(shell._BasePos)
-				end
-			end
-		end)
-
-		self:AddConnection(UserInputService.InputEnded, function(input)
-			if input.UserInputType == Enum.UserInputType.MouseButton1 and shell._Dragging then
-				shell._Dragging = false
+				self:BeginDrag(function()
+					if shell._Dragging then
+						local cur = self:GetMouseLocation()
+						local delta = cur - dragStart
+						shell._PendingDragPos = Vector2.new(math.floor(startPosVec.X + delta.X), math.floor(startPosVec.Y + delta.Y))
+						self._PendingDragShell = shell
+					end
+				end, function()
+					if shell._Dragging then
+						shell._Dragging = false
+						local pPos = shell._PendingDragPos
+						if pPos then
+							shell._PendingDragPos = nil
+							if self._PendingDragShell == shell and not shell._PendingResize then
+								self._PendingDragShell = nil
+							end
+							shell._BasePos = pPos
+							outer.Position = UDim2.fromOffset(pPos.X, pPos.Y)
+							if shell.OnMoved then
+								shell.OnMoved(pPos)
+							end
+						end
+					end
+				end)
 			end
 		end)
 	end
@@ -2179,53 +2554,62 @@ function Library:CreateWindowShell(opts)
 			syncGripColor()
 		end)
 
+		shell._ApplyResize = function(_, cur)
+			local delta = cur - resizeStart
+			local vp = self:GetViewportSize()
+			local maxW = math.max(minSz.X, math.floor(vp.X - shell._BasePos.X - 8))
+			local maxH = math.max(minSz.Y, math.floor(vp.Y - shell._BasePos.Y - 8))
+			local newW = math.clamp(math.floor(startSz.X + delta.X), minSz.X, maxW)
+			local minH = minSz.Y
+			local fitH = shell.FitContent and shell._FitHeight
+			if fitH then
+				maxH = math.min(maxH, fitH)
+				minH = math.min(minH, maxH)
+			end
+			local newH = math.clamp(math.floor(startSz.Y + delta.Y), minH, maxH)
+			if fitH then
+				shell._UserHeight = newH < fitH and newH or math.huge
+			end
+			shell.Size = Vector2.new(newW, newH)
+			outer.Size = UDim2.fromOffset(newW, newH)
+			if shell.LogoGlyph then
+				local ls = math.clamp(math.floor(math.min(newW, newH) * 0.22), 54, 96)
+				shell.LogoGlyph.Size = UDim2.fromOffset(ls, ls)
+				shell._BaseLogoTextSize = math.floor(ls * 0.82)
+			end
+			if shell.OnMoved then
+				shell.OnMoved(shell._BasePos)
+			end
+			if shell.OnResized then
+				shell.OnResized(shell.Size)
+			end
+		end
+
 		self:AddConnection(resizeBtn.MouseButton1Down, function()
 			self:CloseAllPopups()
 			resizing = true
 			resizeStart = self:GetMouseLocation()
 			startSz = shell.Size
 			syncGripColor()
-		end)
-
-		self:AddConnection(UserInputService.InputChanged, function(input)
-			if resizing and input.UserInputType == Enum.UserInputType.MouseMovement then
-				local cur = self:GetMouseLocation()
-				local delta = cur - resizeStart
-				local vp = self:GetViewportSize()
-				local maxW = math.max(minSz.X, math.floor(vp.X - shell._BasePos.X - 8))
-				local maxH = math.max(minSz.Y, math.floor(vp.Y - shell._BasePos.Y - 8))
-				local newW = math.clamp(math.floor(startSz.X + delta.X), minSz.X, maxW)
-				local minH = minSz.Y
-				local fitH = shell.FitContent and shell._FitHeight
-				if fitH then
-					maxH = math.min(maxH, fitH)
-					minH = math.min(minH, maxH)
+			self:BeginDrag(function()
+				if resizing then
+					shell._PendingResize = self:GetMouseLocation()
+					self._PendingDragShell = shell
 				end
-				local newH = math.clamp(math.floor(startSz.Y + delta.Y), minH, maxH)
-				if fitH then
-					shell._UserHeight = newH < fitH and newH or math.huge
+			end, function()
+				if resizing then
+					resizing = false
+					local pRes = shell._PendingResize
+					shell._PendingResize = nil
+					if self._PendingDragShell == shell and not shell._PendingDragPos then
+						self._PendingDragShell = nil
+					end
+					if pRes then
+						shell:_ApplyResize(pRes)
+					end
+					syncGripColor()
 				end
-				shell.Size = Vector2.new(newW, newH)
-				outer.Size = UDim2.fromOffset(newW, newH)
-				if shell.LogoGlyph then
-					local ls = math.clamp(math.floor(math.min(newW, newH) * 0.22), 54, 96)
-					shell.LogoGlyph.Size = UDim2.fromOffset(ls, ls)
-					shell._BaseLogoTextSize = math.floor(ls * 0.82)
-				end
-				if shell.OnMoved then
-					shell.OnMoved(shell._BasePos)
-				end
-				if shell.OnResized then
-					shell.OnResized(shell.Size)
-				end
-			end
-		end)
-
-		self:AddConnection(UserInputService.InputEnded, function(input)
-			if input.UserInputType == Enum.UserInputType.MouseButton1 and resizing then
-				resizing = false
-				syncGripColor()
-			end
+			end)
 		end)
 	end
 
@@ -2252,74 +2636,7 @@ function Library:CreateWindowShell(opts)
 		self:SetVisible(not self.IsOpen)
 	end
 
-	function shell:StepAnimation(dt)
-		if not self._Animating then
-			return
-		end
-		-- the first dt includes the time spent building the window, so don't animate with it
-		if self._SkipFrame then
-			self._SkipFrame = false
-			return
-		end
-		dt = math.min(dt, 1 / 30)
-		local speed = math.max(0.2, Library.ThemeSettings.FadeSpeed)
-		local duration = (self.UseOpeningLogo and 0.38 or 0.20) / speed
-		local dir = self.IsOpen and 1 or -1
-		self._Progress = math.clamp(self._Progress + (dt / duration) * dir, 0, 1)
-
-		local p = self._Progress
-		local bgA, contentA, logoA
-		if self.UseOpeningLogo and Library.ThemeSettings.OpeningLogo then
-			bgA = math.clamp(p / 0.42, 0, 1)
-			contentA = math.clamp((p - 0.52) / 0.48, 0, 1)
-			logoA = 0
-			if p > 0.04 and p < 0.96 then
-				if p < 0.42 then
-					logoA = math.clamp((p - 0.04) / 0.34, 0, 1)
-				elseif p <= 0.58 then
-					logoA = 1
-				else
-					logoA = math.clamp(1 - (p - 0.58) / 0.36, 0, 1)
-				end
-			end
-		else
-			local eased = 1 - (1 - p) * (1 - p)
-			bgA = eased
-			contentA = eased
-			logoA = 0
-		end
-
-		if self.LogoMain and self.LogoShadow then
-			local baseSz = self._BaseLogoTextSize or 68
-			local sz = math.floor(baseSz * (0.86 + 0.16 * p))
-			self.LogoMain.TextSize = sz
-			self.LogoShadow.TextSize = sz
-		end
-
-		if (self.IsOpen and p >= 1) or (not self.IsOpen and p <= 0) then
-			self._AnimList = nil
-			Library:ApplyPanelAlpha(self, bgA, contentA, logoA)
-		else
-			self._AnimList = self._AnimList or Library:CollectVisibleFades(self)
-			Library:ApplyPanelAlpha(self, bgA, contentA, logoA, nil, self._AnimList)
-		end
-
-		if self.SlideOffset ~= 0 then
-			local slideP = 1 - (1 - p) * (1 - p)
-			local offsetX = math.floor((1 - slideP) * self.SlideOffset)
-			self.Frame.Position = UDim2.fromOffset(self._BasePos.X + offsetX, self._BasePos.Y)
-		end
-
-		if (self.IsOpen and p >= 1) or (not self.IsOpen and p <= 0) then
-			self._Animating = false
-			if not self.IsOpen then
-				self.Frame.Visible = false
-				if self.OnHidden then
-					self.OnHidden()
-				end
-			end
-		end
-	end
+	shell.StepAnimation = StepWindowAnimation
 
 	table.insert(self.Windows, shell)
 	return shell
@@ -2754,30 +3071,31 @@ function Library:OpenColorPickerPopup(anchorBtn, initialColor, initialAlpha, has
 	end
 
 	local conns = {}
+	local function pickerMove()
+		if draggingSV or draggingHue or draggingAlpha then
+			updateFromInput(UserInputService:GetMouseLocation())
+		end
+	end
+	local function pickerEnd()
+		draggingSV, draggingHue, draggingAlpha = false, false, false
+	end
 	table.insert(conns, svBtn.MouseButton1Down:Connect(function()
 		draggingSV = true
 		updateFromInput(UserInputService:GetMouseLocation())
+		self:BeginDrag(pickerMove, pickerEnd)
 	end))
 	table.insert(conns, hueBtn.MouseButton1Down:Connect(function()
 		draggingHue = true
 		updateFromInput(UserInputService:GetMouseLocation())
+		self:BeginDrag(pickerMove, pickerEnd)
 	end))
 	if alphaBtn then
 		table.insert(conns, alphaBtn.MouseButton1Down:Connect(function()
 			draggingAlpha = true
 			updateFromInput(UserInputService:GetMouseLocation())
+			self:BeginDrag(pickerMove, pickerEnd)
 		end))
 	end
-	table.insert(conns, UserInputService.InputChanged:Connect(function(inp)
-		if (draggingSV or draggingHue or draggingAlpha) and inp.UserInputType == Enum.UserInputType.MouseMovement then
-			updateFromInput(UserInputService:GetMouseLocation())
-		end
-	end))
-	table.insert(conns, UserInputService.InputEnded:Connect(function(inp)
-		if inp.UserInputType == Enum.UserInputType.MouseButton1 then
-			draggingSV, draggingHue, draggingAlpha = false, false, false
-		end
-	end))
 
 	table.insert(conns, hexBox.FocusLost:Connect(function()
 		local raw = hexBox.Text:gsub("#", ""):gsub("%s+", "")
@@ -4186,21 +4504,18 @@ function Library:AttachSectionMethods(section, shell)
 				dragging = true
 				titleLbl.TextColor3 = Library.Theme["active text"]
 				updateFromMouse()
-			end
-		end)
-
-		Library:AddConnection(UserInputService.InputChanged, function(inp)
-			if dragging and inp.UserInputType == Enum.UserInputType.MouseMovement then
-				updateFromMouse()
-			end
-		end)
-
-		Library:AddConnection(UserInputService.InputEnded, function(inp)
-			if dragging and inp.UserInputType == Enum.UserInputType.MouseButton1 then
-				dragging = false
-				Library:Tween(titleLbl, TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
-					TextColor3 = hovering and Library.Theme["hover text"] or Library.Theme["body text"],
-				})
+				Library:BeginDrag(function()
+					if dragging then
+						updateFromMouse()
+					end
+				end, function()
+					if dragging then
+						dragging = false
+						Library:Tween(titleLbl, TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+							TextColor3 = hovering and Library.Theme["hover text"] or Library.Theme["body text"],
+						})
+					end
+				end)
 			end
 		end)
 
@@ -4431,17 +4746,16 @@ function Library:AttachSectionMethods(section, shell)
 			end
 			highlight()
 			drag()
-		end)
-		Library:AddConnection(UserInputService.InputChanged, function(inp)
-			if active and inp.UserInputType == Enum.UserInputType.MouseMovement then
-				drag()
-			end
-		end)
-		Library:AddConnection(UserInputService.InputEnded, function(inp)
-			if active and inp.UserInputType == Enum.UserInputType.MouseButton1 then
-				active = nil
-				highlight()
-			end
+			Library:BeginDrag(function()
+				if active then
+					drag()
+				end
+			end, function()
+				if active then
+					active = nil
+					highlight()
+				end
+			end)
 		end)
 
 		redraw()
@@ -5697,19 +6011,18 @@ function Library:AttachSectionMethods(section, shell)
 					dragging = true
 					titleLbl.TextColor3 = Library.Theme["active text"]
 					updateFromMouse()
-				end
-			end)
-			Library:AddConnection(UserInputService.InputChanged, function(inp)
-				if dragging and inp.UserInputType == Enum.UserInputType.MouseMovement then
-					updateFromMouse()
-				end
-			end)
-			Library:AddConnection(UserInputService.InputEnded, function(inp)
-				if dragging and inp.UserInputType == Enum.UserInputType.MouseButton1 then
-					dragging = false
-					Library:Tween(titleLbl, TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
-						TextColor3 = hovering and Library.Theme["hover text"] or Library.Theme["body text"],
-					})
+					Library:BeginDrag(function()
+						if dragging then
+							updateFromMouse()
+						end
+					end, function()
+						if dragging then
+							dragging = false
+							Library:Tween(titleLbl, TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+								TextColor3 = hovering and Library.Theme["hover text"] or Library.Theme["body text"],
+							})
+						end
+					end)
 				end
 			end)
 			if flagName then
@@ -6122,6 +6435,9 @@ function Library:CreateTabView(parent, shell, opts)
 		PagesHolder = pagesHolder,
 		Shell = shell,
 	}
+	if shell then
+		shell._TabView = view
+	end
 
 	local fitQueued = false
 	local function fitWindow()
@@ -6173,6 +6489,16 @@ function Library:CreateTabView(parent, shell, opts)
 			return
 		end
 		Library:CloseAllPopups()
+		if shell then
+			if shell._Animating then
+				shell._AnimList = nil
+			end
+			if tab._SyncedEpoch ~= shell._FadeEpoch or tab._SyncedAlpha ~= shell._ContentAlpha then
+				Library:SyncContainerFades(shell, tab.Page)
+				tab._SyncedEpoch = shell._FadeEpoch
+				tab._SyncedAlpha = shell._ContentAlpha
+			end
+		end
 		for _, t in ipairs(self.Tabs) do
 			local isAct = (t == tab)
 			t.Page.Visible = isAct
@@ -6360,6 +6686,8 @@ function Library:CreateTabView(parent, shell, opts)
 			Columns = columns,
 			_SectionCount = 0,
 			_SyncSizes = {},
+			_SyncedAlpha = shell and shell._ContentAlpha or 1,
+			_SyncedEpoch = shell and shell._FadeEpoch or 0,
 			View = view,
 		}
 
@@ -7457,21 +7785,18 @@ function Library:CreateEspPreview()
 		if inp.UserInputType == Enum.UserInputType.MouseButton1 then
 			spinning = true
 			spinStart = self:GetMouseLocation()
-		end
-	end)
-	self:AddConnection(UserInputService.InputChanged, function(inp)
-		if spinning and inp.UserInputType == Enum.UserInputType.MouseMovement then
-			local cur = self:GetMouseLocation()
-			local delta = cur - spinStart
-			spinStart = cur
-			yaw = yaw - delta.X * 0.015
-			pitch = math.clamp(pitch + delta.Y * 0.01, -0.45, 0.45)
-			updatePreviewCam()
-		end
-	end)
-	self:AddConnection(UserInputService.InputEnded, function(inp)
-		if inp.UserInputType == Enum.UserInputType.MouseButton1 then
-			spinning = false
+			self:BeginDrag(function()
+				if spinning then
+					local cur = self:GetMouseLocation()
+					local delta = cur - spinStart
+					spinStart = cur
+					yaw = yaw - delta.X * 0.015
+					pitch = math.clamp(pitch + delta.Y * 0.01, -0.45, 0.45)
+					updatePreviewCam()
+				end
+			end, function()
+				spinning = false
+			end)
 		end
 	end)
 
@@ -8206,40 +8531,21 @@ function Library:Notify(arg1, arg2, arg3)
 		Library:Tween(outer, TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {
 			Position = exitPos,
 		})
-		local startT = os.clock()
-		local conn
-		conn = RunService.RenderStepped:Connect(function()
-			local t = math.clamp((os.clock() - startT) / 0.16, 0, 1)
-			applyNotifAlpha(1 - t)
-			if t >= 1 then
-				conn:Disconnect()
-				local idx = table.find(Library.Notifications, self)
-				if idx then
-					table.remove(Library.Notifications, idx)
-				end
-				if outer and outer.Parent then
-					outer:Destroy()
-				end
-				Library:PruneRegistries()
-				Library:RepositionNotifications()
-			end
-		end)
+		self._FadeMode = "out"
+		self._FadeStart = os.clock()
+		self._ApplyAlpha = applyNotifAlpha
+		if not table.find(Library._NotifFades, self) then
+			table.insert(Library._NotifFades, self)
+		end
 	end
 
 	table.insert(self.Notifications, notif)
 	self:RepositionNotifications()
 
-	task.spawn(function()
-		local enterStart = os.clock()
-		while notif.Active and os.clock() - enterStart < 0.16 do
-			local a = math.clamp((os.clock() - enterStart) / 0.16, 0, 1)
-			applyNotifAlpha(a)
-			RunService.RenderStepped:Wait()
-		end
-		if notif.Active then
-			applyNotifAlpha(1)
-		end
-	end)
+	notif._FadeMode = "in"
+	notif._FadeStart = os.clock()
+	notif._ApplyAlpha = applyNotifAlpha
+	table.insert(self._NotifFades, notif)
 
 	local initPct = ParseNotifPercent(desc)
 	if initPct ~= nil then
@@ -8253,7 +8559,7 @@ function Library:Notify(arg1, arg2, arg3)
 
 	task.spawn(function()
 		while notif.Active and os.clock() < notif._ExpireAt do
-			task.wait(0.1)
+			task.wait(0.25)
 		end
 		if notif.Active then
 			notif:Dismiss()
@@ -8676,17 +8982,14 @@ function Library:CreateDeck()
 			else
 				startPos = Vector2.new(outer.Position.X.Offset, outer.Position.Y.Offset)
 			end
-		end
-	end)
-	self:AddConnection(UserInputService.InputChanged, function(inp)
-		if dragging and inp.UserInputType == Enum.UserInputType.MouseMovement then
-			local delta = UserInputService:GetMouseLocation() - dragStart
-			outer.Position = UDim2.fromOffset(math.floor(startPos.X + delta.X), math.floor(startPos.Y + delta.Y))
-		end
-	end)
-	self:AddConnection(UserInputService.InputEnded, function(inp)
-		if inp.UserInputType == Enum.UserInputType.MouseButton1 and dragging then
-			dragging = false
+			self:BeginDrag(function()
+				if dragging then
+					local delta = UserInputService:GetMouseLocation() - dragStart
+					outer.Position = UDim2.fromOffset(math.floor(startPos.X + delta.X), math.floor(startPos.Y + delta.Y))
+				end
+			end, function()
+				dragging = false
+			end)
 		end
 	end)
 
@@ -9850,9 +10153,11 @@ function Library:CreateThemeWindow()
 		Default = self.ThemeSettings.GlowEnabled,
 		Callback = function(v)
 			self.ThemeSettings.GlowEnabled = v
+			local glowActive = v and (self.ThemeSettings.GlowAmount or 0) > 0.001
 			for _, win in ipairs(self.Windows) do
 				if win.GlowImage then
-					self:SetFadeBase(win, win.GlowImage, "ImageTransparency", v and (1 - self.ThemeSettings.GlowAmount) or 1)
+					win.GlowImage.Visible = glowActive
+					self:SetFadeBase(win, win.GlowImage, "ImageTransparency", glowActive and (1 - self.ThemeSettings.GlowAmount) or 1)
 				end
 			end
 		end,
@@ -9867,9 +10172,11 @@ function Library:CreateThemeWindow()
 		Callback = function(v)
 			self.ThemeSettings.GlowAmount = v / 100
 			if self.ThemeSettings.GlowEnabled then
+				local glowActive = self.ThemeSettings.GlowAmount > 0.001
 				for _, win in ipairs(self.Windows) do
 					if win.GlowImage then
-						self:SetFadeBase(win, win.GlowImage, "ImageTransparency", 1 - self.ThemeSettings.GlowAmount)
+						win.GlowImage.Visible = glowActive
+						self:SetFadeBase(win, win.GlowImage, "ImageTransparency", glowActive and (1 - self.ThemeSettings.GlowAmount) or 1)
 					end
 				end
 			end
@@ -10596,23 +10903,39 @@ end
 
 function Library:MoveFades(objects, from, to)
 	local moved = {}
-	local any = false
+	local anyInList = false
+	local toList = to._FadeList
+	local bgAlpha = to._BgAlpha or 1
+	local wellAlpha = to._WellAlpha or bgAlpha
+	local contentAlpha = to._ContentAlpha or 1
+	local logoAlpha = to._LogoAlpha or 0
 	for _, obj in ipairs(objects) do
 		local record = from._FadeMap[obj]
 		if record then
 			from._FadeMap[obj] = nil
-			moved[record] = true
-			any = true
 			to._FadeMap[obj] = record
-			table.insert(to._FadeList, record)
-			for prop, base in pairs(record.Props) do
-				self:SetFadeBase(to, obj, prop, base)
+			if record._ListIdx then
+				moved[record] = true
+				anyInList = true
+				record._ListIdx = #toList + 1
+				toList[record._ListIdx] = record
+				local rc = record._RC
+				local a = (rc == 1) and bgAlpha or ((rc == 2) and wellAlpha or ((rc == 3) and logoAlpha or contentAlpha))
+				local ap, ab, al = record._AP, record._AB, record._AL
+				for j = 1, record._AN do
+					local base = ab[j]
+					local val = (a >= 0.999) and base or ((a <= 0.001) and 1 or math.clamp(1 - (1 - base) * a, 0, 1))
+					if al[j] == nil or math.abs(al[j] - val) > 0.0005 then
+						al[j] = val
+						obj[ap[j]] = val
+					end
+				end
 			end
 		else
 			self:RegisterFade(to, obj, "content")
 		end
 	end
-	if not any then
+	if not anyInList then
 		return
 	end
 	local list = from._FadeList
@@ -10622,6 +10945,7 @@ function Library:MoveFades(objects, from, to)
 		if not moved[record] then
 			kept += 1
 			list[kept] = record
+			record._ListIdx = kept
 		end
 	end
 	for i = count, kept + 1, -1 do
@@ -10959,6 +11283,11 @@ function Library:CreateSearchWindow()
 		DefaultOpen = false,
 		Draggable = false,
 		ZIndex = 60,
+		OnClose = function()
+			if shell and shell.IsOpen then
+				shell:SetVisible(false)
+			end
+		end,
 	})
 
 	self:Create("TextButton", {
@@ -11079,6 +11408,9 @@ function Library:CreateSearchWindow()
 
 	shell.Open = function()
 		self:CloseAllPopups()
+		if shell._ResetCloseTint then
+			shell._ResetCloseTint()
+		end
 		shell.Place()
 		list:Clear()
 		index = self:BuildSearchIndex()
@@ -11102,6 +11434,9 @@ function Library:CreateSearchWindow()
 	end
 
 	shell.OnHidden = function()
+		if shell._ResetCloseTint then
+			shell._ResetCloseTint()
+		end
 		list:Clear()
 	end
 
@@ -12387,10 +12722,10 @@ function Library:Window(opts)
 			end
 		end,
 		OnMoved = function(newBasePos)
-			if self.SearchWindow then
+			if self.SearchWindow and self.SearchWindow.IsOpen then
 				self.SearchWindow.Place()
 			end
-			if self.EspPreviewWindow then
+			if self.EspPreviewWindow and self.EspPreviewWindow.IsOpen then
 				self.EspPreviewWindow:SyncPositionToMain(newBasePos)
 			end
 		end,
@@ -12521,14 +12856,74 @@ function Library:StartLoop()
 	local visibleLines = {}
 
 	local titleAccum, nextShinePark = 1, 0
+	local shineWasParked = false
 	self:AddConnection(RunService.RenderStepped, LPH_NO_VIRTUALIZE(function(dt)
 		if self.Unloaded then
 			return
 		end
 
+		local dragShell = self._PendingDragShell
+		if dragShell then
+			self._PendingDragShell = nil
+			local pPos = dragShell._PendingDragPos
+			if pPos then
+				dragShell._PendingDragPos = nil
+				dragShell._BasePos = pPos
+				if dragShell.Frame and dragShell.Frame.Parent then
+					dragShell.Frame.Position = UDim2.fromOffset(pPos.X, pPos.Y)
+				end
+				if dragShell.OnMoved then
+					dragShell.OnMoved(pPos)
+				end
+			end
+			local pRes = dragShell._PendingResize
+			if pRes then
+				dragShell._PendingResize = nil
+				if dragShell._ApplyResize then
+					dragShell:_ApplyResize(pRes)
+				end
+			end
+		end
+
 		for _, win in ipairs(self.Windows) do
-			if win and win.StepAnimation then
+			if win and win._Animating and win.StepAnimation then
 				win:StepAnimation(dt)
+			end
+		end
+
+		local notifFades = self._NotifFades
+		if #notifFades > 0 then
+			local now = os.clock()
+			for i = #notifFades, 1, -1 do
+				local nf = notifFades[i]
+				local t = math.clamp((now - nf._FadeStart) / 0.16, 0, 1)
+				if nf._FadeMode == "in" then
+					if not nf.Active then
+						notifFades[i] = notifFades[#notifFades]
+						notifFades[#notifFades] = nil
+					else
+						nf._ApplyAlpha(t)
+						if t >= 1 then
+							notifFades[i] = notifFades[#notifFades]
+							notifFades[#notifFades] = nil
+						end
+					end
+				else
+					nf._ApplyAlpha(1 - t)
+					if t >= 1 then
+						notifFades[i] = notifFades[#notifFades]
+						notifFades[#notifFades] = nil
+						local idx = table.find(self.Notifications, nf)
+						if idx then
+							table.remove(self.Notifications, idx)
+						end
+						if nf.Outer and nf.Outer.Parent then
+							nf.Outer:Destroy()
+						end
+						self:PruneRegistries()
+						self:RepositionNotifications()
+					end
+				end
 			end
 		end
 
@@ -12589,20 +12984,23 @@ function Library:StartLoop()
 				table.remove(self.AnimatedTitles, i)
 			else
 				local vis = entry.IsVisible and entry.IsVisible() or (entry.Shell and entry.Shell.Frame and entry.Shell.Frame.Visible)
-				if vis then
+				if vis and (wavy or titleGradOn or not entry._IdleSynced) then
+					entry._IdleSynced = (not wavy and not titleGradOn)
+					local count = #entry.Chars
 					for _, item in ipairs(entry.Chars) do
 						local color = act
+						local yOff = 0
 						if wavy then
 							local phase = wavePhaseTime * wSpeed - item.Index * 0.48
-							local yOff = math.sin(phase) * wAmp
+							yOff = math.sin(phase) * wAmp
 							local blend = (math.sin(phase) + 1) * 0.5
-							item.Label.Position = UDim2.new(0, item.BaseX, 0, yOff)
 							color = act:Lerp(acc, blend * 0.35)
-						else
-							item.Label.Position = UDim2.new(0, item.BaseX, 0, 0)
+						end
+						if item._LastY ~= yOff then
+							item._LastY = yOff
+							item.Label.Position = UDim2.new(0, item.BaseX, 0, yOff)
 						end
 						if titleGradOn then
-							local count = #entry.Chars
 							local pos = count > 1 and ((item.Index - 1) / (count - 1)) or 0
 							local k
 							if gradStyle == "static" then
@@ -12614,14 +13012,19 @@ function Library:StartLoop()
 							end
 							color = color:Lerp(gradA:Lerp(gradB, k), gradStrength)
 						end
-						item.Label.TextColor3 = color
+						if item._LastColor ~= color then
+							item._LastColor = color
+							item.Label.TextColor3 = color
+						end
 					end
+				elseif not vis and entry._IdleSynced then
+					entry._IdleSynced = false
 				end
 			end
 		end
 
 		local shineDue = shineActive
-			or t >= nextShinePark
+			or (not shineWasParked and t >= nextShinePark)
 			or t - lastSweep >= 60 / math.max(1, self.ThemeSettings.ShineRate or 4)
 		if self.ThemeSettings.AccentShine and shineDue then
 			nextShinePark = t + 0.25
@@ -12654,9 +13057,13 @@ function Library:StartLoop()
 					beamX = startEdge
 					if t - lastSweep >= 60 / rate then
 						shineActive = true
+						shineWasParked = false
 						lastSweep = t
+					else
+						shineWasParked = true
 					end
 				else
+					shineWasParked = false
 					beamX += dt * (self.ThemeSettings.ShineSpeed or 0.9) * 680
 					if beamX >= endEdge then
 						beamX = startEdge
@@ -12836,6 +13243,9 @@ function Library:Unload()
 		return
 	end
 	self.Unloaded = true
+	self._ActiveDrag = nil
+	self._PendingDragShell = nil
+	table.clear(self._NotifFades)
 	for _, fn in ipairs(self.OnUnloadCallbacks) do
 		pcall(fn)
 	end
