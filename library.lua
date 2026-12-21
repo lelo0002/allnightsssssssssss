@@ -1,4 +1,4 @@
---7
+--8
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
@@ -32,6 +32,7 @@ local Library = {
 	Name = "columba.cc",
 	Folder = "columba",
 	GitHubThemeRepo = "https://raw.githubusercontent.com/lelo0002/allnightsssssssssss/main/themes.json",
+	CloudApiUrl = "https://columba-panel.site",
 	Flags = {},
 	Options = {},
 	Toggles = {},
@@ -48,6 +49,8 @@ local Library = {
 	ActiveDropdowns = {},
 	Notifications = {},
 	CloudConfigs = {},
+	_CloudAvatarCache = {},
+	_CloudLoadedOnce = false,
 	Moderators = {},
 	PlayerRelations = {},
 	OnPlayerAction = nil,
@@ -359,6 +362,7 @@ end
 
 FsMakeDir(Library.Folder)
 FsMakeDir(Library.Folder .. "/configs")
+FsMakeDir(Library.Folder .. "/avatars")
 FsMakeDir(Library.Folder .. "/themes")
 FsMakeDir(Library.Folder .. "/fonts")
 
@@ -6676,6 +6680,193 @@ function Library:SetModListVisible(state)
 	end
 end
 
+local function ParseHexSafe(hexStr, fallback)
+	if type(hexStr) ~= "string" then
+		return fallback
+	end
+	local clean = hexStr:gsub("#", ""):gsub("%s+", "")
+	if #clean == 6 then
+		local ok, col = pcall(Color3.fromHex, clean)
+		if ok and col then
+			return col
+		end
+	end
+	return fallback
+end
+
+function Library:HttpGetRaw(url)
+	local reqFn = request or http_request or (syn and syn.request) or (http and http.request)
+	if type(reqFn) == "function" then
+		local ok, res = pcall(reqFn, { Url = url, Method = "GET" })
+		if ok and type(res) == "table" and (res.StatusCode == 200 or res.Success == true) and type(res.Body) == "string" then
+			return true, res.Body
+		end
+	end
+	local ok, body = pcall(function()
+		return game:HttpGet(url)
+	end)
+	if ok and type(body) == "string" then
+		return true, body
+	end
+	return false, nil
+end
+
+function Library:LoadCloudAvatar(cfgId, avatarPath, imgLbl, fallbackLbl)
+	if not cfgId or cfgId == "" or not avatarPath or avatarPath == "" then
+		return
+	end
+	local cached = self._CloudAvatarCache[cfgId]
+	if cached then
+		if imgLbl and imgLbl.Parent then
+			imgLbl.Image = cached
+			imgLbl.Visible = true
+		end
+		if fallbackLbl and fallbackLbl.Parent then
+			fallbackLbl.Visible = false
+		end
+		return
+	end
+	local getAsset = getcustomasset or getsynasset
+	if type(getAsset) ~= "function" or type(writefile) ~= "function" then
+		return
+	end
+	task.spawn(function()
+		local safeId = tostring(cfgId):gsub("[^%w_%-]", "")
+		if safeId == "" then
+			return
+		end
+		local filePath = self.Folder .. "/avatars/" .. safeId .. ".png"
+		if not FsExists(filePath) then
+			local base = tostring(self.CloudApiUrl or ""):gsub("/+$", "")
+			if base == "" then
+				return
+			end
+			local url = avatarPath:sub(1, 4) == "http" and avatarPath or (base .. avatarPath)
+			local ok, rawBytes = self:HttpGetRaw(url)
+			if not ok or not rawBytes or #rawBytes < 32 then
+				return
+			end
+			pcall(writefile, filePath, rawBytes)
+		end
+		local okAsset, assetUrl = pcall(getAsset, filePath)
+		if okAsset and type(assetUrl) == "string" and assetUrl ~= "" then
+			self._CloudAvatarCache[cfgId] = assetUrl
+			if imgLbl and imgLbl.Parent then
+				imgLbl.Image = assetUrl
+				imgLbl.Visible = true
+			end
+			if fallbackLbl and fallbackLbl.Parent then
+				fallbackLbl.Visible = false
+			end
+		end
+	end)
+end
+
+function Library:FetchCloudConfigs(silent)
+	local base = tostring(self.CloudApiUrl or ""):gsub("/+$", "")
+	if base == "" then
+		if not silent then
+			self:Notify({ Title = self.Name, Description = "cloud api url not set", Duration = 2.5 })
+		end
+		return
+	end
+	if self._CloudFetching then
+		return
+	end
+	self._CloudFetching = true
+	task.spawn(function()
+		local url = base .. "/api/v1/cloud/configs?t=" .. tostring(os.time())
+		local ok, raw = self:HttpGetRaw(url)
+		self._CloudFetching = false
+		if not ok or not raw then
+			if not silent then
+				self:Notify({ Title = self.Name, Description = "failed to reach cloud api", Duration = 2.5 })
+			end
+			return
+		end
+		local okDec, decoded = pcall(HttpService.JSONDecode, HttpService, raw)
+		if not okDec or type(decoded) ~= "table" or not decoded.ok or type(decoded.configs) ~= "table" then
+			if not silent then
+				self:Notify({ Title = self.Name, Description = "invalid cloud response", Duration = 2.5 })
+			end
+			return
+		end
+		local list = {}
+		for _, c in ipairs(decoded.configs) do
+			if type(c) == "table" then
+				table.insert(list, {
+					Id = tostring(c.id or ""),
+					Name = tostring(c.title or "config"),
+					Title = tostring(c.title or "config"),
+					Category = tostring(c.category or "rage / blatant"),
+					Accent = tostring(c.accent or "#8b93a4"),
+					Author = tostring(c.author_name or "unknown"),
+					AuthorDisplay = tostring(c.author_display or c.author_name or "unknown"),
+					AuthorId = tostring(c.author_id or ""),
+					AvatarPath = tostring(c.avatar_path or ""),
+					HasAvatar = c.has_avatar == true,
+					Downloads = tonumber(c.downloads) or 0,
+					CreatedAt = tonumber(c.created_at) or 0,
+				})
+			end
+		end
+		self.CloudConfigs = list
+		if self.RefreshCloudList then
+			self.RefreshCloudList()
+		end
+		if not silent then
+			local n = #list
+			self:Notify({
+				Title = self.Name,
+				Description = n == 0 and "no configs on cloud yet" or ("synced " .. tostring(n) .. " cloud config" .. (n == 1 and "" or "s")),
+				Duration = 2.2,
+			})
+		end
+	end)
+end
+
+function Library:LoadCloudConfig(item)
+	if not item then
+		return
+	end
+	local title = tostring(item.Title or item.Name or "config")
+	if item.Data then
+		local rawData = type(item.Data) == "table" and HttpService:JSONEncode(item.Data) or tostring(item.Data)
+		if self:DeserializeFlags(rawData) then
+			self:Notify({ Title = self.Name, Description = "loaded cloud config: " .. title, Duration = 2.5 })
+		end
+		return
+	end
+	if item.Callback then
+		task.spawn(item.Callback)
+		return
+	end
+	local base = tostring(self.CloudApiUrl or ""):gsub("/+$", "")
+	if base == "" or not item.Id or item.Id == "" then
+		return
+	end
+	task.spawn(function()
+		local url = base .. "/api/v1/cloud/configs/" .. tostring(item.Id) .. "?t=" .. tostring(os.time())
+		local ok, raw = self:HttpGetRaw(url)
+		if not ok or not raw then
+			self:Notify({ Title = self.Name, Description = "failed to download: " .. title, Duration = 2.5 })
+			return
+		end
+		local okDec, decoded = pcall(HttpService.JSONDecode, HttpService, raw)
+		if not okDec or type(decoded) ~= "table" or not decoded.ok or decoded.data == nil then
+			self:Notify({ Title = self.Name, Description = "invalid cloud config data", Duration = 2.5 })
+			return
+		end
+		local jsonPayload = type(decoded.data) == "table" and HttpService:JSONEncode(decoded.data) or tostring(decoded.data)
+		if self:DeserializeFlags(jsonPayload) then
+			item.Downloads = (tonumber(item.Downloads) or 0) + 1
+			self:Notify({ Title = self.Name, Description = "loaded cloud config: " .. title, Duration = 2.5 })
+		else
+			self:Notify({ Title = self.Name, Description = "failed to apply: " .. title, Duration = 2.5 })
+		end
+	end)
+end
+
 function Library:CreateCloudWindow()
 	if self.CloudWindow then
 		return self.CloudWindow
@@ -6684,28 +6875,46 @@ function Library:CreateCloudWindow()
 	local shell = self:CreateWindowShell({
 		Name = "CloudWindow",
 		Title = "cloud",
-		Size = Vector2.new(274, 332),
-		Position = Vector2.new(math.min(vp.X - 290, math.floor(vp.X * 0.5 + 328)), math.max(58, GuiInset + 48)),
+		Size = Vector2.new(334, 416),
+		Position = Vector2.new(math.min(vp.X - 348, math.floor(vp.X * 0.5 + 328)), math.max(58, GuiInset + 48)),
 		DefaultOpen = false,
 		Tabbed = true,
 		Resizable = true,
-		MinSize = Vector2.new(240, 260),
+		MinSize = Vector2.new(292, 310),
 		ZIndex = 14,
 		OnStateChanged = function(open)
 			if self.DeckSyncState then
 				self.DeckSyncState("cloud", open)
 			end
+			if open and not self._CloudLoadedOnce then
+				self._CloudLoadedOnce = true
+				self:FetchCloudConfigs(true)
+			end
 		end,
 	})
 
 	local tabView = self:CreateTabView(shell.Content, shell, { Columns = 1 })
-	local cloudTab = tabView:AddTab("premade configs")
+	local cloudTab = tabView:AddTab("cloud configs")
 	local sec = cloudTab:Section({ Name = "Cloud" })
 
+	local selectedCategory = "all"
 	local query = ""
+
+	sec:Dropdown({
+		Name = "Category",
+		Options = { "all", "rage / blatant", "legit / closet cheating", "farming / bank" },
+		Default = "all",
+		Callback = function(v)
+			selectedCategory = string.lower(tostring(v or "all"))
+			if self.RefreshCloudList then
+				self.RefreshCloudList()
+			end
+		end,
+	})
+
 	sec:Textbox({
 		Name = "Search",
-		Placeholder = "search premade configs...",
+		Placeholder = "search title, author, or category...",
 		Callback = function(v)
 			query = v
 			if self.RefreshCloudList then
@@ -6716,7 +6925,7 @@ function Library:CreateCloudWindow()
 
 	local _, _, listFill = self:CreateBox(sec.Content, {
 		Name = "CloudListFrame",
-		Size = UDim2.new(1, 0, 0, 148),
+		Size = UDim2.new(1, 0, 0, 208),
 		TopKey = "child top",
 		BottomKey = "child bottom",
 		LayoutOrder = sec:NextOrder(),
@@ -6747,69 +6956,198 @@ function Library:CreateCloudWindow()
 			end
 		end
 		local visibleCount = 0
+		local qLower = string.lower(query)
 		for idx, item in ipairs(self.CloudConfigs) do
-			local title = tostring(item.Name or "config")
-			if query == "" or string.lower(title):find(string.lower(query), 1, true) then
+			local title = tostring(item.Title or item.Name or "config")
+			local author = tostring(item.Author or "columba")
+			local cat = tostring(item.Category or "rage / blatant")
+			local catMatch = (selectedCategory == "all") or (string.lower(cat) == selectedCategory)
+			local hay = string.lower(title .. " " .. author .. " " .. cat)
+			if catMatch and (qLower == "" or hay:find(qLower, 1, true)) then
 				visibleCount += 1
-				local _, _, cFill = self:CreateBox(scroll, {
-					Size = UDim2.new(1, 0, 0, 38),
+				local postAccent = ParseHexSafe(item.Accent, self.Theme["accent"])
+
+				local _, cInner, cFill = self:CreateBox(scroll, {
+					Size = UDim2.new(1, 0, 0, 52),
 					TopKey = "tab top",
 					BottomKey = "tab bottom",
 					LayoutOrder = idx,
 				})
+				cInner.BackgroundColor3 = self.Theme["inner border"]:Lerp(postAccent, 0.35)
+
+				self:Create("Frame", {
+					Position = UDim2.fromOffset(0, 0),
+					Size = UDim2.new(0, 2, 1, 0),
+					BackgroundColor3 = postAccent,
+					BorderSizePixel = 0,
+					ZIndex = 6,
+				}, cFill)
+
+				local pfpOuter = self:Create("Frame", {
+					AnchorPoint = Vector2.new(0, 0.5),
+					Position = UDim2.new(0, 7, 0.5, 0),
+					Size = UDim2.fromOffset(36, 36),
+					BorderSizePixel = 0,
+					ZIndex = 5,
+				}, cFill)
+				self:RegisterTheme(pfpOuter, "BackgroundColor3", "outer border")
+
+				local pfpInner = self:Create("Frame", {
+					Position = UDim2.fromOffset(1, 1),
+					Size = UDim2.new(1, -2, 1, -2),
+					BackgroundColor3 = postAccent,
+					BorderSizePixel = 0,
+					ZIndex = 5,
+				}, pfpOuter)
+
+				local pfpFill = self:Create("Frame", {
+					Position = UDim2.fromOffset(1, 1),
+					Size = UDim2.new(1, -2, 1, -2),
+					BorderSizePixel = 0,
+					ClipsDescendants = true,
+					ZIndex = 5,
+				}, pfpInner)
+				self:RegisterTheme(pfpFill, "BackgroundColor3", "child bottom")
+
+				local pfpFallback = self:Create("TextLabel", {
+					Size = UDim2.fromScale(1, 1),
+					BackgroundTransparency = 1,
+					Text = string.upper(author:sub(1, 1)),
+					TextColor3 = postAccent,
+					TextSize = 14,
+					TextXAlignment = Enum.TextXAlignment.Center,
+					TextYAlignment = Enum.TextYAlignment.Center,
+					ZIndex = 6,
+				}, pfpFill)
+				self:RegisterFontTarget(pfpFallback)
+
+				local pfpImg = self:Create("ImageLabel", {
+					Size = UDim2.fromScale(1, 1),
+					BackgroundTransparency = 1,
+					Image = "",
+					ScaleType = Enum.ScaleType.Crop,
+					Visible = false,
+					ZIndex = 7,
+				}, pfpFill)
+
+				if item.Id and item.Id ~= "" and item.AvatarPath and item.AvatarPath ~= "" then
+					self:LoadCloudAvatar(item.Id, item.AvatarPath, pfpImg, pfpFallback)
+				end
+
 				local nameLbl = self:Create("TextLabel", {
-					Position = UDim2.fromOffset(7, 3),
-					Size = UDim2.new(1, -64, 0, 15),
+					Position = UDim2.fromOffset(49, 4),
+					Size = UDim2.new(1, -104, 0, 14),
 					BackgroundTransparency = 1,
 					Text = title,
 					TextXAlignment = Enum.TextXAlignment.Left,
+					TextYAlignment = Enum.TextYAlignment.Center,
+					TextTruncate = Enum.TextTruncate.AtEnd,
 					TextSize = 12,
+					ZIndex = 5,
 				}, cFill)
 				self:RegisterTheme(nameLbl, "TextColor3", "active text")
 				self:RegisterFontTarget(nameLbl)
 
 				local authorLbl = self:Create("TextLabel", {
-					Position = UDim2.fromOffset(7, 18),
-					Size = UDim2.new(1, -64, 0, 14),
+					Position = UDim2.fromOffset(49, 18),
+					Size = UDim2.new(1, -104, 0, 13),
 					BackgroundTransparency = 1,
-					Text = "by " .. tostring(item.Author or "columba"),
+					Text = "@" .. author,
 					TextXAlignment = Enum.TextXAlignment.Left,
+					TextYAlignment = Enum.TextYAlignment.Center,
+					TextTruncate = Enum.TextTruncate.AtEnd,
 					TextSize = 11,
+					ZIndex = 5,
 				}, cFill)
 				self:RegisterTheme(authorLbl, "TextColor3", "body text")
 				self:RegisterFontTarget(authorLbl)
 
-				local _, _, lFill = self:CreateBox(cFill, {
+				local catLbl = self:Create("TextLabel", {
+					Position = UDim2.fromOffset(49, 32),
+					Size = UDim2.new(1, -104, 0, 13),
+					BackgroundTransparency = 1,
+					Text = cat,
+					TextColor3 = postAccent,
+					TextXAlignment = Enum.TextXAlignment.Left,
+					TextYAlignment = Enum.TextYAlignment.Center,
+					TextTruncate = Enum.TextTruncate.AtEnd,
+					TextSize = 11,
+					ZIndex = 5,
+				}, cFill)
+				self:RegisterFontTarget(catLbl)
+
+				local lOuter, lInner, lFill, lGrad = self:CreateBox(cFill, {
 					AnchorPoint = Vector2.new(1, 0.5),
 					Position = UDim2.new(1, -6, 0.5, 0),
-					Size = UDim2.fromOffset(48, 20),
-					TopKey = "active tab top",
-					BottomKey = "active tab bottom",
+					Size = UDim2.fromOffset(46, 20),
+					TopKey = "child top",
+					BottomKey = "child bottom",
+					ZIndex = 5,
 				})
-				local lBtn = self:Create("TextButton", {
+				lInner.BackgroundColor3 = self.Theme["inner border"]:Lerp(postAccent, 0.45)
+
+				local lLbl = self:Create("TextLabel", {
 					Size = UDim2.fromScale(1, 1),
 					BackgroundTransparency = 1,
 					Text = "load",
+					TextColor3 = postAccent,
 					TextSize = 12,
+					ZIndex = 6,
 				}, lFill)
-				self:RegisterTheme(lBtn, "TextColor3", "accent")
-				self:RegisterFontTarget(lBtn)
+				self:RegisterFontTarget(lLbl)
+
+				local lBtn = self:Create("TextButton", {
+					Size = UDim2.fromScale(1, 1),
+					BackgroundTransparency = 1,
+					Text = "",
+					AutoButtonColor = false,
+					ZIndex = 7,
+				}, lOuter)
+
+				local lHover = false
+				local function syncLoadStyle(st)
+					lHover = st
+					self:Tween(lInner, TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+						BackgroundColor3 = st and postAccent or self.Theme["inner border"]:Lerp(postAccent, 0.45),
+					})
+					self:Tween(lLbl, TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+						TextColor3 = st and self.Theme["active text"] or postAccent,
+					})
+					lGrad.Color = ColorSequence.new(
+						st and self.Theme["active tab top"]:Lerp(postAccent, 0.16) or self.Theme["child top"],
+						st and self.Theme["active tab bottom"]:Lerp(postAccent, 0.08) or self.Theme["child bottom"]
+					)
+				end
+
+				lBtn.MouseEnter:Connect(function()
+					syncLoadStyle(true)
+				end)
+				lBtn.MouseLeave:Connect(function()
+					syncLoadStyle(false)
+				end)
+				lBtn.MouseButton1Down:Connect(function()
+					lInner.BackgroundColor3 = postAccent
+					lGrad.Color = ColorSequence.new(
+						self.Theme["active tab top"]:Lerp(postAccent, 0.28),
+						self.Theme["active tab bottom"]:Lerp(postAccent, 0.18)
+					)
+				end)
+				lBtn.MouseButton1Up:Connect(function()
+					syncLoadStyle(lHover)
+				end)
 				lBtn.MouseButton1Click:Connect(function()
-					if item.Data then
-						self:DeserializeFlags(item.Data)
-						self:Notify({ Title = self.Name, Description = "loaded cloud config: " .. title, Duration = 2.5 })
-					elseif item.Callback then
-						task.spawn(item.Callback)
-					end
+					self:LoadCloudConfig(item)
 				end)
 			end
 		end
 
 		if visibleCount == 0 then
 			local emptyLbl = self:Create("TextLabel", {
-				Size = UDim2.new(1, 0, 0, 140),
+				Size = UDim2.new(1, 0, 0, 194),
 				BackgroundTransparency = 1,
-				Text = "no cloud configs available",
+				Text = #self.CloudConfigs == 0 and "no cloud configs available" or "no matching configs",
+				TextXAlignment = Enum.TextXAlignment.Center,
+				TextYAlignment = Enum.TextYAlignment.Center,
 				TextSize = 12,
 			}, scroll)
 			self:RegisterTheme(emptyLbl, "TextColor3", "separator")
@@ -6820,8 +7158,7 @@ function Library:CreateCloudWindow()
 	sec:Button({
 		Name = "Refresh",
 		Callback = function()
-			refreshCloud()
-			self:Notify({ Title = self.Name, Description = "cloud catalog is empty", Duration = 2 })
+			self:FetchCloudConfigs(false)
 		end,
 	})
 
@@ -6979,6 +7316,9 @@ function Library:Window(opts)
 	end
 	if opts.ThemeRepo then
 		self.GitHubThemeRepo = opts.ThemeRepo
+	end
+	if opts.CloudApiUrl then
+		self.CloudApiUrl = opts.CloudApiUrl
 	end
 
 	local autoShow = opts.AutoShow ~= false
