@@ -1,4 +1,4 @@
---22.1
+--23
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
@@ -360,13 +360,13 @@ Library.ThemeSettings = {
 	WavyWatermark = true,
 	WaveSpeed = 3.2,
 	WaveAmplitude = 1.4,
-	AlpineGradient = true,
-	AlpineGradStyle = "flow",
-	AlpineGradSpeed = 1,
-	AlpineGradSpread = 1,
-	AlpineGradStrength = 1,
-	AlpineGradColorA = Color3.fromHex("EEA428"),
-	AlpineGradColorB = Color3.fromHex("8FD3FF"),
+	TitleGradient = false,
+	TitleGradStyle = "flow",
+	TitleGradSpeed = 1,
+	TitleGradSpread = 1,
+	TitleGradStrength = 1,
+	TitleGradColorA = Color3.fromHex("EEA428"),
+	TitleGradColorB = Color3.fromHex("8FD3FF"),
 	RainbowAccent = false,
 	RainbowSpeed = 0.2,
 	MenuBlur = false,
@@ -9666,72 +9666,72 @@ function Library:CreateThemeWindow()
 		end,
 	})
 
-	local alpineSec = effectsTab:Section({ Name = "alpine title gradient" })
-	alpineSec:Label({ Name = "tints the title / watermark text, alpine preset only", ColorKey = "body text" })
-	local alpineToggle = alpineSec:Toggle({
+	local titleGradSec = effectsTab:Section({ Name = "title gradient" })
+	titleGradSec:Label({ Name = "tints the title / watermark text on any theme", ColorKey = "body text" })
+	local titleGradToggle = titleGradSec:Toggle({
 		Name = "enable gradient",
-		Default = self.ThemeSettings.AlpineGradient,
+		Default = self.ThemeSettings.TitleGradient,
 		Callback = function(v)
-			self.ThemeSettings.AlpineGradient = v
+			self.ThemeSettings.TitleGradient = v
 		end,
 	})
-	local alpineDep = alpineSec:DependencyBox()
-	alpineDep:Dropdown({
+	local titleGradDep = titleGradSec:DependencyBox()
+	titleGradDep:Dropdown({
 		Name = "style",
 		Options = { "flow", "pulse", "static" },
-		Default = self.ThemeSettings.AlpineGradStyle,
+		Default = self.ThemeSettings.TitleGradStyle,
 		Callback = function(v)
-			self.ThemeSettings.AlpineGradStyle = v
+			self.ThemeSettings.TitleGradStyle = v
 		end,
 	})
-	alpineDep:ColorPicker({
+	titleGradDep:ColorPicker({
 		Name = "start color",
-		Default = self.ThemeSettings.AlpineGradColorA,
+		Default = self.ThemeSettings.TitleGradColorA,
 		Callback = function(c)
-			self.ThemeSettings.AlpineGradColorA = c
+			self.ThemeSettings.TitleGradColorA = c
 		end,
 	})
-	alpineDep:ColorPicker({
+	titleGradDep:ColorPicker({
 		Name = "end color",
-		Default = self.ThemeSettings.AlpineGradColorB,
+		Default = self.ThemeSettings.TitleGradColorB,
 		Callback = function(c)
-			self.ThemeSettings.AlpineGradColorB = c
+			self.ThemeSettings.TitleGradColorB = c
 		end,
 	})
-	alpineDep:Slider({
+	titleGradDep:Slider({
 		Name = "animation speed",
 		Min = 0.1,
 		Max = 4,
-		Default = self.ThemeSettings.AlpineGradSpeed,
+		Default = self.ThemeSettings.TitleGradSpeed,
 		Decimals = 1,
 		Suffix = "x",
 		Callback = function(v)
-			self.ThemeSettings.AlpineGradSpeed = v
+			self.ThemeSettings.TitleGradSpeed = v
 		end,
 	})
-	alpineDep:Slider({
+	titleGradDep:Slider({
 		Name = "spread",
 		Min = 0.25,
 		Max = 3,
-		Default = self.ThemeSettings.AlpineGradSpread,
+		Default = self.ThemeSettings.TitleGradSpread,
 		Decimals = 2,
 		Suffix = "x",
 		Callback = function(v)
-			self.ThemeSettings.AlpineGradSpread = v
+			self.ThemeSettings.TitleGradSpread = v
 		end,
 	})
-	alpineDep:Slider({
+	titleGradDep:Slider({
 		Name = "strength",
 		Min = 0,
 		Max = 100,
-		Default = self.ThemeSettings.AlpineGradStrength * 100,
+		Default = self.ThemeSettings.TitleGradStrength * 100,
 		Decimals = 0,
 		Suffix = "%",
 		Callback = function(v)
-			self.ThemeSettings.AlpineGradStrength = v / 100
+			self.ThemeSettings.TitleGradStrength = v / 100
 		end,
 	})
-	alpineDep:SetupDependencies({ { alpineToggle, true } })
+	titleGradDep:SetupDependencies({ { titleGradToggle, true } })
 
 	local bgSec = backdropTab:Section({ Name = "background image" })
 	local S = self.ThemeSettings
@@ -11681,16 +11681,16 @@ function Library:StartLoop()
 		local acc = self.Theme["accent"]
 		local act = self.Theme["active text"]
 
-		-- alpine title gradient: only while the alpine preset is active
+		-- title gradient: applies on any theme, including custom ones
 		local TS = self.ThemeSettings
-		local alpineOn = TS.AlpineGradient == true and TS.CurrentPreset == "alpine"
-		local gradA, gradB = TS.AlpineGradColorA, TS.AlpineGradColorB
-		local gradStyle = TS.AlpineGradStyle
-		local gradSpeed = (TS.AlpineGradSpeed or 1) * 2
-		local gradSpread = TS.AlpineGradSpread or 1
-		local gradStrength = math.clamp(TS.AlpineGradStrength or 1, 0, 1)
+		local titleGradOn = TS.TitleGradient == true
+		local gradA, gradB = TS.TitleGradColorA, TS.TitleGradColorB
+		local gradStyle = TS.TitleGradStyle
+		local gradSpeed = (TS.TitleGradSpeed or 1) * 2
+		local gradSpread = TS.TitleGradSpread or 1
+		local gradStrength = math.clamp(TS.TitleGradStrength or 1, 0, 1)
 		if typeof(gradA) ~= "Color3" or typeof(gradB) ~= "Color3" then
-			alpineOn = false
+			titleGradOn = false
 		end
 
 		for i = #self.AnimatedTitles, 1, -1 do
@@ -11715,7 +11715,7 @@ function Library:StartLoop()
 							item.Label.Position = UDim2.new(0, item.BaseX, 0, 0)
 							item.Label.TextColor3 = act
 						end
-						if alpineOn then
+						if titleGradOn then
 							local count = #entry.Chars
 							local pos = count > 1 and ((item.Index - 1) / (count - 1)) or 0
 							local k
