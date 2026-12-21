@@ -1,4 +1,4 @@
---15
+--16
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
@@ -268,6 +268,76 @@ Library.PresetOrder = {
 	"one dark",
 }
 
+do
+	local white = Color3.new(1, 1, 1)
+	local function Scale(c, k)
+		return Color3.new(math.clamp(c.R * k, 0, 1), math.clamp(c.G * k, 0, 1), math.clamp(c.B * k, 0, 1))
+	end
+	local function BuildPreset(accentHex, baseHex)
+		local a = Color3.fromHex(accentHex)
+		local b = Color3.fromHex(baseHex)
+		local function tint(w)
+			return white:Lerp(a, w)
+		end
+		return {
+			["accent"] = a,
+			["active text"] = white:Lerp(a, 0.07),
+			["body text"] = b:Lerp(tint(0.12), 0.55),
+			["hover text"] = b:Lerp(tint(0.10), 0.80),
+			["separator"] = b:Lerp(tint(0.20), 0.36),
+			["outer border"] = Scale(b, 0.12),
+			["inner border"] = Scale(b, 1.75):Lerp(a, 0.06),
+			["container top"] = Scale(b, 1.25),
+			["container bottom"] = b,
+			["child top"] = b,
+			["child bottom"] = Scale(b, 0.68),
+			["tab top"] = b,
+			["tab bottom"] = Scale(b, 0.60),
+			["active tab top"] = Scale(b, 1.95):Lerp(a, 0.05),
+			["active tab bottom"] = Scale(b, 1.30),
+			["shine"] = white,
+		}
+	end
+	local newThemes = {
+	{ "midnight orchid", "a855f7", "15101f" },
+	{ "crimson ember", "ef4444", "1c1112" },
+	{ "deep ocean", "22d3ee", "0c1822" },
+	{ "emerald night", "34d399", "0e1b16" },
+	{ "rose quartz", "f472b6", "1f1419" },
+	{ "solar flare", "fb923c", "1d1510" },
+	{ "arctic glass", "a5d8ff", "131b22" },
+	{ "amethyst haze", "c084fc", "1c1628" },
+	{ "neon bloom", "ff2e97", "150d1c" },
+	{ "cyber lime", "a3e635", "12170d" },
+	{ "violet storm", "7c3aed", "16122a" },
+	{ "sakura dusk", "ffb3c7", "221820" },
+	{ "copper forge", "d9804a", "1e1712" },
+	{ "mint frost", "7ee8c7", "111c1b" },
+	{ "blood moon", "b91c1c", "160b0c" },
+	{ "cobalt drift", "3b82f6", "0e1626" },
+	{ "golden hour", "facc15", "1c180c" },
+	{ "lavender fog", "b4a7f5", "1b1b27" },
+	{ "toxic waste", "84ff3f", "0c150b" },
+	{ "obsidian teal", "14b8a6", "0b1515" },
+	{ "peach fizz", "ff9a76", "221613" },
+	{ "royal navy", "5b8def", "0a1130" },
+	{ "wine cellar", "c2185b", "1a0d15" },
+	{ "moss garden", "8fbf5a", "151b10" },
+	{ "twilight pulse", "6366f1", "14142e" },
+	{ "graphite steel", "9aa5b1", "16181b" },
+	{ "stone sand", "c9b79c", "1c1916" },
+	{ "ghost white", "e5e7eb", "111111" },
+	{ "void black", "ffffff", "080808" },
+	{ "tangerine soda", "ff7a1a", "1a1208" },
+	{ "glacier blue", "60c5ff", "0f1a24" },
+	{ "ultraviolet", "9d4dff", "0f0a1f" },
+	}
+	for _, t in ipairs(newThemes) do
+		Library.Presets[t[1]] = BuildPreset(t[2], t[3])
+		table.insert(Library.PresetOrder, t[1])
+	end
+end
+
 Library.Theme = {}
 for k, v in pairs(Library.Presets["columba (default)"]) do
 	Library.Theme[k] = v
@@ -303,6 +373,17 @@ Library.ThemeSettings = {
 	DeckKey = nil,
 	CustomCursor = false,
 	Tooltips = true,
+	BgEnabled = true,
+	BgSource = "default",
+	BgOpacity = 0.75,
+	BgFit = "cover",
+	BgZoom = 1,
+	BgOffX = 0,
+	BgOffY = 0,
+	BgRotation = 0,
+	BgTint = Color3.new(1, 1, 1),
+	BgDarken = 0.35,
+	BgPanelOpacity = 0.6,
 	DpiScale = 1,
 }
 
@@ -1466,9 +1547,25 @@ function Library:ShowTooltip(owner, text)
 			local tipSize = math.max(10, (self.ThemeSettings.TextSize or 12) - 1)
 			parts.Label.Text = text
 			parts.Label.TextSize = tipSize
-			local bounds = self:MeasureText(text, tipSize, 340)
-			local w = math.clamp(math.ceil(bounds.X) + 12, 36, 352)
-			local h = math.max(15, math.ceil(bounds.Y) + 3)
+			local maxW = 280
+			local bounds = self:MeasureText(text, tipSize, maxW)
+			local tw, th = math.ceil(bounds.X), math.ceil(bounds.Y)
+			if tw >= maxW - 1 then
+				-- text wrapped: GetTextSize reports the wrap width, not the widest line,
+				-- so binary search the narrowest width that keeps the same line count
+				local lo, hi = 20, maxW
+				while hi - lo > 1 do
+					local mid = math.floor((lo + hi) / 2)
+					if self:MeasureText(text, tipSize, mid).Y <= th then
+						hi = mid
+					else
+						lo = mid
+					end
+				end
+				tw = hi
+			end
+			local w = math.clamp(tw + 10, 30, maxW + 10)
+			local h = math.max(15, th + 2)
 			self._TooltipSize = Vector2.new(w, h)
 			parts.Outer.Size = UDim2.fromOffset(w, h)
 		end
@@ -5337,31 +5434,17 @@ function Library:AttachSectionMethods(section, shell)
 			return t["inner border"]:Lerp(t["accent"], 0.75)
 		end)
 
-		local railGradient = Library:Create("UIGradient", { Rotation = 90 }, depRail)
-		local railFade = 0
-		local function updateRailFade()
-			local h = depOuter.AbsoluteSize.Y
-			if h <= 0 then
-				return
-			end
-			local f = math.clamp(math.min(16, h * 0.4) / h, 0.01, 0.49)
-			if f == railFade then
-				return
-			end
-			railFade = f
-			railGradient.Transparency = NumberSequence.new({
-				NumberSequenceKeypoint.new(0, 1),
-				NumberSequenceKeypoint.new(f, 0.3),
-				NumberSequenceKeypoint.new(1 - f, 0.3),
-				NumberSequenceKeypoint.new(1, 1),
-			})
-		end
-		depOuter:GetPropertyChangedSignal("AbsoluteSize"):Connect(updateRailFade)
+		-- solid, evenly-lit rail (no end fades) so nested rails line up cleanly
+		depRail.BackgroundTransparency = 0.35
+		local depDepth = (section._DepDepth or 0) + 1
+		local indent = depDepth > 1 and 7 or 9
+		depRail.Position = UDim2.fromOffset(2, 1)
+		depRail.Size = UDim2.new(0, 1, 1, -2)
 
 		local depInner = Library:Create("Frame", {
 			Name = "DependencyContent",
-			Position = UDim2.fromOffset(10, 0),
-			Size = UDim2.new(1, -10, 0, 0),
+			Position = UDim2.fromOffset(indent, 0),
+			Size = UDim2.new(1, -indent, 0, 0),
 			AutomaticSize = Enum.AutomaticSize.Y,
 			BackgroundTransparency = 1,
 			BorderSizePixel = 0,
@@ -5379,6 +5462,7 @@ function Library:AttachSectionMethods(section, shell)
 			Layout = depLayout,
 			Dependencies = {},
 			_Order = 0,
+			_DepDepth = depDepth,
 		}
 
 		function depBox:NextOrder()
@@ -5634,6 +5718,8 @@ function Library:CreateTabView(parent, shell, opts)
 	}, pagesFill)
 
 	local view = {
+		PagesFill = pagesFill,
+		TabBar = tabBar,
 		Tabs = {},
 		ActiveTab = nil,
 		OnTabChanged = opts.OnTabChanged,
@@ -7310,6 +7396,31 @@ function Library:SetEspPreviewVisible(state)
 	end
 end
 
+function Library:_NotifyMetrics(title, desc, minW)
+	local ts = self.ThemeSettings.TextSize
+	local maxTextW = 210
+	local hasDesc = desc ~= nil and desc ~= ""
+	local descBounds = hasDesc and self:MeasureText(desc, ts, maxTextW) or Vector2.new(0, 0)
+	local titleBounds = self:MeasureText(title, ts, maxTextW)
+	local tw, dh = math.ceil(descBounds.X), math.ceil(descBounds.Y)
+	if hasDesc and tw >= maxTextW - 1 then
+		-- wrapped: shrink to the widest actual line instead of the full wrap width
+		local lo, hi = 40, maxTextW
+		while hi - lo > 1 do
+			local mid = math.floor((lo + hi) / 2)
+			if self:MeasureText(desc, ts, mid).Y <= dh then
+				hi = mid
+			else
+				lo = mid
+			end
+		end
+		tw = hi
+	end
+	local width = math.clamp(math.max(tw + 16, math.ceil(titleBounds.X) + 34), math.max(110, minW or 0), 250)
+	local height = hasDesc and (dh + 27) or 23
+	return width, height
+end
+
 function Library:RepositionNotifications()
 	local vp = self:GetViewportSize()
 	local side = string.lower(self.ThemeSettings.NotifySide or "bottom")
@@ -7324,27 +7435,39 @@ function Library:RepositionNotifications()
 		end
 	end
 
-	local yBottom = vp.Y - 18
+	local function gapFor(count)
+		if count >= 5 then
+			return 2
+		elseif count >= 2 then
+			return 3
+		end
+		return 4
+	end
+
+	local yBottom = vp.Y - 14
+	local gapB = gapFor(#groups.bottom)
 	for i = #groups.bottom, 1, -1 do
 		local n = groups.bottom[i]
 		yBottom -= n.Height
 		local targetPos = UDim2.fromOffset(math.floor((vp.X - n.Width) * 0.5), yBottom)
 		n:MoveTo(targetPos)
-		yBottom -= 6
+		yBottom -= gapB
 	end
 
-	local yRight = math.max(16, GuiInset + 10)
+	local yRight = math.max(12, GuiInset + 8)
+	local gapR = gapFor(#groups.right)
 	for _, n in ipairs(groups.right) do
-		local targetPos = UDim2.fromOffset(vp.X - n.Width - 16, yRight)
+		local targetPos = UDim2.fromOffset(vp.X - n.Width - 12, yRight)
 		n:MoveTo(targetPos)
-		yRight += n.Height + 6
+		yRight += n.Height + gapR
 	end
 
-	local yLeft = math.max(16, GuiInset + 10)
+	local yLeft = math.max(12, GuiInset + 8)
+	local gapL = gapFor(#groups.left)
 	for _, n in ipairs(groups.left) do
-		local targetPos = UDim2.fromOffset(16, yLeft)
+		local targetPos = UDim2.fromOffset(12, yLeft)
 		n:MoveTo(targetPos)
-		yLeft += n.Height + 6
+		yLeft += n.Height + gapL
 	end
 end
 
@@ -7367,11 +7490,7 @@ function Library:Notify(arg1, arg2, arg3)
 		side = "bottom"
 	end
 
-	local maxTextW = 248
-	local descBounds = self:MeasureText(desc, self.ThemeSettings.TextSize, maxTextW)
-	local titleBounds = self:MeasureText(title, self.ThemeSettings.TextSize, maxTextW)
-	local width = math.clamp(math.max(descBounds.X + 24, titleBounds.X + 42), 196, 300)
-	local height = math.max(48, math.ceil(descBounds.Y) + 34)
+	local width, height = self:_NotifyMetrics(title, desc)
 
 	local vp = self:GetViewportSize()
 	local startPos
@@ -7407,7 +7526,7 @@ function Library:Notify(arg1, arg2, arg3)
 
 	local topAccent = self:Create("Frame", {
 		Position = UDim2.fromOffset(0, 0),
-		Size = UDim2.new(1, 0, 0, 2),
+		Size = UDim2.new(1, 0, 0, 1),
 		BackgroundColor3 = Color3.new(1, 1, 1),
 		BorderSizePixel = 0,
 		ZIndex = 74,
@@ -7419,16 +7538,16 @@ function Library:Notify(arg1, arg2, arg3)
 
 	local _, iconMain, iconShadow = self:CreateLogoGlyph(fill, {
 		Name = "NotifLogo",
-		Position = UDim2.fromOffset(6, 4),
-		Size = 15,
-		TextSize = 14,
+		Position = UDim2.fromOffset(5, 3),
+		Size = 13,
+		TextSize = 12,
 		Letter = "C",
 		ZIndex = 73,
 	})
 
 	local titleLbl = self:Create("TextLabel", {
-		Position = UDim2.fromOffset(24, 4),
-		Size = UDim2.new(1, -32, 0, 14),
+		Position = UDim2.fromOffset(21, 3),
+		Size = UDim2.new(1, -27, 0, 13),
 		BackgroundTransparency = 1,
 		Text = title,
 		TextXAlignment = Enum.TextXAlignment.Left,
@@ -7440,8 +7559,8 @@ function Library:Notify(arg1, arg2, arg3)
 	self:RegisterFontTarget(titleLbl)
 
 	local lineBg = self:Create("Frame", {
-		Position = UDim2.fromOffset(7, 20),
-		Size = UDim2.new(1, -14, 0, 2),
+		Position = UDim2.fromOffset(6, 18),
+		Size = UDim2.new(1, -12, 0, 2),
 		BorderSizePixel = 0,
 		ZIndex = 73,
 	}, fill)
@@ -7459,8 +7578,8 @@ function Library:Notify(arg1, arg2, arg3)
 	end)
 
 	local bodyLbl = self:Create("TextLabel", {
-		Position = UDim2.fromOffset(8, 25),
-		Size = UDim2.new(1, -16, 1, -30),
+		Position = UDim2.fromOffset(8, 23),
+		Size = UDim2.new(1, -16, 1, -26),
 		BackgroundTransparency = 1,
 		Text = desc,
 		TextWrapped = true,
@@ -7552,10 +7671,7 @@ function Library:Notify(arg1, arg2, arg3)
 				self._ExpireAt = os.clock() + math.max(3, self._Duration or 4)
 			end
 		end
-		local newDescBounds = Library:MeasureText(newDesc, Library.ThemeSettings.TextSize, 248)
-		local curTitleBounds = Library:MeasureText(self.TitleLabel and self.TitleLabel.Text or title, Library.ThemeSettings.TextSize, 248)
-		local nw = math.clamp(math.max(self.Width, newDescBounds.X + 24, curTitleBounds.X + 42), 196, 300)
-		local nh = math.max(48, math.ceil(newDescBounds.Y) + 34)
+		local nw, nh = Library:_NotifyMetrics(self.TitleLabel and self.TitleLabel.Text or title, newDesc, self.Width)
 		if nw ~= self.Width or math.abs(nh - self.Height) > 2 then
 			self.Width = nw
 			self.Height = nh
@@ -8297,6 +8413,544 @@ function Library:FetchGitHubThemes(url)
 	return added
 end
 
+Library._BgDefaultB64 = table.concat({
+	"/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAkGBwgHBgkIBwgKCgkLDRYPDQwMDRsUFRAWIB0iIiAdHx8kKDQsJCYxJx8fLT0tMTU3Ojo6Iys/RD",
+	"84QzQ5Ojf/2wBDAQoKCg0MDRoPDxo3JR8lNzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzf/wAARCALQ",
+	"AtADASIAAhEBAxEB/8QAGwABAQEBAQEBAQAAAAAAAAAAAQIAAwQFBgf/xAAvEAACAgEDAwIGAwEBAQEBAQAAAREhMQJBUQNhcYGRBBKhscHwE9",
+	"Hx4RQiMkJS/8QAGQEBAQEBAQEAAAAAAAAAAAAAAQACBQQD/8QAGREBAQEBAQEAAAAAAAAAAAAAABEBEgIh/9oADAMBAAIRAxEAPwD+VpNYGHhU",
+	"KTmh0qLg6zQSWYgrPHsOVlikjWYgk9iojyZZpxQxLk1EHDKi7wZJz47jC9BiaIeFHc0Cl2GK47DEKrkVdjFbilPqMSItRUi1VFLTfk3/AOngYh",
+	"8ho3gv1kIwl7FEmISaXsYuO2ASXO2CgS1tv9A3r7Fx6GSKJEV3NH/S0rs0UESEuZs0bbltdsGaTmmEDnG25oqGy2vcICBMKXNcEx2OkW49mZ+g",
+	"ROb01KFr1Xgr5Y2NE7hAh6XLWQiG0XBowjMCHpcmgtqOQa/WECamw8MuJ8GjCCMois0ZrYuP8YJX/wBCBMRBoKiVP5GLjYIEOIQwnVm27Dh+GE",
+	"AgIhR9Cmhw7+5RlMc5NE7DHiUL3CARae5vQpKkEVZQCO7gdhSYxNUUZT2yLjBUYnc2wQJWbVi/2B+X9kflVKCCUvAxuUlb2Mk3kgmP2R+X3K+W",
+	"TYED5b+5vQa8fkyS4yQEIYU3XYbj7GiNlBBMXuMboreGwi1uSoeAh4orf+xWmvySqflSBKcFwtwzsCqYwZ8oqHLuzJV+CVR4CJfnk6akgai3gl",
+	"UL8YNEFbQqB6QKHpfNA14nguJdybeSSHFKAZbUK1RMRKfuBqWr3J5lHRqGDgDUPOJkl5z4OkYl/QIv79yNRHYly8ltbLwDVg0h748kvTHPkvOX",
+	"gGgKWsUSy4kloCmG6zAakuCqnBIF6EilmJfuERSHSe/HuK5dCkZRsxNYmW1ztRTUpmpxgpbOK7GsxCO8oRWfyOn19zUQ2FKXZSV/c0cZ+4xJjE",
+	"FfLI+R2yxiTHP1GEkV8ri2aO1DEn5ZhMcqio2MlIxJivwaLKaNE39SiTbfPkFaOkI0fcoHP5bwMP8AUW12Mligic0r44BJTR0+V4/BvlUUvUIE",
+	"QolGi59yokIuZCJK/JoLgPlxL9wgQtNAlc7HSIX2JCBLUrg0bJItJg1Te5mBEBELctpxSNAQIhm+Utrg0YyZjKIkzUqMF/LzsEJY2CBMQaKoY7",
+	"0aFAQCM8AkXFSaN1sEZREu0MbDSaGFkIERbhDHJTxP7BsxuEZ1LV7dhgqJ/wCGj6lAmI/IxKVegwzaVUblGQkqhDCgYGKvIQJSb4yKGHIrML2K",
+	"AKdtw5U9ioHBCiJujJPe+ULlisSyjKYx9Rp7m3jZFNR2JJSmlKNCuioUTJkv+kBCmzbS3kfl9zQQEXEg94wU1ijRsSBms/ga7i8qY9yVRG23c1",
+	"7lNGiUUVRDT8Ga4LSQecAqhpbG8FNYYNXgjUpKMbBFxMbFNW6+hmlEAq5w9o8GjtElwsYJa7kalqUEeIKao33AucUELsWDVzuBQ8Y82EQVHb2Q",
+	"O+4NVDU+WS/c6E1EICl7wS0my3YMGnNryFZovFUS4h/1gC7lLjKJW8lLB78e8qsFLNAlTFVk3iUq2FTEwC5QpL1NZiVC4yY2nGCkvY1hEKIspK",
+	"FWTTE7ilbW5rMTLsKTwkKrHkfYYkpL/SmtlRvbyMc5GAe3Y0NlLShWmMDEn5e/sZaX2LSheAh2oRRJreIMl2oqImTNZKJMeTRBcKs+OQjiSgRl",
+	"sXPkuIURPoEQESHpqzRwpLiGZLlBA5pe5oLjtPcIvAQIfeDR5RcenkIWU5MwI+UzUbFtd4D5YgNwI+WVfsZpTJbUPsZq+DMCEpuQaVWX4MqTgI",
+	"yj5YzyaPMblQ4M9OQgQ1HndGjnBcQ4+4fTuZjKUtjRSc2VaNGQgS5yZKdiopv2kYW7CMohTdGjJSUWKmp4CBLV8GpJlR4M063CMiEjLA/cUuSg",
+	"SkkqNEKUVFQxa7BGRDahYfAVtuVFGXKgoBHj2FKLRrRUYbb9ijKYFLdvFDwOCgTEGSllZmTd4uOCgHezPsxuuRSudyCfl7JDEegqjQUVEKlk0L",
+	"wUsGU5j2IVHhe5o9EUqmL8ilswSGqrHcFpmILjPk0EkR7GhwV8s8GhT9yVQ0m8GhFfKgaWLCFPn6A5afktJ5gI3ZKubW+Ac+h0eKZKS7sDUwpZ",
+	"MXaLiFIOXuDVRcbA1Cq4Lah8kxLyBQ80GpLctr2B6eAKI7kvPfk6RKsmJmQKImEidWILa5+4NcA05tcIIjcq5+mTNKaBp0xVlfcFz9itp+p78d",
+	"Ax2RSQLvsUs1ubxMl2KW0oNu5Xyyawss4kvEPcIhipSRvMRS4Q7GQx2NYm+WrFRwK034NAxNEcD3QpTMoWqzRqII1J19ikl6cjHjwMCY9jR2vs",
+	"UqxwKhlEhQrbGE6opfU0Xe4xIgYplucmiNggQlxFmgv5ZwEFEiDRGL5k6PTFNIEpdhAiLTBrb6nSFjANBA5tc/Y3y0dHpttLkGuJMwIalhENxu",
+	"XEIfl9wgcmtjRH9FtbszWb99zMCIak0Ve5UQw+UIymOcgk7RcK6M12ozAhLdmiMbFx2NARnXOLM5fkuDNWZg1KXMGzNFNcPJot1uEZ1EVYtNX9",
+	"xWM/9GJCMp+XjBtoKg0BAmPUYfoMLBli/cIyIuX/AIPeTbjh4KMiOGa7kqOxkp2CAQk0KiRab8manYoyNK9jQU1CBxdL0KAJeoqWuxXjY0MoAl",
+	"VYMt8j4QrleSgSln8jApXZslANpg0P+isREmjsARDnKM0ty49ghbkk/LOWaOYLi9+xLUFFREJAVfNGhtU/cFUW/UFnwdCWuMEUxYRdX4RUewXs",
+	"ghqY3TyEXLS7lNNuEDU5BJa2Jem9y4dXAdwNc2sxkGuZOj3JicE1UNX2JtZk6ar3tA1hV7mS5teIJ5o6PfsSwaQ9MNuCNplHR3UEtbTgDiWkti",
+	"HTvMHSJwDSw14oGlLMlxsrJ4K22PfjpFFabcUCttJFKqa9TeJSzuOnySqW5SxMGsKlfqhVx2BdsFJLmTeIpRsVDuASq5FV67GsTKe5UGVFXH4N",
+	"YmSSWDb39R0+tiuEaiEbdxfe+BSeL9EKGIK4NE/cfUqvQYExuO5krmRhZ3GIehkqwUlyaHtHBRJS7SzQ+8lRW9cGUdggTHJo2KcPnwjLncoENc",
+	"GaRUeTQ0vuggS7dtewbPYtqMYDKWxmBzjkzUeC/wA7GjZBA5tRiha7yy98BHczuBDXIP7HT5awCUzsZ3GUvv6knS4dmaqH7hA5pOLQRaxJ0iKe",
+	"UDRmM6j5avO7Fq55RTUB5MxnUtPJvQqJciECOGaCmhiwjOoj2HuMQMVKMxnUx7GxMYK+XY0RBRnRDg0R/wBFRC2GN2wjKV4kVpnvyMOLMsOQgD",
+	"Xn3NHcrmxSdWUZCVBG6dlRG+DJXnwUAiHj2NFuClhdzBGUtX3M00rKgc9ygESHy1RXMKzcbkKlrCGYqHA44M1dQSS14NkqN9jNPBJLU77+pmoy",
+	"VHJob7oAklouDVlJkkv6A7X1KgIoDUx3Jps6Q2uyJa2gjUPNIIjYuPQHLA1EZCLL3ePQlq5fAFDUb2ET9i0qsl3cAUNYgGs5XaMlsloGs1EOeA",
+	"yWlylJLSw0BQ0nvYNQqKapbgZaQ17ENHR+JRLW8A1jLK5gpQCyUu+OD3Y6aljv5K0kqa4KyqwjeIrsWohk1+Bo3hV6lL9QafJSW5vEVuUsy0yU",
+	"WvODWJl6IpVFbGV5HSoN4jhTkVNhtZXfJpMlH9CbFlZbjIoLS4ih3NEtLPcakU1pGSaS74FLsMQ0mvUYBC9jJJZoY8iu5RJ9PY0ZKjMTJnjJQJ",
+	"ajYGkWoy/qaCgS13CHsy4T3BJ4CJMX7hErBbXpyZKQgS0m3NhGIKe5ocQZjKFwZ8FJX3k2U8BAhqMUb5e2C/eQczKozGdS1fcHaKapR7maX/TM",
+	"GosY5KauF9QvEdzO4zqYsHPrsW1fBoozGdRFbhEl7GjsEZ1EQ8zAxyWlsD2SMxnUtU1PeTRlRBW1oY3jyEGo8DirNuxSyoCMaFp/4beBXub0CB",
+	"o7GiuBj0M7fJRkQMVOwxyaJxkIyIcJmjZCliSotUUZTHYflcW88m3nAxABKVZGOGVHbub2gglLZhhTG5cRtBqUZjNFAF5oI2ZTS5MswQC8X3Bq",
+	"6yVH1NAJEcPYXz9ysG8ZJVCUK0ESi62D5bBJemKMlsU1UAuI9ySWlmfqTDLiNVBAFDQRyXFVHoDXb1A1zhpmaRbRMVt6gaiPcnfvudNV4+gNTT",
+	"9QLm1C/WS+x0jjJLxeQac3hZYRdFv6hutwazXNqKbZPnPctq+Cfp4MlHvAN4suCceZwDSFiGvdlq1aIWfuUvEPsezHVXkpKIj0IWJZScNbs3iU",
+	"tuC1FL7ElL97H0wqUNlJePUnSUrao3iUv8K0kraSlzZrEV2wXhyTMKylLzng3iKzdMpbNhpHBrE0V3KXYyXkVl/Q1iKxgU44kBWcXyaTaVcIc4",
+	"g282VIgLijNdxU4xI77QKTa8DCkWptGiKeexQCOfJoSyKhq0aOwRJ8oqJc/UchCiVZQJivJmrwWr7h+eQgTEJQaMQU1f5NDzNmYy5xKjczWxcN",
+	"eDO3zwECGnF0aHiLKiGELnYzuBO25uyZSj17mjFv0MxnUJewRJ0sKgzuM6iHnuHy7bF3JoeVARnUx/fqDVJstJTTZobMxnUfc0TBSU/k2yc+pm",
+	"M6lR4YxOI9BybMBGdTHg2zKixuMWgjOohcDSf2KShX6G4CM6mOdxFaRQRlMZGKXH3NHrwMRe/kIynC7MYzuNjFlAlqvQVhDGYbHM9wjKYi92b5",
+	"exUJO6Nv3kgPMUZLYYaWDccgAlH9GjiVBRsMglKEaMFR29wi20QTHg0VCwVE4bNAJMVSZPgv1vyZpTSJVNbfUNSfkqIjIPvYGpe33Bqyqkzpbg",
+	"kNRdA1XYtksChpNUDXBbVh+2RqGnfYlqvtZb08ZknVDjcy1UecExLvY6MlqkBc2neUDSiY9S3iiXE7IGkbkt77nSLawTvFg1jnqz+EFPfuVAal",
+	"dsy1jgq7lrsvYhPYpZ/4erHWUsF5OanUl7HRZayjeJWnMuStPbgnT9e5S/8A0mfTEpe5Smckxe/kpb1bN4VqfQpELs4KVm8S/BSa+WXsTNKyk2",
+	"m6N4lJzHJXglf9wUrs1iOEtxi6BVbK3RvEYfl/YVyE/sjc0axGLFOaCKKQhq8M3j1E0T3FNEKeBeOxqZtvuiQivyL7jBvHJQBpCuUaL9R23soE",
+	"w1gzSaKuLoy4cYCBKU8Gc8fQp4nYIrYIEx9zNIrKyCSdNUEZTHOexo4KaV2aIrLM7gTG+/IOJLac4CP2TMZ1FLJkod5KdUZqqRncZ1EVUGctqk",
+	"XHgmFj6huM6IlBvkuDRuZ3GdTHoHh/Qv7gu5mM6mJ8jHGPsNLwbgIzoW7g0eBiKNEeTMZ1MXW5kl3LUAlfcIzoiaNEKbmStv2hS2VsIzqfM0NN",
+	"zRo7i1CQRnU4QxjMdh+XK/UKU3RRlKp+OTNYsqLNHYIyGrl47meBh87ClG2OxBKTSg1pWVvBvloADP2KS2BKEQTAJNJRJbWGEABexnnNlf6Zq6",
+	"JIyZ0ioqUHy1sCTl/9M1PqU6Vg1vJJG5o2Kx5CI59QNQ1MsPGY4LglpONkBTvT9iYnZSdHTvBGZQFLpuiXMKDo4ROcsC5sI32yX7kv1ky1iGns",
+	"S/BertIOZ77gUR4Iavg6NWnJLXGAaxzBxzRT7BHaTLWPJ4LWpyc1j+ilhRSX1PRjsOi5gpbEIqonBvEuY4KTw1yQn/sFacI+mJ0Th/0UmqZzWS",
+	"01BvEusdipq/oSsdxTvsbwrvjYrcjTWI/otco3iUr7lIiazfktTx7m8Sr9BVZtApjexRrEpJ7lKJJUSO1o1iK+hVB6IexoGa5HdfgFhTZSh3Ip",
+	"o5TNFzgyn1GeGIaNnA3wFLkUksRIpkrMvSha5ZohkA3CNEilybZgEulyzFRnsZoIBV9jRA42r7GfHIRlOFsZQO28RkzUOvczAnOwYwinbXYYuN",
+	"gjKIZu35KiIaRo7X2MxnU8x7hjYuJQVMmYzqYmgjNu9y4NFUzO4zqNp+4xJTXawiP8CM6I9Ajf6FNdjRXBmM6mKRl3K05s3yxYRjU6ewx/gxDG",
+	"5lGYzqfBlO/qVtYb2EZ1qb7+TRVDDNF7+AjOiHujX3KzGxkoRRnQp5kVE4N8u8ClvQMhdwWkXislQAQzVmC949ASrbwQGe/qZ9vWCv2DXABMOf",
+	"qaJfLFRk0cWQDzL2Byy4vALACpatSGe5eyBqlH+kkQkEbWW05N3AufuEL3+hbyo9AiOASKz9g3lcFusOEEAUQljDCqdUVCwiXTApvyTBe3YNW2",
+	"+wNI1WsE+hcUF8gcc9U8diY3Li+QvDRlrHOOCXHY6asENX3BrEOyMKWzpgh/tmWseHSuC1mZOayn2L24PrmuytNXwUq7nNTktWfTNTpftwKxRK",
+	"mIFfU3mpadFrnYie8DOHDN5qdFmfsWmc1xsi1wbzUtPcqedjnpOiz2PpiVNcladq9iPJSs1iWpbVlJwiF+SlX4o3iWpePYVKXkE7t+hk6N4loV",
+	"3gLhQoHJrEVexU8x5JW307in9RSuRj7EuN9xkQXE2P5YfYRTd5NHE9xUNmeN6INTmTDp7G0/tEBvOTK9poYrIZdEGyjbUKzuzd2vYGU/c0QuVy",
+	"OPwKluTITGfuD4L27B5ruGs6HiTLYrbcl/QzGdHJo7QymtojsD0zL+hmM6mMfYfyL9TXMhGdTjOxl39ha5ge5ncZ1MKPpkNK3WSlMuV9DJRlmY",
+	"zqd7juU/1mcT+DNQ0EY0dwntuP8Ae+5V4RmM6mL8maymhtXAxSp0EZ0Rd+iBqSkjeQjOiMeZM+IiSkjJAzoSnLozUW2L5kd7JnU0zRLzKKntRu",
+	"AZETi0aL+4x3Mlu37gB5fuZKx2o3vRMj5YSRhjbYytPkEI4QQoKgGu5ANL1CMlRPgGu6BCFHFEtc+hTUO68G1LvIJEQmZxsVHG30Ja8ARFktc5",
+	"ZcLEBHIFESqQRsU7x5CKAo/aJ43OjfOSe4FDtT9iFWx0fMx6ktZky0hpviSdS59y33iPsGzBrHNqbB7fgq+I2DVig1rHN27dkQnsdNVPjgl/Qy",
+	"1j5ieM+iFeSJaXcqMtG812XRfYV6Ep3mOClDRvNK092WjmnxwWs1EcSbzUtFYZCe5ShI3mpekpcbo56WUrN5qdZK0t+pzVRuUps3mp0X6ylm3J",
+	"CmSk/wD6Ppmpeclq2c0u6/oq90azUtfqKmiK9fI96N5qXpt9i1GfchduORTumazUuUUrdwc63stNwjSK2/ocdwTjhCvJoFYt+wrE0CG8Cj3TN5",
+	"lm/aN2RAqZsVvYRw1DNc+hA/QzpQ9uTTVPJly2QZWZrkcvLSDdbcgyzx2N62OY/IPle4BlMLng26x6mcTgzBkM0Rixnjg2PUGdSsSxeR+hsf8A",
+	"TLOpiKv2NuNG8AzoijY2oa2YuUZZ1MOIgyQx4N5+pmM6I7A53+5SX9ircSEY1NLwaMDCRlvBmM6NzQo/sfuZr2CM6EuBjZfUUrFVygY1OzMlSc",
+	"oaSsUpeQZ0RFI0dkKXY0XaneAZ0bWO/d7ozWwpZQBNTIuIaFSqfrJv2iZD7mikvoKxx5M1CrIAM2GN8BlXjNEA08exnhcop+nkEoj7gE88Ggp2",
+	"AJOrz/wIl/kuMfYI8wCQ42zuwdzlF98BqUgXNr/htu/gvuS00gKXwTErYtq4+gakBc2DhvMFw9iXwBxDWCX70dNVEcw/qZaRq3Bq+S9SpuJJmw",
+	"OObvJLdYOmrT/wlq5M63jm1nyTqXKLjm2S+aBrHyMbFL2JWLFbRJZrtLXYrfBzT/0uWazUtYvJSZzxxJaiqs+malJt0WojYhd5rkZjfJvNLonm",
+	"Gi1a/wCHNOv+Felm81OiayXheTnpblQUuHNG81OicrJSd3uc1u1RS2j/AKbzU6VFFaatvYhNbcFKHn3N5qWVNehCcPLQrGDealotc0QrvCFPmD",
+	"Wal559RSomapQabo1mh0Ha5ZCZXaLNJSxjA7bkpwit29jQOfIrjAVyO1uJJFeBrv5kNqN5EFfU0Of7M4ijb5aIHwjP1Ms1k0Xcgy3bEC8XkIN+",
+	"sg0e0mxEG08DLntsDOhxt5NU0xyZuYyDOjaaBJjuljwb2gyzopqFgWb1NIM6HcG3/sd3N9jGWdH54NCo26TFK5wGs6DTbRS7AzLGi6imLRouRS",
+	"TYM6mPl59hwOf8NG1gxoxkbWGaJRnMdjLOt5Mk/mHMOxiwZ1PsaPqMczZsd/UGdbwgUYuhinAxfYmdGBRmlmvVGwrpAA48GSkfTJojYGQl7m8j",
+	"7f0ZSQEQrQRv9YHOJRn2oEIVtGibX3FL9ZgCYq1YPsmVmogHOASXkHiyst4DcChhFWW1bf1BL/AKGgau1Zcf4DXkC57ktb9jq1VEvR+wBcvP+g",
+	"81/p0+Von5W3cg1jnCshrJ11aQ1aexk45NVRERvR1ehpx+SflcNdjLWObw3wQddWl4RDXhhrePhJrESyk4jgnDFPbcxmu2tXSK0z6kKNslLGPo",
+	"azUtN78FfcjTeCk3D+5vNTohVNfUleNxTm2zealpvBakhO+xSmKxBvNTonKFf/reSE6KTvubzUtNTiWUnJGmPQpeYN5qdNLxV8SVhzwQnXYVjP",
+	"mzeanROX9ykR6e5S7G81L06pjAp9/+EzM3Y6XBvNToubaFO2SsQKd4NZqX4e3Apv0IXfIpxLNZqWnU1Aq2C4gU4o1QrbaRduYJm/6FPgaFJjMu",
+	"YJbvsZMqlR9hUX2yTPsUsqGxZbOLjsL4jwG8jsQZvNo2VRtjS+zQAxGwenqh39PoaMtEyyj3CHDsdK8+DAzrLbIel7jXeJ5G+UDKfQWm5rY2/w",
+	"CRgGdEOaNxND59w+hlnRESK4HKyjTK/CBnQs7Qbgbiw5Msaysz9PQcbeTPaQZ0R6bi6aqhiLC9wZ1qn9k0OKyMZVGav8AxoShD2WdjNYXJnecA",
+	"zrQ1dWzXljGexooGdZKnQZdi/eDOZbwDOtBv/wBPI+WaYUNgyDLkcGhABGyNCwO0mV1yQHfkLkuJRlpdX4AIaw9jRJ0+Rv1KXTc4gInBW/Q3y7",
+	"npXRm4LXQeyRRV5PlN8ktKKPcuh7lLoKMQUFfO/jcyP8OT6H8SWJH+NfkIa+eujK4N/DJ7/k05gGkqighrwvoco38Dk9j+UltJSENeR9Bw00T/",
+	"AAXv6nr1al2I+fT+sIc15X0ZXJD6CPXq16bxBD1pbWZjWPLq6CXBD6Pk9b1qbckvUmZjWa8WroThEauiz3anpzUMhpOeTO43mvxadFJwRt4KT3",
+	"5Phmu4ulgpODn9y1Dg1mpWn2Zab3j0IT4RWlxg3mpSdpnTz9Dl6diprBrNLonhlJnNb37FaW2zeanRclJ3wc04SktNf2bzUtO87WUs/gidykje",
+	"al6XLnBaceODmnzJSlZg3mp0Xmyk4/JEqhWDeanRPuUsSznK2z4KpbwbzU6CvsRnNepSdms0Ll7SUnPKOa8UUvNGs1LT/opOyN+fyKrC7mqHRf",
+	"Y2HUVwQv8ASk6wNSp7ewzPsT49hlXuNCl7mlchT7mrNjQv7cBILtjsO7boqD/WCvJKdXbNPOSBbwjPALO4ty+CZOxs0T+9xlxMAzpfY3nymx2s",
+	"Hf4Jltzftm3fnY0QwZ1m3sxjj6Gqf7Mt6oyzrJp55Ms+pp3ZkgZ1knsoHlBGODb/ANAzpc49gxgZlfgymLQMa0Ixt1wZXPcGdMengyo28SODLG",
+	"jPdG7GFLcGdCX0Fzn7CZYumTOsll/kOe25lHFClL9cAzogf2R0rEWV8jb7AzqEo/oy0uV9zvp6TfeDqvh/2CgeVaXwWulfZHt0fD1dSdNPQSeL",
+	"ZRmvCui3t5Z10/DylKPZ8mnSsC3p0rP/AAoK8y+HtR9S9PRT7l/yrP0OWrrrtBfA6LQjf/Kmzz6viNtzjr6ze4VPZ8+lEPqrk8errOJkj+R8ma",
+	"Y9errQc9XXmbs8j6lTPoS9U2Zpj0vrxuQ+seZucslvE+Apd9XWrNtEvrd/c4t1d+CW8JsyXV9V7EPqbfc5u1ckudvoZadNXVeEyH1HFkNv6Etx",
+	"uDWOi63BP8rOXdv1JbgzrWOurq13B9aDjMhMTFA1j839hXLCbMvC4PNmu4qVkpRFQTlf2U3V/Q1mpSh/aS5s5qJ7lLlGs1LWasuTn4K0usSbzU",
+	"tYkpHNNxOxcpcms1LT/UUnEEJx2FPybzU6TDjbsUnRE7FpvmWbzUtPFipT3iSJzzOxSjg3mpaplJ324InKko1mpazuilqwlsQhTtG81Okyik+J",
+	"ITu8jjg3mpac72XPvwc5l/0UnM7Gs0L55KTujmn/AMKVxk1mpcz2FOmQm+8coqbsaFL2KTh7kJ1j6i8djVSoh5oZlpzuTPqLrA0KTqHIzwTN8d",
+	"zTj9gqFtsyabj8g24hMVlWNBUmT5TDI48lWTFGq0Ey32MnxAMluMsVchKmccGnjBDTbMoncyzZovkGWlMXTMsgn5gGNKpLnsZq4n6g5j1KWQZ1",
+	"n3oypUbbuEdwZ0+/A8RuEPcU91uDGtuZIHQv3BnWw79xUtG7PkzrmgZ1lhzk26aKShCtDBjUwVEnVdF8UdtHw87MozryrQ3g6aek3W57dHw8RR",
+	"209HSuCjG68WjoX5O2n4dcbnqcJIl9TSntJRlOjo6dKstaUlZx1des+5w1df6Ey9mrXp0qKOevrqaqrPHq62p8nJ9RwZ3VHr1/ESqZy1dd+p53",
+	"qn1JZmh11dV/6c9XUb3+pCb+po7Ai22iW5gz3eEw27gmbeXtRL8jfoDz3MkO8kvErJT+wOf1gkwTZbXLJceoFLUJdyX49C4xJEPgCHOCXvgqfq",
+	"S6yZaS73JebKa7EtgcQ1dEuy33JacZiDOtYhy6ZDr/AIdPLI1S+6Mt4+Dq6T/oj5D6HyaW5z6kvpLVaR5o7VeKGrRk3wz06uj6kPp32EuemlkV",
+	"ci9DW2DR5NYmUeqLnYhpoUazUtRnktPc5p80Un6ms1Oi7+CtN3VHP3kpPubzUvKtYKVQyE7Uin2UG81OqrdcWKpRvBGnmPQdLvNGs1Oic3yUnB",
+	"zlV2KTX7ubzU6J+Z4K3OdTcFfRG81Oml4bFOfYhFSozb4NZqWmUn9Tmm5e9FJp4NZqdF2GWRJScPyazQtPOyFOuxCfAqa/JrNS9LhlW4uyE1wK",
+	"1exqhc8mlYSc7kpjI0L00smUhOzMpiLGhQzFw/JKxe4r9gqFTvGRXPuQnGWVU+BoUnhGVWTUinVexVkoVnkOy34ByA1WORUchKjuaSZ07DNE8Q",
+	"M0DOslxuV4onuOX/wGdKiaN4CNsm3SJjTsuTLaXAxcQV8jfoDOpWfApHTR024UHbR0J2bCMa860z3Oi6eptf0evR8PJ6NHSSixjG68fT6Mwd9H",
+	"w1KUel6VpkH1NKUTJRjU6eitK27lpaUpwcep8TFbo4a+u261T4Cs7j2auppSo46/iJuTx6us3uc31JM7oj16uu6uThq60ty3W7OPzOeTBRFvW3",
+	"i2TLdkqFYOtzLJlt8BmmL8hj/oBkh2ug+iNVEBFJmZt/JnXZcgm+nqFYhGfsb0BC5qyW1JTx3gnwrBCp+5muKF7A1YJD7yDrGxU/6yeWZIdTAP",
+	"uOrbYHlBpRF37A/wLe80Z3iqBpDqpshytkW+SWszgycS4wQy2ktLn6kzPtiQaxD3vyTqTLanNkNRZnWsfG0dZHbR1VKwfN06pVHRa47HjzXbfT",
+	"WpNS4N8ia2fJ4dHVam2ejR8RFfqN5qW+jwiNXRjY7aOsnDdnVNNSaDwPpNYkHoa+x9D5NLUOJI1dBPCE14kmkPtB6dXRa2kh9GP8NKuUyMqafu",
+	"ivkaX9GWmH2HNJWcFbkKu/kqsqYNZqUnyik5wiFh7lTzk3mpacKf1FJwzmmWttvJrNSkyznPfsUpitzealzFexafeu5z3gpLBrNC1t4FMjj7la",
+	"XEGs1LTXJSfc5rfPoUm2bzUuXuUs+DmvArVf1HNDpI6XDITngpPwazUqfYqVHiiE5cexSY0KmvuOFDwRIr9Rqhc4kU647kJqBTuioXyMr0gi9h",
+	"nf8AWNCpWPAztwSpnLGL+5Vkq+w7dia5sVgqNM7Djysgr3gVZVnT5F4nIJR/RWnQ3XpgmdEGV1sdtPSbOujoOaRM68+nTeDpp6fqz16Ph+fsd9",
+	"PQSuCjG68WjoN4R36fw2JPWtOld4N82lbjGNR0+hGYOq06dK2VHHX8Qlg46/ie/cLjGvZq6mnSjlr+ISWEeHX123TOf8s4b7BvoR69fxGThq6z",
+	"mJfucNTdb9gm4kzusx01dSSXqn+yXuZOTLOmcGxl+wUpT3WDfcmdO94NjJvqZOQDTPdDVSG1yK4QMtWNgVOTeb8G7gGfNeQ2ihy1EYyEYzggbW",
+	"EHO9mnv6mrsAG943Ma2/BpcWCDiXODNGechqS59AQZJTysg/wCD7x6E8SipfgH2oCl/gnU5fAu1gHM8mSnsDzA7uoC+GuQaQ7dk6rUlA6MlDD0",
+	"Hb+w1fvYGsRvc+5EU/qW2l/hBlrH5jTi4FPuT9BWYg8Ltr06qyUtUPyc1fArefoKejR1ItHfp9ZnjTU5HS4mMGs1Po6OunE/c76eqtWT5WnVH9",
+	"nTT1Gmvqbz0H1lq0zOzH5Fqtnz9PWq/ud9HXlm81PRq6CZzfQjMMvT1lTdo6LWnZrE8urouMEvpvGGe/5dLvY38elmlXz/AJGtrM9L5k9/8KuC",
+	"H0OMiq8dodMo9L6TSlKuSH0n6msNc17q4oUVq6b3RloZrNTKVVFaZ2ZvldG0zPg1mpSkpX3IjdilwazQudtxj9RFxllaXdKzWal+rFNRbJjMP6",
+	"j39zWalJuIKWckKYuStM7SNCpj0FNNyShWf6NVL3p2MySnUpRGw6VSkaFTyaTfK3gpaWxoZYHTKXcdOisew6dDrgaAt1QpNz+Dpp6Ta5nk6aej",
+	"2sWdcVLxkpaXxJ6dHQ2iTro+GV1Ys7ryLp+Drp6Lzse3R8OsnXT09K3QxndePR8PE7s7aPhvc7//ACkD6q0qZUizraelpSOnypZPPq+ISw6OWr",
+	"4iZUlWde160qnY56+ukfP1/ENnN9Vuw6Zj3aviNjhq67drB5vnbBuV+TNEdX1NUEvXLxZDcmTnGArOq+afHBpJUbQMVSBnTvFj9id7sfuDGqUY",
+	"SMnWQmAzXJM6rD7GWaNX1Ms0DOqVeAmFbbB+shSpAypP6mcbG2mUbEbWQbankyfYyxf1CEoAHeZuTK9zJrDmgd+gBnbnBrwZ2+Q3fkg0/cMPuL",
+	"e4PagTbmbaaNzJLr+gDb7/ANA62HDxAMCGTiogpk6leUgQeXwgecYNcmccmWkMnV4LbghgQ9iXzZTiP7JfBkpZOqFhlO52XBLSwgaxOqlwc2/Y",
+	"vVi8A1ky1j8rMpyxXAXIxWDwO2aRUf4yRtVIpSzVopxzgn9sU9hSm7fehuZoFgVvcIalJvii1q8HNY7FLKh+hrNTvp6myZ00dZ84PLJSbmjWaH",
+	"v0/Ecs7aPiMNv1PmadR0063Ns3npPraeqsUdFrTZ8jT1X9Tto+IahSjeehH0//AIa4F9NP1PBo69WdtHxCUS17ms9J6X0U7JfQ/wBJ0fEKDrp6",
+	"ulpSbzcDnq6F0oD/AM7PTp6iaqClq0zdyaxV4/4Oxl0HH7R7klHPApaajc1ir5/8PZ9iv4qwfQWjSb+NOokcVfO/i82Uui5PoaemmrQrpaZmEa",
+	"VfPXScyil0tTo+gulpqS10lvFmsVfOXSuIKXRdKD6C6SWfoK6enO6NYK8C6N8l6ei39z3adKWEWlpEV4tPQbSqy9Pw/PqetfLz9R+ZbbGhXn0/",
+	"DrZJo66OgksFfypcBq66W9jcC10Up7F/LpUYPNq+JVojV8S+Roe5/L2B9XSsbHz38Q3hnPV125suhH0n8RpU2ctfxPc+e+q2getyw6EezV8RJz",
+	"1dZ7Osnl+aYYt4wVZjq+q/QPncuznLqTTLfcKFtt9jEruqHNlWdVpfGRWSBUT34Cs6dvOBzMAnWRkmdNPAvf8AJM7P6G81yTOqmryaLpAnwMwv",
+	"wDGnyPkJe8mnvnBM6yd4Fp+DMyc8SDOnv92aZxsEmw6wQKME0pHe1QM61Nt8GXfAZcUzYZAqnmzVmfYxs2wDNwzTwgnL4BuAB+3YJ+psZ9zb1k",
+	"gI4NFP+zTtIN+oJpu5DyM7Epvn2As/cn/6gbuUD/AIZRLGVBLx/ZnSHHYHiUNk7gUvumgdyinTcuyHmTLQisEt8uCtVeERhte4NYHiPyS/qLlL",
+	"YlvJk4/LbZtod+ASkpKIOc7beFBXd2TAxNrIhSW0FKib5FeKyaRQ7Aocr3FbDUpWoFdwjLYqt0NSkZcGXI6TVSvDwKcbInSUqh7jmorLi9y06z",
+	"kjKvfgXjk1mh006s34gvTra/BzWO3cycYvszWanddS5T8F6es0lE+5509rGTWanrXWaOi675pnim45KWp5o1npPfp+I+500/EzufOWppSV875y",
+	"bz0n0l8RbLXxKxPsfLWvUmlKLWtyzWeg+mviNi//AEXn2Z8pdR4kpdRuvyaz0o+oviJpehv/AE9z5n8jmPYr57t/U1noR9N/EKr9Df8Ap4PmLW",
+	"8exn1O49KPpf8ApXn1B/E1k+euo/fuPzV9h6Ue/V8S3lkv4i6PE3ub5th6D2P4hxn0JfWdzyeaYKnyPQdv5dUXwT/JfkieDTganT5m+wp5Zz8G",
+	"RVlc43Y1HHYjfuxXshoXnNmlb42B073Mp70VZVMd/QZi7JXIqNslRql7iqIy7KuPuNZ1tpwUv1krA6Zh7FWdUndGT/wlfQfSQrOq4NQVGcGT9U",
+	"TOlO+5V3H13JlmmXMe5M6rdm8mlwZvgmdKYppKA/Jpl0DOmaNgJv1Nx/RM6rYyCbybeZXsTKr3aDeZCXW5k12YA8fc2G2EchlQAO6sy+rMmwbq",
+	"SBm9vYMzZnETKM2lkAGalyjPwDcdwQcTjYHeB3yG4EPG4XUclJ/cmtsAh2knHqISnkCNskuRc19w1RGWBTQPyVtCRGqJVGSGsEuU8Dh8kvbsDW",
+	"JmUTcFu8kOJZlrH5eM4H6mwxW0b7HOdk8GUY+gKsFKSRjihv0JUYjyVNTIpo9il6BNxMlO3ewhl3FbSCgqGsjUdr+48sFjMjDNVFVkagNMMYGp",
+	"XJSXPqQik18vDNVKVb+ovEfUmeBypUDmpXkZ5Cl2FSrn6ms1K9fUVwSvcVk1mpSfJU4JTFdxzQpPdinROZgexrNSp7tPuUnmckipZrNS5juKl4",
+	"aTIT5KXHI1K4TY4j8kL8Cn9TVS1gZ8EJtXt5Gf3g1QvG8j5ojsPgal4FaqohP3Y5GhSc2xTl+eSU6GV/Y0KT5H7kzeBpbDQrz6oa5smdlyM+w0",
+	"Hz9Sic/g0lWVfViu7JkUxrJ0tJu3Ap35CfqOSo1S1X6mTjCJWClyVZ0zx7inuTN3BVSVZ1uxUzheCU5/Bk5VyNZ1UvCMnSwCfH1MmgrOqXp4H+",
+	"yE6ngpZJlTxgJTWbCa/wCDjYmSnwhTjYnNrHIz3JnS7UmSl5cBtivItwmQjWzNqfszNqIN5bBlm5g2/wCTb/0ZvKRBtzc5Umb7g3vF+QBCVu5N",
+	"u1fcO2ATRjdmnnJniXALBJq8vgHmlZn3Bz6wCZvm+Se24x3+pPAJnh7MmbkXbv0JyZLWncIlxzkdV22DAjVuk6nBDd3JVx535BzlXyBS1zhkvE",
+	"/kWGMSZaxGqYB98DEIl23uGl+ZiCvcEpwa5ryc12VR4syVYMkUvNEBiEUlwEClEvcUb9BWc+AVoeFYopCsGjcyxLEKjCn6GU7mw4GJ7iiMYQJF",
+	"VyKZp9/Ar9sEvuO9+5pEVMLk217D6oam09il9Amr3FcjUof2kSuwqjVSprAt03uTtQ4zHYalLljMugnvRqdyjVSk0v7HJLTkVUyaqXO0SaYcyC",
+	"wqgf3A1FWhV5aCeTJGqFfMPeEZKf8ABSnvQ1NMeSlE1k3y6l6D8m5qoId+Cvk7D/G5qRqiF2KWGngr5LwP8biPsNES3G3oZuPJXyXOB+SNrGiJ",
+	"0uRlPgflfg3y7wNZbAp24yCXH3MNCsPPoOlrdZRLnYyfoVZXP6jE+rF2/wDg0K0uu3I1FEvHcd7KsqXmhnCkmVFehpKs6pOEM1zuTl4N5Gs6vf",
+	"sKdV7kpqWZO5Ks7ijTQTVv1GZ/6VGnyKd1klPiMG2hkzq1vwbOCcjLdrkmYY92baiU4gyARfqbknPkW9t+SZhqa+oGe5pmZ+pCNtCRu0mrGyCa",
+	"rEgIW6sztZJczyauQBbvcDP9YY8EoW5WSWx9w/cAg+WDW9m3Btz3BNlWDcpwZpepMxS5AtNxUkuPbA95B+QI3JcZ2M6iQkyRq8A2bmGS6TkGg1",
+	"JJT5Icbe5kvzmneXYx7mY7w3k5rrt5FeTJWKFHaWZZMsof/wCXyQKzHszJYhjzQ7dhQTzNlQHsu5UcShQhz+BSw8sdrFXsIZTczEj3MvJksSKP",
+	"No3GZFTkRTKkVG+wK/yUlvkUIjHApV+DZ8+RWdhqKwMh2x2FSsDU18NIV9TYuxUQo+hqoqzaZbMlRa0zkaU4kpXB0XSnbB009FvP2NYo4pWUtG",
+	"x6tHw7qUdtPQT2s1h5ePT03NSdNPSfc9q6K3On8elVESaxrl4dPRU4vudF0Ox7Pl08eRnTvg0uXm0/Dcor/wA6zDO66mlLCiTLq6YyJmOa6HIr",
+	"ol/zKHMG/n0yaomJXQVplf8AnS71uP8APpWIMusljA1fB/57bhewf+e7WS/5l2KXVTxA0THJ/Dg/h5eMnoXU0viylq07biJjxP4eoJfQa2o+h/",
+	"8ALzE7m+TTyLO+XzX0ovcn5HHc+n/EvQnV0FBM75fMahYxsMVDo92r4eU6g5P4e6XqTG+XluMz5G1mzs+jEnN6HwTG4lPMjTwzNM0NLwVZ3CnH",
+	"qM+xDxIzyVZ1ausmTWIgmd5MnsNZ1UuWosfBMwKeWirMV6jpfP0Jnn0CWVEX2T9EbtLCZ47GcwyZ3FRGDNgnj6hO8omYqVP9CnLRKbfqZUrIQ4",
+	"/6aXyaW+4LChV7AIfDcmmeAnuabtEIdWcM1INoZsP7gI1A3GKewOE3JlcbEoZ7+weONgi/HJmoBQLmAmjPGbBy/wCgUbGAiMYM6x98g83DQEN3",
+	"E2DgZfruS9lkCzrJLSzItzfJLXDAhv8AZJd49jQpAyQ3ObZOqRfsS84Avz6WORUGiBSOa6zYuBhwZCs1BApP1kyX1MlxRSUCmSMlbx6Dl9x8EG",
+	"W5kv1ilzuvYUpz9xTKIjYyWPeBrlDDmfwKZSlbkcmSGN5RJlx6DlUjJLcUrwKZyOM2aBiZgU2mqtjGMDDfqUtL4k0kxWIgYbwofk66ek3NHfR0",
+	"HwhMeZaZ2ceDrp6U36Hr0fD2nB20dFJqVBrGs8vHp6ExB6On8NyqPTpSW/oD6mlcGsMxC6C4OnyJcHN9dTRyfxENsabj1p6VIfzJWjw6uu4/s5",
+	"vrSs2PQ6fQfXUUQ/iFyeB9RwHzuMwPQ6e1/Ed/qT/6HOY9DyLVPJpaw/oNFen+dvLkH1nyeZNx3NPehor0/wAjcS6N/K1lnnVKko8irGqu/wDI",
+	"62M+q+Wzim7e5m2ND0fyvuP8zjJ506oU3KmBqr06esy18RFz3PH83sUndjRXuXxD2o6L4m8nzVqcZspamma6VfV0/ELdz3OmnrpwpZ8ldRq05L",
+	"XU9R6XT666ulqFBSSe58rT1u9o66fif/mGa6Ve99LTz6nPV0E1Rz0fEVbg7aeunA0fNcNXw94OL6NYwfQWrS6dGelapomd8vmPQ0yGo2yfT19C",
+	"2vocdfw+6QPnvl4XF17jtR31dGHUnP8Ajh+SY3EJpKx7mi95BqoJncKvI5Vk7bCnUwTMLo27BZ7CnKkmYdpn0MuQxwM5IQzPbuZZ4Dc2HH2JmH",
+	"OTTwCpm/ckI0xUDlQaZCOWQheIT9AuJ3DavY0228gIXChMNoTSF/QmVsiUOOAWKc9wfdpmbvwCjEvPkfxuTObBQtzuT+o0pYM8SBDhol8XxQ/n",
+	"cngEz7MlvcW5ZOp3yBgeM1IC/oQ+WBZxyiXkW/R8SQ1Gxlp8NLtRUGS/oUjnOmylYFV2MpeBSzdEjG7XobtApVwKUJIgFTkV5GNt2xUqIFMsMV",
+	"ET+DLixWLRJo5/w0PdNrAxdClIhlDj+x+opOaKWgUmMOKFKzpp6Te2x309F43Ex51olXkvT022kevR8PDxt7nfR0EldbCc8vHp6DaVHo0fD+x6",
+	"VoWkz6mleppqYnR0UlLRa06dKfY46+skqZy1dd7/AHGm49fz6U82Rr68RweHV1W19CHqvNlR09Wrrtumc9XW7xB5554NM0NZro+pNbk/M2Su8m",
+	"ZVGYuzSzJKB2gaBN/UbNj+jLMKxqL4tGVYMk/JmtlxsapK7muMBVQMQNTK8eg+QawMew0MmM4/AZsb7uRqNeIHwSm0hueRqM1A71wSm5wMrcaC",
+	"oyPoC5TGcwNBU+XwKe8krH4HuNCtOp7r1HTre3sSm6RlyvI0Oq1vmjquq+TzLuK1csaHt0ddrf3O/T+IVWfMTdpOilrafYaq+vo687ZOunXp1Q",
+	"qvk+Po6jWGzto67r9g10q+m9GnbOxy1dFPY49P4jCbx3O+jrJwNXzXDX0O3octfSfDPoLVp1eTfJpeETO+XyvkZERPJ9PV8PKOOroA+e+Xie+D",
+	"Y7nfV0of4Ieh6eSY3ETGBWZ57hEBgmYW5RpayHZULcbEIUMw7J2Xcye2xMwq+3AT2NNxPgzcMBGmB2dg3uFpEoXz7Bc5D5vMm/r2IRphwtuxvc",
+	"KeA+b/AKCjdw7PIvt9iW3L4BRmwx5Gb/BM29wUZty7gDTOwNt7ZAwZcdgma9DT9eQeZAwOMQSrGace5M7cgWvBDuXZTXcltz/QF8eUzQ4fAwUl",
+	"tHuc10gtLewwuYKSr+zJRcQIZIUm+fApQUlJJKFKFvgvTob2LXSbJOUU6K+WIO+npM66OhihUeZaOxfT6bds9mn4f/8A0dtPRSl8DDHj09BuK9",
+	"Dt0/h+ZR6loWniTfNpWNu5oxC6CSR0WnTpU+pzfWhdjnq68lTcej5kq4J1dZI8mrq95Ob1OWVHT0autuv8OWrqt7pHFattjdpKs1b1sluQ9TJN",
+	"YEEO/tRRmqJCH6yaDenoVFCRsaL77j+oVT2Yob2aBSjYImJGo7hHBW2CYuXEDSVhmqzRQtTcjUyV7mTcmexod+xqprHZmTsyUjU37Aqwa2M7d7",
+	"DUXXuMw7wCNbXYajPIvsC3icirmGNDcJuRkNqsymfwNRVsZ3bBUrwaYsaIpUPnJPfDMncDRF5g22L8EprHsK7DRCllDiFNhayqGXBVmHcZjcld",
+	"smnfPqNEdFqZ0XVaf/DhnHsMuM+w0Pbo67WcM76PiKzsfMWrvZa6jVyNVfX0dZNF/Np1cHyV1Wro7dP4hqJGqve+nOxz19BHPp9dNZO2nqp8Nj",
+	"VM159fw7UQqOOrowz6PzaW4Yfx6WqiyY3y+Zq0MmH78n0dXQmKRy1dDbPYGN8PE17Aq2yejV0XHYh9NrJM75cqoEdNWhxuR8r890DMDpQaOWbS",
+	"uUZ06wQgk2wOOzX2NnAKN2iO4SM1RLc4IRpgJ4GwfevIKNM7InljzBLX7IGM1uDyZ283yGfcFA2gd8D8uQ1YpAYnaJnYHSplNNmWluYAxz9bB5",
+	"g6/I+R/i7XyBzHyFofFiuk5pHtXQUydF0p4vY58dKPCul+otdGLifQ9unpacxJS0aVmBijx6ejwdNPQs9SS9Sk0nt37lFHDT0UddHRUzSL+dL1",
+	"J1dVJvwK+LXT0qykkkcH1V+CNXWdoqK9b6iTsh9ZTnB431XOaD52VHT06utN8nJ9W4OMvBmu5VmrfUb9CW20CwxhZeCQFKuxovsO9kA80aL28F",
+	"b0ZKuRIixcbZkyVyaOMimflmspZ7Algk2NwtqsFehkpcfUSMPIpIUpzkP2BTJWaHCf0FzMybiIoSH+o33F87G+1ChE2ZZfBhWVkS3ik+4KlKpj",
+	"vN+hnEdoGpo8mNAxccChLeEP0DGPYaSGpqe/kyUbBHcU4vcamWcQK/xmauzTKhe41Nvjuzfg3qZpeGNUK+rHhr7h7D33GiFPY05gPuZOn3GiHa",
+	"9sCmsAq1G3KiKTcrsaWC9rMuBoinndmqOCUqiCpiJoazDhis7WT29hnkaIp9zLiK8Bagy+hUQzEcFzFI5zL7IZXoNZjoupB10dWFmTz7ufcyeE",
+	"2VD26eu/FnbR15yfNTaLWty212Gqvq6euvUv59LPlLqNZZ009drD9Bqr6MaXwTq6aax7nlXXjc6aevTuuRq+KfRrb3OeroTsdl1lJS6ml5ghMe",
+	"R9FpnPV0fpwe/5k12wZ6dL2oBy+d/F2IfTctM+j/GmS+l2XgGeHz3obzfMg9DWT6D6Sgl9FbJMoOHz/lb8h8jR730a4BdJcUC5eB6HTiYN/H29",
+	"j3fwrGTfwqAXLwfx/wCGXTawj3LpJbUZdNFDy8X8Tky6Tcnt+VJrwS/lWGB5eVdGHLXoV/D7HZ6tP0yQ+quQMxK6aV85M1pXBGvrHLV1u9gfjy",
+	"fyrZj/ACrD9jxLXqa43K+bhwc6vZ09f81Nfcy61nknZ6myk7nBUdPQ+q26QPqzv9ThlmrHrRUV1fVbq/U3zOWcxV2Qplt7wNxtQpWvJon1ICIy",
+	"7FK15H5dlkWpckk52EYi2MRSgUIm5YxyLXqL0rsSHyqgfe+S915N8vuxQS9jdn5KfuZqsEkpJ7egwVCSZo9BKbm0MbwKXPoZURa/XuEeg9vsaH",
+	"E7sUEmjcULSwvoZr27CUxVClfqU0vMmahwKS14ZowlIvEwO+CKX5MoixXCRsCRzz2MlF7mX4HC/IoY3Nvv2Y4cY7mfixI9WO+TfU1NdhqG7WBy",
+	"shVDEu0vQUPS+4rP5g0c2bftyNUbBo3+xtPixzViI3vZrqJ/JkZfsjVCm1Rk7r6MDKYUDRDN7GW+YZm3twPrQiMmK3DO8Gh+SEOJgViSV9hWdv",
+	"I0RS2X3Msf0Srr6j2ERSq3sbyE77GlbfcqzCoNMh6ZyPiBEKfFjKVQyZyLm5qyohmVCNjLN4M2ohZFmHS47mWqcBqhM3j2IRfzd2K6kvNnJurG",
+	"VWxUR309RrfyUuu0snmWy4NP23Kh7P52mWviHEs8MuKRvmGqveviBXXWzPnvW1uzfPcyVVfR/njwb+dNd0fP/khUw/kCqvo/zJunQfzLf3Pnrq",
+	"zazwb+Xv6lVXu1dZRyS+spxB4f5Hz9QevLlhVXtfWX9HN9e6PH87/IPXFhVXq1dY56used635qSHqdhRXfV1ns3Zz1dR7Wcm+PcztdgqL1N+OC",
+	"HqNME53Ml5UMRkyXYpLbnc8D1iJiC12pArK2VEG9EMescGiPJSWBAiKYqqr1FJclJNPuSCTw0KU236IYYqoJBLcYlS0KQxfBAJd5YrgqElCBJL",
+	"8ih5WBiXSKSbXAxt+SKUqXBu0lJS6Fp49iSWpWRSGOEMLPrQlMXv2Nz3KhbfQ0ZeESS1UC6XcUtrNvKQlKT5ozTyVHLNF00RTHJmVWexoukKTF",
+	"IPlbeLi5LiF+ArIkR234ApXi0aK7EQpyDUSVgIkSDOo9hmF2CMsU35NhsX2NEPG4kU9vqCuB2+1g+1Co3jJqmfyO24b2RZLmMDMqjZRkoFQY/c",
+	"jlKOAeeTJvAiF3mUZTzJtLTdM0TsKjJefQQxP0kZmYFRjfg0ud0ZVewiFYDbBqmhTERs7mkyx+DTSZCGeEKU4DdmncRDOPyaWs/cMDI1mMnVe5",
+	"WGSu225iEVhG5fBM7ZXkW95QiG85Nww9jb/UmYrwwmMoy+hs7kIU/BtqyEwrs1Nz6ZEQ4pmU+4WbH+kI04i2Y0VmQysIhGmRnPYHE5gHUQAjJ0",
+	"ZzJk1P5BxJKGW7XAYB7hN3YCGYdA3wZsOYglGeM+xNexpRm65BQOlsEZM8ExuCjN7kt9h1b0S++QMZzTQas09zOsA/NAY4rv8AQtKq+hkp/sUo",
+	"fk8L0NpzWO5SVU8CkaI49iTQvD8lLGDJSUqv9RAJLn0KS9xSfdjhuBQSgpZxYqE1iBSggEp9WKTjArT3n1yKRJMLuhSKSqeBjeRSUqngpLZfQz",
+	"UDFSl6kREM0QkrgqN4GCSEoHx6lRL5CK8CREK19Db9ynnub9wSTHv3FaRjjgUnixKXWIBK0V//AFtJo/eSKYiMmWnHIjvIlEX9jJdinO5mRQsY",
+	"j0wa/RDG6F3l+glKTjg0Z3op1pp5CERS1WPY1KZGKe5osTE/TcbhXY+kGy+OzExM1fk0CEMlGi8At6ore8hzImCrNAw55oymKFQPx3MqVj2NU9",
+	"xUFGrsafcZ5EQTwZI0zixrYlGxg2XXAccDSYqNF7Gwa9hb7iIBnMBwNoRGwO0bdwnkY/YFmN4sXQbGV9iEPMmx7AriJM2Ih37miXBsWb6EIaUG",
+	"xFAvqhb4XuLMb8GTCm/+GKiHMmd79wVU5MmQhNvboyDkhGeZRjf6Ev0IQtwjP1C0G6/JCGaqfAO6f3BYWFsFxRCHVc4gPUXcfUlvh53BQvPcJl",
+	"X9Tez5gmckoZzuTeEM9yQUM3l+hEi4SqCW8YBQwyXG4t2S4BQbU/8ApLcYS9im/AN90iMEIpVUGSKS2PC+x01UilyNmjt7kGhtlK3UGS59yoJN",
+	"DixiLx4N6UUlyhTRVoUhWmWoFYiSAjgVidxSbcqLHiiQUTA8zIpT/YxMNe4pN7FQmb5dylpf+EUxlm/JSTjJkoJJiRiioRvcilpfkY5kYyaH6C",
+	"U52NBUbNULIoWeeTPekVEX2NC2wJSsdg+Vbz2LS2oCKb8BHsX9wjGSKY4BYsuKBd9haSwhR2LemVIeWJHyxuEC1yDXYiI4+gNQ2VwEJCoIz/Zo",
+	"sY9giXixMaG3ZMV55KszyRgjPYMFQ8yCFQYNUmaXFmjdwKjU8XwZLZv6jvwCfsKgiBf7RjRjklGWNqMlNP8A02c2ZZyIgjcZRlKSGf2BUEqEMP",
+	"Z9pC3BsqiEM+Df2FtL7m3xAiGLoezDezbNizGW6TSGb2BcujZ2ohDfJplcmjub6eREac5HDyHeTJ3LJmNNRJv8o23HgJ8cSxEPa0N8hM7GdNRB",
+	"CNRtsyZ3RpiE0QjPuaQbT2NO2xCNMPLQJW1FGeAtyQhmXX0CYNvOUwa3W4CF5JVXEDF8A3VEoP2zSsuzNQG32IRqytwdehr5oJnjuCgbq0DlTU",
+	"mf2By1AKB+nuFUokXgHHklA87diWOXz5B96Ax1XrJUAl2ZelN4Xk8T6N6ClCrEChSqXgQz5KSTxRtPqVEwSZK78D8titPYvTocYkglL6lJUdNP",
+	"S9kdV0XMbkq4LS/mVUK0OFsevT8PaUfQ6L4aIUWQrxLQ2Uuk19z3r4bEo6f+dCOnzv4pH+LP2Ppf+dJqrK/gTxBLp8x9JpUZ9Nx+D6n/AJ01sZ",
+	"/D6f8ASPT5b6bTiH6h/H7dj6v/AJ1EV6Ev4fsJ6fLeh+gfLeD6b+HOb+GzRNZrwNTVhFut+T2aug4xg56ug1sTWa80Lcz/APzB2fTZGrQ2LWI+",
+	"UIgp6awa0iKYfcIvElZo0ck0mIwGRaSo0biUtLxeQ+xT4SN8pGJgIxD9irM0JRHBoTZUV5CH7EYl8T6mcYKuf+hE13oTE5MMXZhMCDd/sColbG",
+	"cN4olEzH4GPBlfEGa3ciYPU2P9NEvJu+2BUbKg0XVj6enIb8LsQjcAlK+8jyZ+RUF7bcmmPXuLqPybbAqD9mDVZtoSwaIjb1IQ7bSDSTMpW492",
+	"xEbOWZV7GjJm3ZCN9eBeeQUYSMssWY2q3Jorc03Znw9yEZybOfBmbhSl6CIzsWpUBhGc3H2IRvWjXcMysYe1EzA2vlNDkr5W0Xp6TYhxucCk/Y",
+	"9C6DeC/wDzt1HqTOvJ8uqXI/Iz2r4flNor/wA8Pcma8D0PBl058cH0f4exv4UgFfO/icY8B/G5pOGfRfRRP8KiWQr570Ml6HGIPovoraAfRUNQ",
+	"Sr5r08olqH53PoauhGIRz1dDtsCrxNNLYhrwezV0JuF6nLX03xeQLzPwG3g7atD3yc9WiCSPBNt2imowiXjlgXo0qMZLSlpm06TotLnc8bSVis",
+	"l6dDOmnpN5O/T6EZViN1wWhzJ109KaPVo+H5Xqd9PTWmJJnfTy6OhydtHw6jY9KWlGetImbqNPQSfJ209NVRyfWS3RL61T7Cpr0f8AysQUtaye",
+	"N9Z5x6kPrPZfUly9/wDJpWYD+RHhfVb3sP5Htgjy+guupd7m/m0+58/+RpWx+fcjy+hp6/fIrrJZwfN+d0K6m8keX0l1lFspdVYWT5unqOh/li",
+	"YYrl9P59LFPT/Z85dZqty112ssjy9z0JyRq6C1cHBdeo23O2jr2paFTUavh5Rw1/DZcHtXVTqlRXzaWiazdfK19Bw4Ry1dN8UfZfT0tNnLV8Mn",
+	"jBNZ6fHekn5Y7H09fwz9djh1Ph3NST6ZrxxzZMHfV04WDnq0smsQ0oolqi2nv7BErNC0nbYNymoDFEYlrgI9SonJs4oWoiKX3N5od5o0SxMSlE",
+	"SwhvJbzjANrglA9wfYp8umDTViYm9rNqVlZTJJRnO1sKmJGPSsmx3QqCly+xsJi+WDzjySgbNFWOTRIqCODJz6GhZNcJpQKgtujbWjeRmlZCDx",
+	"sO2zRtvJp4oRG+puzoJ/6Zd8kIUuGH1H3jBlmBEb7xuENVPqKkVbJmD88G2pFrQ47nXT0f6Ea4JUUtE3E9j2aOg90dtPQjJMbrw6ek5wuTto6D",
+	"mIo9unpLSpZpSxAsbrz6Ph2toOq6KTXI6uqksnN9dEzN11XTS23sz+XTweTV8RLZz1ddv8Mhzr26tenwS+skqjweD+dttyQ+s+SXD6D6yicEvr",
+	"9/qfPfWnLJ/kb9QXD6D6yaM+vClv0PnPqRd+4PW5Kjh9D+fuK66dUfOfUcWZdSsx2IcPofyKaao3z6XXB87+XeWUus33YUcve4fHlbEPStU4PI",
+	"us8Jopde6ckuXbV008QctfQngV10V/Lpd5ATXk19J+5y1dJpUrPe2mkTr0LiANVo6M5R6NHQxR10pLYX1NM0eVU6enp3OqWlJUed9bf7nPV1tu",
+	"xCPY+otLojV1oPJ/I8bhq1Ssr3I8vTq6zlsh9Spk4p5NczL9CMdP5G4aN83h7kxfkUlpZGKmTbQaMfsCk+BTewqDLb+zJeCLKrmpK9DLBsqIIt",
+	"uhU7Wa+xktr9CTPChtGxzIxgWJSuEPzGUpxua6rtBFUwbTr3yEYvAXP9E1HbT1Ws+p009drezy9l7GTYqPoaPiJiX6nbT1lq4PlLXDr3L09R6c",
+	"keX1vm0t+SdXT06kfP09d1cHfT8RFkOV6/h1GDh1PhpbPXp66dNoqdOpYQtZcfJ1dFrujjq6cbZPtaulp1HDX8N23yTeenyfla9eQiM5PodT4Z",
+	"xKVnn19CPQm815YtXANHbV03ai/sQ9LwqFrHJyxyyotv8AAR2vlk1ExMhDnBW1kxM0JgfLMxbu/YOzJQRfJoqYHybG4mJc4RnvUGd4N4JQZcc5",
+	"ZliH9hUm9kKiY2o1vcb5B1JKMkmDG3n/AEzoVB5hcUb8m/WPYhAsLgxoqIQ/K/XuIgqLNEvHkpdNujoujLUIWdcUi9Ol7Lmz06egejR8OlDZM7",
+	"rxaei7hnfR8O4VHs0dHSlMWU/l0ixuuGn4dK4pnVdNINXW0pUcOp8TD5Jmbr0zpSwpI1dbStzxauu28nDV1W3BVcPdr+J51HDV8Q4pnl1a3yS3",
+	"vJLh31dZ5TOWrqN1Jzbz+AZLl0epzTJ+Yl3NG8ohGbb3wEz/AKZ5c0wbe5CF3c3APyGDO63IQTZsKjUEuCEMtxBKnKo0v0f0BtT5BRm+5m/QGD",
+	"jghD805ZvnaVe5LvcOcZBRXztb3yUurHmDjMqcMHvjwQj1Lrxgtdf/AIeL5nzQ/M+WA5fZ1daZZD6j5ODb8ivbueZmOr1PVuaW/cleuB0x7EVI",
+	"pL/5ybAruSZKo5LVp5BK7yUr3JMv1FJWSqwWSaKHeokyTeaFL3FMkxVQ1nk3CmSlFySZ8GSu+TKJoYUvgiEhFKzZ96REPT58jdC1VmiZ7iQ1ab",
+	"gPHsUzROIJpKraUaOSsqOAec7cERgOConDM1NMWsS5nxsElXj27AvKJoS1uVp1PlhndhC9iMdV1WnePJ10deNzy7+TS0qE8vo6fiat4+p2XVTT",
+	"b2PkrXDL09V4myXD6v8A86pxZz19HTiEzyaPiGv6R30fELLYrnUa/h00cOp8NtB7l1k2oKb0vgjlfH1dFpHPV0mraPsvpLUpSs56/h03KXqTea",
+	"+O9PYmIWIPqavhuFBx1fDxsLWa+fARR7NXRqYI1dFzasmnma2YQ7TbO76ThVRL6T4sS4wbslR0fTadmehzj6EnLdGfKZ0fTzVj/G6JOS/ANQ78",
+	"Wdv4+BXR1T2FOMdwSlcnq09B8MvT8P7/AGIPJ8mK9B/jlUe7T8NiEddHw64Qs7r5+nots7aPh+x7l0tKKfyrAs7ry9P4dSpR2XRSiStXV06bRy",
+	"6nXhQmTM3XVLSuCdXU06ZtHk1/ENy1PJw1dbVu4JcPZr+I4wcNfxD2weXV1G5sj5pjInl21dZs5aup3glupX2B9yUL1MnbvwL96DbEkIzdGnhs",
+	"zxS/6bU2mQgmrM8G3Mnc9yEZ5jcJi0bDUcmeUyZgm7M3Mf2Z22wx2khGmb4CVz6m8GfOxCCV/hpqJ9zN20wlohA6e4DqaB1t/wABQN2/AOlQ+c",
+	"g3CshGe1E+BeI4JblTuAjU8txsE3mtxbW8olySgb9SZF5xYUCj6i9JKXNkpZnJSU9/U875qU4Re/fkipgpKIILgUow6gIlv+y1a5JHSnMjScsM",
+	"YKi6JMl7lwpTslUi4aJMuSl696BUPrAk1vkzyaHKljFqoJGKwaalGSNFES7r8jEcwC2ihj6CWWV7hEcUUn7oyUpxsTSdh8qxVm/ckQ1KCB2x9D",
+	"ehNYAj1Ki8fU2cbicQ1uv+mdcyL2zJnbmCaxMX+0bfPgrFfgI/WTWYHjsHuu47/gHiGTQz6oM8jF/tg/AtZjTBS1tIhpB/+aIx309VrDOmn4hu",
+	"P/o8jUOFJtL4oTy+jp+JOi681+T5S1RllrW1uyHD6vz6XwZrTqSbPmrr8uTpp+Ie4rh7dXT0sjV0NN47nBfEyil8QnSySmqfw6qSX8PwslLrp7",
+	"of51yJmuL+GzRn8OoiNjs+ssm/m0rcl9cP/Oo7j/54Ov8ALpD+VNMl9Qugt4RS6KSwD66WDm/iKyl4FTXb+PSqrIxpSk8r+It3K7HJ/Evn1Jc6",
+	"9r16VTgh9ZJfY8OrryctfVbE8Pbr+Jyzjq+Jpo8r1tuU/dkPU5myPLvr6z5OT6je9HOX3tGzJKH5qCcgoT9ZNKIRmDw2h8mfeFyIgNK7G/2DKk",
+	"37kI20RQTeYM7M9vJCNLC5/BjPx6EI0bBPazOmbL5IQNVC+gu8uOzDLh7htLeckzGZoqJkJlWZ4IRroLi0bFZkNoIRvH2Jb8FOJ/sHmYRCNMEv",
+	"ePIzzQanssAIA1OcZ7jJOCEZ42Cb7GdY9DOPfghBCf8AwliAKBvkHmODA9rBR9bTKfDKXiZZCuKktcNI+D4nuvuWiU1llqqJFerLwiVjFFcKPK",
+	"kkVWS1V5JTkqIhtZwSUlWfqOxJSYop8FZTvJKmMFLx6kjgV7sFmisEWWKQphD9Bmv+ES90wW7HCs26tiWF6YD0syJpnW8myvzBt7w9zJb7dyLL",
+	"2DMblMJJrBBv1jvf1M7WwtJeY2NtkXWAW8ImsZqr2JaKqYWOwPE77E1gcZkPLTM+NzUrdk1giZ77BZVRLtk3H9icwKganBVMO6XsTSX6oGplrY",
+	"rPkNq5JqBxyvIXmUPNyDXKgTA2+Ub5oybtxyDjZZIwrWV87SUs5XNP/hqSuxMdP5HtMj/K1y0cd+GZ2Sjt/K1K4N/M0p+7ODyZt8UR5dl1mtyf",
+	"5mcm2GNxUdH1Xgl9R843Jb+VcQHmiUV878ktt5mICTTjBKNLe8ht2M8Lk2bgVAzXyb1+ptv2yECruabihTlZB8kIKj7mVTG3YyfiDewiM6dchM",
+	"R+BmPBt4IQXn3B4U5M25sWtnMkIHWWa44NTUhMON0QgxVjvkzDOMkI0+sg3kf2yd15JmFgvP0Mw2ohG3x5M5kzd3v7B32IRny87BO1GboNiZjP",
+	"yD8infJK2IRmEwjZ3/6b3IQP/UCc2jOZrPgJAQN7fUzxBsZsG4JRtTmZJ7sXe4P6MBEv1NO6Y835If5IR9dR4LWMkLGxSpHwfB0UFKIXKI0wlR",
+	"WmnEklpzexWmFtJCiOSkSXpbmWUidLuX9xT5JLVGj25BZllLmGJMw3+StOKJT3KUx42JFbR6lftEq9xvKIl57Cs19QESTXmo8hLhiksbkTlQaY",
+	"Rs7RHINctUTR9TRlfg2Z52BZxRHC0zftg7waZlULWNBnfg1zQYbtQTWMpg35M4ijeCawJbWD3QvMA+5NB47g4uivuw3JrBjEt5JarmBShzOxmt",
+	"mLSYUGdS1EDcWDVT34JrBu2vQJ4FuZC4UE1mBg7VC43jw2bedxKXWaoOci+QjfbyRDtYyZvuZwuIBL0EwN9zeRifATXdEYHFJ2ElMHiFJGAl04",
+	"ZSwDnaBUE9zNi8hP9koJCL2F8p3wDpqyUaK7m3Gb4B7QQgi6DLr3GoW5llPYhAvBnDwZ7mt2Kg8x5MobaN6m3IQb+hnkz7g8QiELDMGw9zMmYJ",
+	"nPuYzVV/QQ8zAiNPJnmv8ATekMPQhGnb7m37A3tg1tkI3HARGEx2JnYmY20oyyaNwb2sBA2Ex/cDPFBOFlEI2VCCcbGdMO+5CM8fQHPZwKd7ku",
+	"bjbchA62M3hv7mn9kG+PqDMF0ZvBpe4N+hKB2rBzGDN0DqeCDbeSRp/clYAPsK3axwVpJUxRSduz4vOvbgpVtJCb3zdFaU4nYkvSUiU6Fftklr",
+	"PJal4Oa7clLNCl4dZK27kK44GUlBJYrsT6UKfqRWpVjOV9SVtDKSuyJ5RrWqQX0fA7xYk7pYkfX6B4ZtPBE73bg2HjYK3z3GdiaaZwaYW/uZ7g",
+	"t5XgmsVM2aU3JM+o5wLTLZx9DPeTX59Q8f2RwZYxE3AVsaVj9RN4H2RvdmcSaeUTWBu6CfQXbhGmI5JrEvGDKP8ADNUD4oWsCdfkzXEmDC7EcZ",
+	"87hnkWDp53JoOfUFVPIzsDVMS2fAb9nRonkLgmhWxolz3M8be4OPUi0Sg7iw5v3EjbcHUpfYrHcltwyTPDgDP6G5fuSEJeArwN3+DeEJGMY4N7",
+	"I3EvYyyQHMtB9Bbqfoaf2SQ/chPl0O/bkOdiEZ4/Jk827M8xJqn7EhWAeIN24MqX3IRpS8mcGgH7CI01D2Bw1KNK/szZMxpUWD9lsxiryTKjkh",
+	"C8kuYoZWwXtv2IRmrszxRm/HoCj/CEDS9ORngzhZ9yd1GSZjPFfVh6jLQNxEcEBN/RA/2B1b88BPOAETMI3l+RecA73IRnDVkuJ4N43qQbsmW2",
+	"9eQc7/QW+H7E7yyBbS8EvPZGbDb0wAaefoS97HePyEkmcTkl1LGbZNubAPrplp9yNvBWmMI+TyrWEoLVudzmnakuSS05atFJ7rJCexSaJKXafQ",
+	"tMlOFKFOXxuRUtn7lT2IWN48lJzvuKUnYpxQaXybsyK13UIdoZKxY787kVZljPGSZY4cz/ANIqT5kydYgPKFQ54ElREmqARprsTWKmVDteAMsX",
+	"AImsLZgmYNlC1hWbCal8mTxUmfHBNYwY5NPGwNrH3Joy1YGar8gTWNm3YfjAp4Jdk01xRn+yb9sPwLWNExapg3Lh2zZQTHbYmsLaQOw27BOxFs",
+	"bmdmpmSmewtJcJNyaOTU1QTHYiW7Jidx/YB0t2RaEv6ZNIcYDJFnsGBzLXkJ5EtN/QNjeoYwiTVmWam0YG6JNNsHE8D5QTO5IRZtpmooze30CW",
+	"9rbFGQyZNK79Aa5kgfJLlOnItewZfDINWV9Dexg//og2YgHEtfrHyFogcYJe5qvBtyDfthP7JqgzyiDOsr6hjJobfgGQZ8z6o28uDOvUMruTIb",
+	"ya2mZ1O6CbIMwe6WB8N43CLX1IJwa0u5qDcmW7MHapm3hOwWCB/bIb3HsEoA2qHuFp2ZAyAnlg8C3T+wZtsg3bCB09gbszpgA9k8A/Uz7A8kH1",
+	"k7U58FpypIRacHyeVWS9MxuRexWmyS9L4KUqYzBCtIfSiTon3FP6kLFeMlVO2SS82y04r3Odimkpj3EruJWRW5Cf9F49iSseUKZOOw5WxNFO7y",
+	"VPchzFMZRFc+jN80vlkzUmmW7EqWcm4BNeDJwTWKct49QlvhwCd3kW3RNHJu79yfezTTVi1h/fJpWzBvhGmVyTWFOw35k2YhxJm8E1gx55M3kz",
+	"df8ADTuiawSqeTO9/cG4udwcWyaO8MJM35D7wLWF3lA+AmlBs+SaxnajkPd8WafIYIth4DOHIqUqsH2JpveNg1O+/Y2FwZW5Ei/QG6NL8mzsRa",
+	"9wmaM4iCWyLOdzQ+bMqUIzyKCc8Izj32kzDKrBEyuwbpN+hm1ENZDCok0refUHk3Nm3c2SZ+ZDNmmchNWSK3Cao1NhW0kD6BLZgdkC7DfcOYZt",
+	"vQQL4F7SETnjJpzggyoH3M2llhO8z5IMnhzBpjBnypYSQaDOsQoBx4CatMgzcXUhveReQlYINCBNLsNzjyS3VMmWeZDa8IzS9OAw7YBpg3YMeT",
+	"elkBhZ+gOmLczYSQEyZv18G3ncLuoJkT39wdbityW5iGAaeMdg3nY0gyAxtINi3K7onZSQL2JeptGzq7BtWQD68v0GYIURWRWqoZ83ldVOxVPB",
+	"zmx0uVgk6w0qspOYg5pxjbkpV4JLmNypn2ITfDHTnuSdE7X2KqNznOf6KmvyKdJ8wEpIly5rwUsyRUuZ2Ge5KfAtz4IrbGbhEK0MrBNKltGmVU",
+	"SiU4UfUU1gSVSGcsJpmnnPdk1ilMC4d5IoZrtJNFU3/Zp5UE7SrN81YI4W1vgz8ky8i2LeH5qiYAJMnn+iOFw+ZRm1VhzagG94JvDKmQbjDNO/",
+	"ITJEvlBMU4hA9UGWULWGU8kzGMTuaaBuiawzmQyF3k08k0eO5MzncydzJnneSLewN1eUjOHkJz/YtNM0E914M25CbIneqD6miZYTCRFt8mbpcA",
+	"3bNiiReW4BOr9ga3QYySLcsmnkw1wKE1k1epnvDBufBIx/oKYB43M6dLJJvcHvBvNA3Fr7kjMhfMG2dG9CDJySNvEGb42IMHv4NG1eAbdz6EDK",
+	"mJsHewRNfg23qQaeQbmP7NDSgNyBcMHRtvyDy3me5BnW+QzTUmmXfBnwQH6jO8BX9wM8EyHRLq4s3lGnvLIMwb4Zpn1BuSDN0DVYNPYJyDLZ8e",
+	"AkX58EPM8EGcp2Zu2Z+J9Ad9yDTJLb7Gb7oP1AGfajfRh33BuZRBpjIPbkHU2bU91uAfUTcXElJs56YKV4Pm8jqn3kZnk5qn2S4LWqHaFL0u7K",
+	"RCdFKJrBJadrHoVpzyc5hlJ13IrTfllfNKifEkJx/hlVwSdJS/EjPfchPn6i80JXX05yUv8A9dzmmKdXaIrTWMFTHeznMtjsyK1/+YFbQRO0+R",
+	"T9yaxW9sZnBCcYZpueBOOkmrc5z7G+Z8E0ttmmFgi/zIvEE1iqayabsmdvyaRaw5Zs4Jk0pxmGTWKnwaVnYhPNm9CaxU5gHq7wSs7GU0yaVNg3",
+	"fYJ5Cd2TWGdscGl9/cOAbqnNC1hmcbGbsm8vBp5ImZDl+4N4BXqIqVLsE8kt+vI1BNMwnj0CXwjTWYImYdBM/wDQ/aDCn8iVTyDhk+HRk6iCRm",
+	"A+7NN2DJN3ZnbfLB7tf4bvRJlaRpMGaW5JpSUGfbITcsznckzdqTJ7QZ4Bv9kkM5F34DDs0w+BDA7tGzAOVQBjX3M+YoOZFM2bY3H1Jf1AG22p",
+	"szyE4c2DtV6EDN0HmewGnYmW2/8AmnwbvPuiXHMGbRBTaW+SGxbruT5IFsG7/oJmDY7dyA8htRn5NvLkmWTncHWDZoGyDeTbhWxMz6ADPBN8Ie",
+	"YDvRANhY91gH/+f7IDV4QOcC4J9IBlu4NGlXkG91JJ9NNlJ2c19O5SdnzeR0RWnvEHLS78MpRkUtOS5khPwPhySWm5/JS1d/YhNNwh+buSWnxX",
+	"YrS7oidxmf7Iuk3MYwM4g5zF7QUm8kXRPATgn5jT6SJdNLfcU+Gc/mq0MkVp+L4G8kJpGmH+CK81yxmSPmW0CnuLWK2n6GTvkmcmJpcyZ6lgib",
+	"qRWrYjipUUE+8gm77h6E1ilSmnBrSX3J7WbyLWKmb/AFh82wLHYJ4JrFTDlA7b8kyzTeUTSn9DWS3Oc9zLJNYZjyD7g9TnsaY8kTK9AlW4Jf14",
+	"NNQxaU84D5kvcE5rYmcEVfU3qgzD+kBwyJ8g2ZtbX6g7bh+hNGqQN0C8+jNJIp9sBK5QTLrBpkiW54gHIYUZ57hMzgkU4mzP3XcF7eAbzuKMwb",
+	"f7E9xbjGxJsbXt2NtCkJBu/uSM9zS63gl7M0/TckzcuWzS92byEr3IFuFkJ/oGZuSRb4BNewYM82yDSZ4BurhLgLn8kDtyG0WEqQ3Jk7hXKgz8",
+	"uQ5hEC81EBWwPNs2N7IM7UZBs07frB8kC63C9g1O68BM74AM8v3NMSZhNcIgMZBuWbFzZu5MtPIT/wDVA247mf0IMH6g1OAcT27AGlrsaUaZuS",
+	"cLggzcd2D9jP2Bu6RAvPcnBsbBvCYB9GbkpOzkmq+4pxRh5HVPaCp+ryc5kezeeCTppe6KTkior6CKdM72UnDOc+qFO8kXRO5Q43Ocy5KmGSdF",
+	"LptyKabr3OabhwL1do3si6J+5V8r3OSeBmPXYi6N4wP7kiQXDyJdU72NOxCdKmMuF37k0qYj7jPuyFqyM54IqTjsabf3I+bacjNuxaXINtEybN",
+	"yTWL+ajTWJZHzKbNvZHFpyuATjmuCaBPnkmltvagmXbgl0/Jp3gWsV8wTITuEyTWLboH7dyfm5ecBMEVp5xANuKBuMMNp2JpU+sBMLbyE1bD1/",
+	"4TStkEyiZU5foaXREzKyaSZmeDYyhJb9IN3wCfMg3MXZFUhM0De/sDazCIqWQtqA9ZCbhEi8+uDbUTM7j2/WRMrCoN9wmHgFqWMEj5Zm8Eyt2v",
+	"QzeOCSpwH0DOAmMWQVv/YTsTK9DTtMIkc4RtTqY8hL9QmPBAsFa/aCZ8MyJF8OLM/SGTWPuEkDvLtmbjageHwE13IF+TP3NMRAbS0QaU3NVyDd",
+	"UgXEWgleCCpjyTjGeTOYZp2wQZhOyyGzBsgp7xJLqZlm7LIfsEGc7BKiPoZybMRkmQ+Qm72M+yB2AM0TmTPhcbBO/YgZsnPsa+FAPtggWuf8Cd",
+	"oDnjwZuyAb9jU3UEykZvcAzt+e4cmb59AZB//Z",
+})
+
+Library._B64Chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+function Library._Base64Decode(data)
+	local B64Chars = Library._B64Chars
+	data = data:gsub("[^%w%+/=]", "")
+	local lookup = {}
+	for i = 1, 64 do
+		lookup[B64Chars:byte(i)] = i - 1
+	end
+	local out, n = {}, 0
+	for i = 1, #data, 4 do
+		local a, b, c, d = data:byte(i, i + 3)
+		local va, vb = lookup[a], lookup[b]
+		if not va or not vb then
+			break
+		end
+		local vc, vd = c and lookup[c], d and lookup[d]
+		local v = va * 262144 + vb * 4096 + (vc or 0) * 64 + (vd or 0)
+		n += 1
+		out[n] = string.char(math.floor(v / 65536) % 256)
+		if vc then
+			n += 1
+			out[n] = string.char(math.floor(v / 256) % 256)
+		end
+		if vd then
+			n += 1
+			out[n] = string.char(v % 256)
+		end
+	end
+	return table.concat(out)
+end
+
+function Library:ResolveBgAsset(src)
+	src = tostring(src or "")
+	src = src:gsub("^%s+", ""):gsub("%s+$", "")
+	local getAsset = getcustomasset or getsynasset
+	local low = string.lower(src)
+	local folder = (self.Folder or "columba.cc") .. "/bg"
+	if src:match("^%d+$") then
+		return "rbxassetid://" .. src
+	end
+	if low:find("^rbxassetid://") or low:find("^rbxthumb://") or low:find("^rbxasset://") or low:find("roblox%.com/asset") then
+		return src
+	end
+	if type(getAsset) ~= "function" or type(writefile) ~= "function" then
+		return nil, "executor has no getcustomasset/writefile"
+	end
+	FsMakeDir(self.Folder or "columba.cc")
+	FsMakeDir(folder)
+	if src == "" or low == "default" then
+		local path = folder .. "/default.jpg"
+		if not FsExists(path) then
+			local ok = pcall(writefile, path, Library._Base64Decode(Library._BgDefaultB64))
+			if not ok then
+				return nil, "could not write default image"
+			end
+		end
+		local ok, asset = pcall(getAsset, path)
+		return ok and asset or nil, "could not load default image"
+	end
+	if low:find("^https?://") then
+		local sum = 5381
+		for i = 1, #src do
+			sum = (sum * 33 + src:byte(i)) % 4294967296
+		end
+		local ext = low:match("%.(%a+)[%?#]") or low:match("%.(%a+)$") or "png"
+		if ext ~= "png" and ext ~= "jpg" and ext ~= "jpeg" and ext ~= "webp" then
+			ext = "png"
+		end
+		local path = folder .. "/u" .. tostring(sum) .. "." .. ext
+		if not FsExists(path) then
+			local ok, body = pcall(function()
+				return game:HttpGet(src)
+			end)
+			if not ok or type(body) ~= "string" or #body < 32 then
+				return nil, "download failed"
+			end
+			if not pcall(writefile, path, body) then
+				return nil, "could not save image"
+			end
+		end
+		local ok, asset = pcall(getAsset, path)
+		return ok and asset or nil, "could not load image"
+	end
+	if FsExists(src) then
+		local ok, asset = pcall(getAsset, src)
+		return ok and asset or nil, "could not load file"
+	end
+	return nil, "unknown image source"
+end
+
+function Library:AttachBackground(shell, tabView)
+	if not shell or not shell.Fill then
+		return
+	end
+	self._BgTargets = self._BgTargets or {}
+	local z = shell.Fill.ZIndex
+	local holder = Instance.new("Frame")
+	holder.Name = "BackgroundImage"
+	holder.BackgroundTransparency = 1
+	holder.BorderSizePixel = 0
+	holder.Size = UDim2.fromScale(1, 1)
+	holder.ClipsDescendants = true
+	holder.ZIndex = z
+	holder:SetAttribute("NoAutoFade", true)
+
+	local img = Instance.new("ImageLabel")
+	img.Name = "Image"
+	img.AnchorPoint = Vector2.new(0.5, 0.5)
+	img.BackgroundTransparency = 1
+	img.BorderSizePixel = 0
+	img.ScaleType = Enum.ScaleType.Crop
+	img.ImageTransparency = 1 - (self.ThemeSettings.BgOpacity or 0.75)
+	img.ZIndex = z
+	img:SetAttribute("NoAutoFade", true)
+	img.Parent = holder
+
+	local dim = Instance.new("Frame")
+	dim.Name = "Darken"
+	dim.BackgroundColor3 = Color3.new(0, 0, 0)
+	dim.BorderSizePixel = 0
+	dim.Size = UDim2.fromScale(1, 1)
+	dim.BackgroundTransparency = 1 - (self.ThemeSettings.BgDarken or 0)
+	dim.ZIndex = z
+	dim:SetAttribute("NoAutoFade", true)
+	dim.Parent = holder
+
+	holder.Parent = shell.Fill
+	self:RegisterFade(shell, img, "bg")
+	self:RegisterFade(shell, dim, "bg")
+
+	local target = {
+		Shell = shell,
+		Holder = holder,
+		Image = img,
+		Dim = dim,
+		PagesFill = tabView and tabView.PagesFill,
+		TabBar = tabView and tabView.TabBar,
+	}
+	table.insert(self._BgTargets, target)
+	holder:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
+		self:LayoutBackground(target)
+	end)
+	self:ApplyBackground(true)
+end
+
+function Library:LayoutBackground(t)
+	local S = self.ThemeSettings
+	local holder, img = t.Holder, t.Image
+	if not holder or not holder.Parent or not img or not img.Parent then
+		return
+	end
+	local aw, ah = holder.AbsoluteSize.X, holder.AbsoluteSize.Y
+	if aw <= 0 or ah <= 0 then
+		return
+	end
+	local rot = S.BgRotation or 0
+	local th = math.rad(rot)
+	local c, sn = math.abs(math.cos(th)), math.abs(math.sin(th))
+	local ratio = ah / aw
+	-- frame large enough that the rotated image still covers the whole window
+	local fw = c + ratio * sn
+	local fh = sn / ratio + c
+	local zoom = math.max(0.2, S.BgZoom or 1)
+	local fit = S.BgFit or "cover"
+	if fit == "tile" then
+		img.ScaleType = Enum.ScaleType.Tile
+		local ts = math.max(16, math.floor(128 * zoom))
+		img.TileSize = UDim2.fromOffset(ts, ts)
+		img.Size = UDim2.fromScale(fw, fh)
+	else
+		if fit == "fit" then
+			img.ScaleType = Enum.ScaleType.Fit
+		elseif fit == "stretch" then
+			img.ScaleType = Enum.ScaleType.Stretch
+		else
+			img.ScaleType = Enum.ScaleType.Crop
+		end
+		img.Size = UDim2.fromScale(fw * zoom, fh * zoom)
+	end
+	img.Position = UDim2.fromScale(0.5 + (S.BgOffX or 0) / 100, 0.5 + (S.BgOffY or 0) / 100)
+	img.Rotation = rot
+end
+
+function Library:ApplyBackground(reloadImage)
+	local S = self.ThemeSettings
+	local on = S.BgEnabled ~= false
+	local panelT = on and (1 - math.clamp(S.BgPanelOpacity or 0.6, 0, 1)) or 0
+	for _, t in ipairs(self._BgTargets or {}) do
+		if t.Holder and t.Holder.Parent then
+			t.Holder.Visible = on
+			self:SetFadeBase(t.Shell, t.Image, "ImageTransparency", 1 - math.clamp(S.BgOpacity or 0.75, 0, 1))
+			self:SetFadeBase(t.Shell, t.Dim, "BackgroundTransparency", 1 - math.clamp(S.BgDarken or 0, 0, 1))
+			t.Image.ImageColor3 = S.BgTint or Color3.new(1, 1, 1)
+			if t.PagesFill and t.PagesFill.Parent then
+				self:SetFadeBase(t.Shell, t.PagesFill, "BackgroundTransparency", panelT)
+			end
+			if t.TabBar and t.TabBar.Parent then
+				self:SetFadeBase(t.Shell, t.TabBar, "BackgroundTransparency", panelT)
+			end
+			self:LayoutBackground(t)
+		end
+	end
+	if reloadImage and on then
+		self:LoadBackgroundImage()
+	end
+end
+
+function Library:LoadBackgroundImage(silent)
+	local token = (self._BgLoadToken or 0) + 1
+	self._BgLoadToken = token
+	task.spawn(function()
+		local asset, err = self:ResolveBgAsset(self.ThemeSettings.BgSource)
+		if token ~= self._BgLoadToken then
+			return
+		end
+		if not asset then
+			if not silent then
+				self:Notify({ Title = self.Name, Description = "background: " .. tostring(err or "failed"), Duration = 3 })
+			end
+			return
+		end
+		for _, t in ipairs(self._BgTargets or {}) do
+			if t.Image and t.Image.Parent then
+				t.Image.Image = asset
+			end
+		end
+	end)
+end
+
 function Library:CreateThemeWindow()
 	if self.ThemeWindow then
 		return self.ThemeWindow
@@ -8320,6 +8974,7 @@ function Library:CreateThemeWindow()
 	})
 
 	local tabView = self:CreateTabView(shell.Content, shell, { Columns = 1 })
+	self:AttachBackground(shell, tabView)
 
 	local colorsTab = tabView:AddTab("colors")
 	local panelsTab = tabView:AddTab("panels")
@@ -8430,35 +9085,6 @@ function Library:CreateThemeWindow()
 			end
 			self:SetPreset(presetDropdown:Get())
 			self:Notify({ Title = self.Name, Description = "applied preset: " .. tostring(presetDropdown:Get()), Duration = 2.5 })
-		end,
-	})
-
-	local ghSec = colorsTab:Section({ Name = "github themes" })
-	local ghUrlBox = ghSec:Textbox({
-		Name = "raw json url",
-		Default = self.GitHubThemeRepo,
-		Placeholder = "https://raw.githubusercontent.com/.../themes.json",
-		Callback = function(v)
-			self.GitHubThemeRepo = v
-		end,
-	})
-	ghSec:Button({
-		Name = "fetch github themes",
-		Callback = function()
-			self:FetchGitHubThemes(ghUrlBox:Get())
-		end,
-	}):Button({
-		Name = "copy theme json",
-		Callback = function()
-			local out = {}
-			for _, key in ipairs(self.ColorKeys) do
-				out[key] = "#" .. self.Theme[key]:ToHex()
-			end
-			local json = HttpService:JSONEncode(out)
-			if type(setclipboard) == "function" then
-				pcall(setclipboard, json)
-			end
-			self:Notify({ Title = self.Name, Description = "copied theme json", Duration = 2.5 })
 		end,
 	})
 
@@ -8593,6 +9219,151 @@ function Library:CreateThemeWindow()
 			self.ThemeSettings.WaveAmplitude = v
 		end,
 	})
+
+	local bgSec = backdropTab:Section({ Name = "background image" })
+	local S = self.ThemeSettings
+	local bgToggle = bgSec:Toggle({
+		Name = "background settings",
+		Default = S.BgEnabled ~= false,
+		Callback = function(v)
+			S.BgEnabled = v
+			self:ApplyBackground(true)
+		end,
+	})
+	local bgDep = bgSec:DependencyBox()
+	local bgCtl = {}
+	bgCtl.source = bgDep:Textbox({
+		Name = "image (id / url / file)",
+		Default = (S.BgSource ~= "default") and S.BgSource or "",
+		Placeholder = "blank = default wallpaper",
+		Callback = function(v)
+			S.BgSource = (tostring(v or "") == "") and "default" or tostring(v)
+			self:LoadBackgroundImage()
+		end,
+	})
+	bgCtl.opacity = bgDep:Slider({
+		Name = "image opacity",
+		Min = 0,
+		Max = 100,
+		Default = S.BgOpacity * 100,
+		Decimals = 0,
+		Suffix = "%",
+		Callback = function(v)
+			S.BgOpacity = v / 100
+			self:ApplyBackground()
+		end,
+	})
+	bgCtl.fit = bgDep:Dropdown({
+		Name = "fit mode",
+		Options = { "cover", "fit", "stretch", "tile" },
+		Default = S.BgFit,
+		Callback = function(v)
+			S.BgFit = v
+			self:ApplyBackground()
+		end,
+	})
+	bgCtl.zoom = bgDep:Slider({
+		Name = "zoom / tile size",
+		Min = 0.5,
+		Max = 3,
+		Default = S.BgZoom,
+		Decimals = 2,
+		Suffix = "x",
+		Callback = function(v)
+			S.BgZoom = v
+			self:ApplyBackground()
+		end,
+	})
+	bgCtl.offx = bgDep:Slider({
+		Name = "offset x",
+		Min = -50,
+		Max = 50,
+		Default = S.BgOffX,
+		Decimals = 0,
+		Suffix = "%",
+		Callback = function(v)
+			S.BgOffX = v
+			self:ApplyBackground()
+		end,
+	})
+	bgCtl.offy = bgDep:Slider({
+		Name = "offset y",
+		Min = -50,
+		Max = 50,
+		Default = S.BgOffY,
+		Decimals = 0,
+		Suffix = "%",
+		Callback = function(v)
+			S.BgOffY = v
+			self:ApplyBackground()
+		end,
+	})
+	bgCtl.rot = bgDep:Slider({
+		Name = "rotation",
+		Min = 0,
+		Max = 360,
+		Default = S.BgRotation,
+		Decimals = 0,
+		Suffix = "\194\176",
+		Callback = function(v)
+			S.BgRotation = v
+			self:ApplyBackground()
+		end,
+	})
+	bgCtl.tint = bgDep:ColorPicker({
+		Name = "image tint",
+		Default = S.BgTint,
+		Callback = function(c)
+			S.BgTint = c
+			self:ApplyBackground()
+		end,
+	})
+	bgCtl.darken = bgDep:Slider({
+		Name = "darken",
+		Min = 0,
+		Max = 90,
+		Default = S.BgDarken * 100,
+		Decimals = 0,
+		Suffix = "%",
+		Callback = function(v)
+			S.BgDarken = v / 100
+			self:ApplyBackground()
+		end,
+	})
+	bgCtl.panel = bgDep:Slider({
+		Name = "panel opacity",
+		Min = 0,
+		Max = 100,
+		Default = S.BgPanelOpacity * 100,
+		Decimals = 0,
+		Suffix = "%",
+		Callback = function(v)
+			S.BgPanelOpacity = v / 100
+			self:ApplyBackground()
+		end,
+	})
+	bgDep:Button({
+		Name = "reset background",
+		Callback = function()
+			S.BgSource, S.BgOpacity, S.BgFit, S.BgZoom = "default", 0.75, "cover", 1
+			S.BgOffX, S.BgOffY, S.BgRotation = 0, 0, 0
+			S.BgTint, S.BgDarken, S.BgPanelOpacity = Color3.new(1, 1, 1), 0.35, 0.6
+			pcall(function()
+				bgCtl.source:Set("", true)
+				bgCtl.opacity:Set(75, true)
+				bgCtl.fit:Set("cover", true)
+				bgCtl.zoom:Set(1, true)
+				bgCtl.offx:Set(0, true)
+				bgCtl.offy:Set(0, true)
+				bgCtl.rot:Set(0, true)
+				bgCtl.tint:Set(Color3.new(1, 1, 1), nil, true)
+				bgCtl.darken:Set(35, true)
+				bgCtl.panel:Set(60, true)
+			end)
+			self:ApplyBackground(true)
+		end,
+	})
+	bgDep:SetupDependencies({ { bgToggle, true } })
 
 	local backdropSec = backdropTab:Section({ Name = "backdrop" })
 	backdropSec:Toggle({
@@ -10221,6 +10992,8 @@ function Library:Window(opts)
 			end
 		end,
 	})
+
+	self:AttachBackground(shell, tabView)
 
 	function shell:Tab(tabOpts)
 		if type(tabOpts) == "string" then
