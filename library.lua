@@ -1,4 +1,4 @@
---13
+--14
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
@@ -1149,6 +1149,17 @@ end
 
 function Library:SetTheme(presetName)
 	return self:SetPreset(presetName)
+end
+
+function Library:SetDpiScale(percent)
+	local scale = math.clamp((tonumber(percent) or 100) / 100, 0.5, 2)
+	self.ThemeSettings.DpiScale = scale
+	if self.ScaleObj then
+		self.ScaleObj.Scale = scale
+	end
+	if self.PopupScaleObj then
+		self.PopupScaleObj.Scale = scale
+	end
 end
 
 function Library:SetNotifySide(side)
@@ -5075,15 +5086,55 @@ function Library:AttachSectionMethods(section, shell)
 			LayoutOrder = section:NextOrder(),
 		}, content)
 
+		local depRail = Library:Create("Frame", {
+			Name = "DependencyRail",
+			Position = UDim2.fromOffset(3, 0),
+			Size = UDim2.new(0, 1, 1, 0),
+			BorderSizePixel = 0,
+		}, depOuter)
+		Library:RegisterTheme(depRail, "BackgroundColor3", function(t)
+			return t["inner border"]:Lerp(t["accent"], 0.75)
+		end)
+
+		local railGradient = Library:Create("UIGradient", { Rotation = 90 }, depRail)
+		local railFade = 0
+		local function updateRailFade()
+			local h = depOuter.AbsoluteSize.Y
+			if h <= 0 then
+				return
+			end
+			local f = math.clamp(math.min(16, h * 0.4) / h, 0.01, 0.49)
+			if f == railFade then
+				return
+			end
+			railFade = f
+			railGradient.Transparency = NumberSequence.new({
+				NumberSequenceKeypoint.new(0, 1),
+				NumberSequenceKeypoint.new(f, 0.3),
+				NumberSequenceKeypoint.new(1 - f, 0.3),
+				NumberSequenceKeypoint.new(1, 1),
+			})
+		end
+		depOuter:GetPropertyChangedSignal("AbsoluteSize"):Connect(updateRailFade)
+
+		local depInner = Library:Create("Frame", {
+			Name = "DependencyContent",
+			Position = UDim2.fromOffset(10, 0),
+			Size = UDim2.new(1, -10, 0, 0),
+			AutomaticSize = Enum.AutomaticSize.Y,
+			BackgroundTransparency = 1,
+			BorderSizePixel = 0,
+		}, depOuter)
+
 		local depLayout = Library:Create("UIListLayout", {
 			Padding = UDim.new(0, 2),
 			SortOrder = Enum.SortOrder.LayoutOrder,
-		}, depOuter)
+		}, depInner)
 
 		local depBox = {
 			Outer = depOuter,
-			Content = depOuter,
-			Container = depOuter,
+			Content = depInner,
+			Container = depInner,
 			Layout = depLayout,
 			Dependencies = {},
 			_Order = 0,
@@ -8017,7 +8068,6 @@ function Library:CreateThemeWindow()
 	local panelsTab = tabView:AddTab("panels")
 	local effectsTab = tabView:AddTab("effects")
 	local backdropTab = tabView:AddTab("backdrop")
-	local extrasTab = tabView:AddTab("extras")
 
 	local colorsSec = colorsTab:Section({ Name = "colors" })
 	colorsSec.Layout.Padding = UDim.new(0, 2)
@@ -8050,6 +8100,11 @@ function Library:CreateThemeWindow()
 			self:SetPreset(val)
 		end,
 	})
+
+	function self.ResetDefaultTheme()
+		presetDropdown:Set("columba (default)")
+		self:SetPreset("columba (default)")
+	end
 
 	function self.RefreshThemePresetList()
 		self:LoadSavedThemes()
@@ -8345,67 +8400,6 @@ function Library:CreateThemeWindow()
 		Suffix = "%",
 		Callback = function(v)
 			self.ThemeSettings.DimOpacity = v / 100
-		end,
-	})
-
-	local extrasSec = extrasTab:Section({ Name = "extras" })
-	extrasSec:Keybind({
-		Name = "menu keybind",
-		Default = self.ThemeSettings.MenuKey,
-		OnChanged = function(newKey)
-			if newKey and typeof(newKey) == "EnumItem" and newKey.EnumType == Enum.KeyCode then
-				self.ThemeSettings.MenuKey = newKey
-			end
-		end,
-	})
-	extrasSec:Dropdown({
-		Name = "notification spot",
-		Options = { "bottom", "right", "left" },
-		Default = string.lower(self.ThemeSettings.NotifySide),
-		Flag = "_NotifySide",
-		Callback = function(v)
-			self:SetNotifySide(v)
-		end,
-	})
-	extrasSec:Slider({
-		Name = "notify duration",
-		Min = 1,
-		Max = 10,
-		Default = self.ThemeSettings.NotifyDuration,
-		Decimals = 1,
-		Suffix = "s",
-		Callback = function(v)
-			self.ThemeSettings.NotifyDuration = v
-		end,
-	})
-	extrasSec:Toggle({
-		Name = "custom cursor",
-		Default = self.ThemeSettings.CustomCursor,
-		Callback = function(v)
-			self.ThemeSettings.CustomCursor = v
-			self.ShowCustomCursor = v
-		end,
-	})
-	extrasSec:Dropdown({
-		Name = "dpi scale",
-		Options = { "75%", "100%", "125%", "150%" },
-		Default = "100%",
-		Callback = function(v)
-			local num = tonumber(v:gsub("%%", "")) or 100
-			self.ThemeSettings.DpiScale = num / 100
-			if self.ScaleObj then
-				self.ScaleObj.Scale = self.ThemeSettings.DpiScale
-			end
-			if self.PopupScaleObj then
-				self.PopupScaleObj.Scale = self.ThemeSettings.DpiScale
-			end
-		end,
-	})
-	extrasSec:Button({
-		Name = "reset default theme",
-		Callback = function()
-			presetDropdown:Set("columba (default)")
-			self:SetPreset("columba (default)")
 		end,
 	})
 
