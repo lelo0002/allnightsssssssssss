@@ -1,4 +1,4 @@
---24
+--25
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
@@ -358,15 +358,15 @@ Library.ThemeSettings = {
 	ShowUntoggledKeybinds = true,
 	ModListVisible = false,
 	WavyWatermark = true,
-	WaveSpeed = 3.2,
-	WaveAmplitude = 1.4,
-	TitleGradient = false,
+	WaveSpeed = 5,
+	WaveAmplitude = 3.5,
+	TitleGradient = true,
 	TitleGradStyle = "flow",
 	TitleGradSpeed = 1,
 	TitleGradSpread = 1,
 	TitleGradStrength = 1,
-	TitleGradColorA = Color3.fromHex("EEA428"),
-	TitleGradColorB = Color3.fromHex("8FD3FF"),
+	TitleGradColorA = Color3.fromHex("FFFFFF"),
+	TitleGradColorB = Color3.fromHex("8B93A4"),
 	RainbowAccent = false,
 	RainbowSpeed = 0.2,
 	MenuBlur = false,
@@ -594,102 +594,50 @@ function Library:Tween(obj, info, props)
 	return t
 end
 
-Library._Motions = {}
 Library._Features = {}
+Library._Borrowed = {}
 
-function Library:Motion(key, from, goal, step)
-	local motion = self._Motions[key]
-	if not motion then
-		motion = { Value = from }
-		self._Motions[key] = motion
-	end
-	motion.Goal, motion.Step = goal, step
-	if not self._MotionLoop then
-		self._MotionLoop = self:AddConnection(RunService.RenderStepped, function(dt)
-			local k = 1 - math.exp(-16 * math.max(0.2, self.ThemeSettings.FadeSpeed) * dt)
-			for id, m in pairs(self._Motions) do
-				m.Value += (m.Goal - m.Value) * k
-				if math.abs(m.Goal - m.Value) < 0.005 then
-					m.Value = m.Goal
-					self._Motions[id] = nil
-				end
-				m.Step(m.Value)
-			end
-		end)
-	end
+function Library:Ease(duration)
+	return TweenInfo.new(duration / math.max(0.2, self.ThemeSettings.FadeSpeed), Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
 end
 
-function Library:CaptureItem(shell, root)
-	local item = { Root = root, Size = root.Size, Parts = {}, Base = {}, Alpha = 1, Shown = true }
-	local objects = root:GetDescendants()
-	table.insert(objects, root)
-	for _, obj in ipairs(objects) do
-		self:RegisterFade(shell, obj, "content")
-		local record = shell._FadeMap[obj]
-		if record then
-			item.Base[obj] = table.clone(record.Props)
-			table.insert(item.Parts, obj)
-		end
-	end
-	return item
+function Library:CreateFadeRow(parent, height, order)
+	local group = self:Create("CanvasGroup", {
+		Size = UDim2.new(1, 0, 0, 0),
+		BackgroundTransparency = 1,
+		BorderSizePixel = 0,
+		GroupTransparency = 1,
+		LayoutOrder = order,
+		Visible = false,
+	}, parent)
+	return { Root = group, Height = height, Shown = false }
 end
 
-function Library:SetItemAlpha(shell, item, alpha)
-	item.Alpha = alpha
-	for _, obj in ipairs(item.Parts) do
-		for prop, base in pairs(item.Base[obj]) do
-			self:SetFadeBase(shell, obj, prop, 1 - (1 - base) * alpha)
-		end
-	end
-end
-
-function Library:ReleaseItem(shell, item)
-	self._Motions[item] = nil
-	for _, obj in ipairs(item.Parts) do
-		local record = shell._FadeMap[obj]
-		if record then
-			shell._FadeMap[obj] = nil
-			local index = table.find(shell._FadeList, record)
-			if index then
-				table.remove(shell._FadeList, index)
-			end
-		end
-	end
-	item.Root:Destroy()
-end
-
-function Library:SetItemShown(shell, item, shown)
-	if item.Shown == shown then
-		if item.Dead and not item.Root.Visible then
-			self:ReleaseItem(shell, item)
+function Library:SetRowShown(row, shown)
+	if row.Shown == shown then
+		if row.Dead and not row.Root.Visible then
+			row.Root:Destroy()
 		end
 		return
 	end
-	item.Shown = shown
+	row.Shown = shown
 	if shown then
-		item.Root.Visible = true
+		row.Root.Visible = true
 	end
-	self:Motion(item, item.Alpha, shown and 1 or 0, function(alpha)
-		if not item.Root.Parent then
-			return
-		end
-		item.Root.Size = UDim2.new(item.Size.X.Scale, item.Size.X.Offset, 0, math.floor(item.Size.Y.Offset * alpha + 0.5))
-		self:SetItemAlpha(shell, item, alpha)
-		if alpha == 0 then
-			if item.Dead then
-				self:ReleaseItem(shell, item)
-			else
-				item.Root.Visible = false
+	local tween = self:Tween(row.Root, self:Ease(0.24), {
+		Size = UDim2.new(1, 0, 0, shown and row.Height or 0),
+		GroupTransparency = shown and 0 or 1,
+	})
+	if not shown then
+		tween.Completed:Connect(function(state)
+			if state == Enum.PlaybackState.Completed and not row.Shown then
+				row.Root.Visible = false
+				if row.Dead then
+					row.Root:Destroy()
+				end
 			end
-		end
-	end)
-end
-
-function Library:HideNewItem(shell, item)
-	item.Shown = false
-	item.Root.Visible = false
-	item.Root.Size = UDim2.new(item.Size.X.Scale, item.Size.X.Offset, 0, 0)
-	self:SetItemAlpha(shell, item, 0)
+		end)
+	end
 end
 
 function Library:Create(className, props, parent)
@@ -826,6 +774,7 @@ function Library:SetFadeBase(panel, obj, prop, newBase)
 	if not obj then
 		return
 	end
+	panel = self._Borrowed[obj] or panel
 	if not panel or not panel._FadeMap then
 		obj[prop] = newBase
 		return
@@ -2210,6 +2159,7 @@ function Library:CreateWindowShell(opts)
 			Library:CloseAllPopups()
 		end
 		self._Animating = true
+		self._SkipFrame = true
 		if self.OnStateChanged then
 			self.OnStateChanged(state)
 		end
@@ -2223,6 +2173,12 @@ function Library:CreateWindowShell(opts)
 		if not self._Animating then
 			return
 		end
+		-- the first dt includes the time spent building the window, so don't animate with it
+		if self._SkipFrame then
+			self._SkipFrame = false
+			return
+		end
+		dt = math.min(dt, 1 / 30)
 		local speed = math.max(0.2, Library.ThemeSettings.FadeSpeed)
 		local duration = (self.UseOpeningLogo and 0.38 or 0.20) / speed
 		local dir = self.IsOpen and 1 or -1
@@ -2269,6 +2225,9 @@ function Library:CreateWindowShell(opts)
 			self._Animating = false
 			if not self.IsOpen then
 				self.Frame.Visible = false
+				if self.OnHidden then
+					self.OnHidden()
+				end
 			end
 		end
 	end
@@ -9701,6 +9660,12 @@ function Library:CreateThemeWindow()
 		end,
 	})
 
+	self.ApplyTheme = function(name)
+		if self:LoadTheme(name) then
+			presetDropdown:Set(self.ThemeSettings.CurrentPreset, true)
+		end
+	end
+
 	self.SelectTheme = function(name)
 		tabView:SelectTab(themesTab)
 		themeList:SetOptions(listThemeNames())
@@ -10529,93 +10494,98 @@ function Library:SearchScore(query, tokens, title, detail)
 	return nil
 end
 
-function Library:RevealFeature(entry)
-	local byObj = {}
-	for _, other in ipairs(self._Features) do
-		if other.Obj then
-			byObj[other.Obj] = other
-		end
-	end
-	local blocker
-	local host = entry.Host
-	while host and host.Host do
-		if not host.Outer.Visible then
-			for _, dep in ipairs(host.Dependencies) do
-				local ctrl = dep[1]
-				if type(ctrl) == "table" and byObj[ctrl] then
-					blocker = byObj[ctrl]
-					if ctrl.Value ~= dep[2] then
-						break
-					end
-				end
+function Library:MoveFades(objects, from, to)
+	local moved = {}
+	local any = false
+	for _, obj in ipairs(objects) do
+		local record = from._FadeMap[obj]
+		if record then
+			from._FadeMap[obj] = nil
+			moved[record] = true
+			any = true
+			to._FadeMap[obj] = record
+			table.insert(to._FadeList, record)
+			for prop, base in pairs(record.Props) do
+				self:SetFadeBase(to, obj, prop, base)
 			end
+		else
+			self:RegisterFade(to, obj, "content")
 		end
-		host = host.Host
 	end
-	if blocker then
-		self:Notify({ Title = self.Name, Description = "enable " .. blocker.Name .. " to show " .. entry.Name, Duration = 3 })
-		entry = blocker
+	if not any then
+		return
 	end
+	local list = from._FadeList
+	local count, kept = #list, 0
+	for i = 1, count do
+		local record = list[i]
+		if not moved[record] then
+			kept += 1
+			list[kept] = record
+		end
+	end
+	for i = count, kept + 1, -1 do
+		list[i] = nil
+	end
+end
 
-	local path = entry.Host.Path
-	local view = path.Tab.View
-	local shell = view.Shell
-	shell:SetVisible(true)
-	view:SelectTab(path.Tab)
-	if path.Select then
-		path.Select()
+function Library:BorrowRow(entry, shell, container, height)
+	local row = entry.Row
+	local source = entry.Host.Path.Tab.View.Shell
+	local loan = { Row = row, Parent = row.Parent, Source = source, Objects = row:GetDescendants() }
+	table.insert(loan.Objects, row)
+	loan.Gap = self:Create("Frame", {
+		Name = "Borrowed",
+		Size = UDim2.new(row.Size.X.Scale, row.Size.X.Offset, 0, height),
+		LayoutOrder = row.LayoutOrder,
+		BackgroundTransparency = 1,
+		BorderSizePixel = 0,
+		Visible = row.Visible,
+	})
+	for _, obj in ipairs(loan.Objects) do
+		self._Borrowed[obj] = nil
 	end
+	self:MoveFades(loan.Objects, source, shell)
+	for _, obj in ipairs(loan.Objects) do
+		self._Borrowed[obj] = shell
+	end
+	row.Parent = container
+	loan.Gap.Parent = loan.Parent
+	return loan
+end
 
-	task.delay(0.22, function()
-		local row = entry.Row
-		local column = row.Parent and row:FindFirstAncestorWhichIsA("ScrollingFrame")
-		if not column then
-			return
-		end
-		local scale = (self.ScaleObj and self.ScaleObj.Scale) or 1
-		local target = column.CanvasPosition.Y + (row.AbsolutePosition.Y - column.AbsolutePosition.Y - column.AbsoluteSize.Y * 0.35) / scale
-		local limit = math.max(0, (column.AbsoluteCanvasSize.Y - column.AbsoluteSize.Y) / scale)
-		self:Tween(column, TweenInfo.new(0.25, Enum.EasingStyle.Quart, Enum.EasingDirection.Out), {
-			CanvasPosition = Vector2.new(0, math.clamp(target, 0, limit)),
-		})
-		local mark = self:Create("UIStroke", { Color = self.Theme["accent"], Transparency = 1 })
-		mark:SetAttribute("NoAutoFade", true)
-		mark.Parent = row
-		local function flash(alpha)
-			mark.Transparency = 1 - alpha
-		end
-		self:Motion(mark, 0, 1, flash)
-		task.delay(1.2, function()
-			self:Motion(mark, 1, 0, function(alpha)
-				flash(alpha)
-				if alpha == 0 then
-					mark:Destroy()
-				end
-			end)
-		end)
-	end)
+function Library:ReturnRow(loan, shell)
+	for _, obj in ipairs(loan.Objects) do
+		self._Borrowed[obj] = nil
+	end
+	local objects = loan.Row:GetDescendants()
+	table.insert(objects, loan.Row)
+	self:MoveFades(objects, shell, loan.Source)
+	loan.Row.Parent = loan.Parent
+	loan.Gap:Destroy()
 end
 
 function Library:BuildSearchIndex()
 	local index = {}
-	local function add(key, title, detail, run)
-		table.insert(index, {
-			Key = key,
-			Title = title,
-			Detail = detail,
-			Run = run,
-			LowerTitle = string.lower(title),
-			LowerDetail = string.lower(detail),
-		})
+	local scale = (self.ScaleObj and self.ScaleObj.Scale) or 1
+	local function add(key, title, detail, height, fill)
+		table.insert(index, fill)
+		fill.Key = key
+		fill.Title = title
+		fill.Detail = detail
+		fill.Height = height + 20
+		fill.LowerTitle = string.lower(title)
+		fill.LowerDetail = string.lower(detail)
 	end
 
 	for _, entry in ipairs(self._Features) do
 		local path = entry.Host.Path
-		if path and entry.Row.Parent then
+		local row = entry.Row
+		if path and row.Parent and row.Visible then
 			local title = entry.Name
 			if entry.Kind == "button" then
 				local names = {}
-				for _, obj in ipairs(entry.Row:GetDescendants()) do
+				for _, obj in ipairs(row:GetDescendants()) do
 					if obj:IsA("TextLabel") and obj.Text ~= "" then
 						table.insert(names, obj.Text)
 					end
@@ -10631,31 +10601,78 @@ function Library:BuildSearchIndex()
 				if shell ~= self.MainWindow then
 					detail = tostring(shell.Title) .. " > " .. detail
 				end
-				add(entry, title, detail, function()
-					self:RevealFeature(entry)
-				end)
+				local height = row.Size.Y.Offset
+				if row.AutomaticSize == Enum.AutomaticSize.Y then
+					height = math.max(height, math.ceil(row.AbsoluteSize.Y / scale), 13)
+				end
+				add(entry, title, detail, height, { Entry = entry, RowHeight = height })
 			end
 		end
 	end
 
 	for _, plr in ipairs(Players:GetPlayers()) do
 		if plr ~= LocalPlayer then
-			add(plr, plr.Name .. " (" .. plr.DisplayName .. ")", "player", function()
-				if plr.Parent then
-					self:CreatePlayersWindow():SetVisible(true)
-					self.SelectPlayerRow(plr)
-				end
-			end)
+			local spectateBtn
+			add(plr, plr.Name .. " (" .. plr.DisplayName .. ")", "player", 17, {
+				Build = function(section, close)
+					spectateBtn = section:Button({
+						Name = "spectate",
+						Callback = function()
+							if plr.Parent then
+								self:CreatePlayersWindow()
+								self.SpectatePlayer(plr)
+								spectateBtn:SetText(self._SpectatingPlayer == plr and "unspectate" or "spectate")
+							end
+						end,
+					})
+					spectateBtn:AddButton("open in list", function()
+						if plr.Parent then
+							close()
+							self:CreatePlayersWindow():SetVisible(true)
+							self.SelectPlayerRow(plr)
+						end
+					end)
+				end,
+				Sync = function(view)
+					if view.Spectate then
+						view.Spectate:SetText(self._SpectatingPlayer == plr and "unspectate" or "spectate")
+					end
+				end,
+				Button = function()
+					return spectateBtn
+				end,
+			})
 		end
 	end
+
+	local function addSaved(kind, name, load, open)
+		add(kind .. ":" .. name, name, kind, 17, {
+			Build = function(section, close)
+				section:Button({
+					Name = "load " .. kind,
+					Callback = function()
+						load(name)
+					end,
+				}):AddButton("open", function()
+					close()
+					open(name)
+				end)
+			end,
+		})
+	end
 	for _, name in ipairs(self:GetConfigList()) do
-		add("config:" .. name, name, "config", function()
+		addSaved("config", name, function()
+			self:LoadConfig(name)
+		end, function()
 			self:CreateConfigWindow():SetVisible(true)
 			self.SelectConfig(name)
 		end)
 	end
 	for _, name in ipairs(self:GetThemeList()) do
-		add("theme:" .. name, name, "theme", function()
+		addSaved("theme", name, function()
+			self:CreateThemeWindow()
+			self.ApplyTheme(name)
+		end, function()
 			self:CreateThemeWindow():SetVisible(true)
 			self.SelectTheme(name)
 		end)
@@ -10663,130 +10680,169 @@ function Library:BuildSearchIndex()
 	return index
 end
 
-function Library:CreateResultList(shell, scroll, onPick)
-	local list = { Items = {}, Keys = {}, Rows = {} }
+function Library:CreateResultList(shell, scroll, fader)
+	local list = { Items = {}, Keys = {}, Views = {} }
 
-	local function drop(key, row)
-		self._Motions[row] = nil
-		list.Rows[key] = nil
-		self:ReleaseItem(shell, row.Item)
-	end
-
-	local function move(key, row, y, alpha)
-		if row.GoalY == y and row.GoalAlpha == alpha then
-			return
+	local function hide(view)
+		view.Shown = false
+		view.Group.Visible = false
+		if view.Tween then
+			view.Tween:Cancel()
+			view.Tween = nil
 		end
-		local fromY, fromAlpha = row.Y, row.Item.Alpha
-		row.GoalY, row.GoalAlpha = y, alpha
-		self._Motions[row] = nil
-		self:Motion(row, 0, 1, function(t)
-			if not row.Button.Parent then
-				return
-			end
-			row.Y = fromY + (y - fromY) * t
-			row.Button.Position = UDim2.fromOffset(0, math.floor(row.Y + 0.5))
-			local fade = alpha == 0 and math.min(1, t * 2) or t
-			self:SetItemAlpha(shell, row.Item, fromAlpha + (alpha - fromAlpha) * fade)
-			if t == 1 and alpha == 0 then
-				drop(key, row)
-			end
-		end)
+		if view.Loan then
+			self:ReturnRow(view.Loan, shell)
+			view.Loan = nil
+		end
 	end
 
-	local function createRow(key, y)
-		local button = self:Create("TextButton", {
-			Position = UDim2.fromOffset(0, y),
-			Size = UDim2.new(1, -4, 0, 19),
-			BackgroundColor3 = self.Theme["active tab top"],
-			BackgroundTransparency = 0.7,
+	local function createView(data)
+		local group = self:Create("Frame", {
+			Size = UDim2.new(1, -4, 0, data.Height),
+			BackgroundTransparency = 1,
 			BorderSizePixel = 0,
-			Text = "",
-			AutoButtonColor = false,
+			Visible = false,
 		}, scroll)
-		local function label(position, size, alignment, textSize)
-			local obj = self:Create("TextLabel", {
-				Position = position,
-				Size = size,
-				BackgroundTransparency = 1,
-				TextXAlignment = alignment,
-				TextTruncate = Enum.TextTruncate.AtEnd,
-				TextSize = textSize,
-			}, button)
-			self:ApplyFont(obj)
-			return obj
+		local header = self:Create("TextLabel", {
+			Position = UDim2.fromOffset(6, 0),
+			Size = UDim2.new(1, -12, 0, 13),
+			BackgroundTransparency = 1,
+			Text = data.Entry and data.Detail or (data.Detail .. " > " .. data.Title),
+			TextXAlignment = Enum.TextXAlignment.Left,
+			TextTruncate = Enum.TextTruncate.AtEnd,
+			TextSize = 11,
+		}, group)
+		self:RegisterTheme(header, "TextColor3", "separator")
+		self:RegisterFontTarget(header)
+		local line = self:Create("Frame", {
+			Position = UDim2.new(0, 6, 1, -1),
+			Size = UDim2.new(1, -12, 0, 1),
+			BorderSizePixel = 0,
+		}, group)
+		self:RegisterTheme(line, "BackgroundColor3", "inner border")
+		local container = self:Create("Frame", {
+			Position = UDim2.fromOffset(6, 14),
+			Size = UDim2.new(1, -12, 0, data.Height - 20),
+			BackgroundTransparency = 1,
+		}, group)
+		return { Group = group, Container = container, Shown = false }
+	end
+
+	local function show(data, changed)
+		local view = list.Views[data.Key]
+		if not view then
+			view = createView(data)
+			list.Views[data.Key] = view
 		end
-		local row = {
-			Button = button,
-			Title = label(UDim2.fromOffset(6, 0), UDim2.new(0.56, -6, 1, 0), Enum.TextXAlignment.Left, self.ThemeSettings.TextSize),
-			Detail = label(UDim2.new(0.56, 4, 0, 0), UDim2.new(0.44, -10, 1, 0), Enum.TextXAlignment.Right, 11),
-			Y = y,
-			GoalY = y,
-		}
-		row.Item = self:CaptureItem(shell, button)
-		button.MouseEnter:Connect(function()
-			self:Tween(row.Title, TweenInfo.new(0.1), { TextColor3 = self.Theme["accent"] })
-		end)
-		button.MouseLeave:Connect(function()
-			self:Tween(row.Title, TweenInfo.new(0.1), { TextColor3 = self.Theme["active text"] })
-		end)
-		button.MouseButton1Click:Connect(function()
-			if list.Keys[key] then
-				onPick(row.Data)
+		local target = UDim2.fromOffset(0, data.Y)
+		local group = view.Group
+		if not group.Visible then
+			if data.Entry then
+				if not data.Entry.Row.Parent then
+					return
+				end
+				view.Container.Size = UDim2.new(1, -12, 0, data.RowHeight)
+				group.Size = UDim2.new(1, -4, 0, data.Height)
+				view.Loan = self:BorrowRow(data.Entry, shell, view.Container, data.RowHeight)
+			elseif not view.Built then
+				view.Built = true
+				local section = { Content = view.Container, _Order = 0 }
+				function section:NextOrder()
+					self._Order += 1
+					return self._Order
+				end
+				self:AttachSectionMethods(section, shell)
+				data.Build(section, function()
+					shell:SetVisible(false)
+				end)
+				view.Spectate = data.Button and data.Button()
 			end
-		end)
-		return row
+			group.Position = target
+			group.Visible = true
+			view.Shown, view.Y = true, data.Y
+		end
+		if data.Sync then
+			data.Sync(view)
+		end
+		if not view.Shown or view.Y ~= data.Y then
+			view.Shown, view.Y = true, data.Y
+			view.Tween = self:Tween(group, self:Ease(0.18), { Position = target })
+		end
 	end
 
 	function list:Render(changed)
 		local scale = (Library.ScaleObj and Library.ScaleObj.Scale) or 1
 		local top = scroll.CanvasPosition.Y / scale
-		local height = math.max(scroll.AbsoluteSize.Y / scale, 280)
+		local bottom = top + math.max(scroll.AbsoluteSize.Y / scale, 320)
 		local wanted = {}
-		for i = math.max(1, math.floor(top / 21)), math.min(#self.Items, math.ceil((top + height) / 21) + 1) do
-			local data = self.Items[i]
-			local key, y = data.Key, (i - 1) * 21
-			wanted[key] = true
-			local row = self.Rows[key]
-			if not row then
-				row = createRow(key, y)
-				Library:SetItemAlpha(shell, row.Item, changed and 0 or 1)
-				row.GoalAlpha = changed and 0 or 1
-				self.Rows[key] = row
+		for _, data in ipairs(self.Items) do
+			if data.Y > bottom then
+				break
 			end
-			row.Data = data
-			row.Title.Text = data.Title
-			row.Detail.Text = data.Detail
-			row.Title.TextColor3 = Library.Theme["active text"]
-			row.Detail.TextColor3 = Library.Theme["body text"]
-			row.Button.BackgroundColor3 = Library.Theme["active tab top"]
-			move(key, row, y, 1)
+			if data.Y + data.Height >= top then
+				wanted[data.Key] = data
+			end
 		end
-		for key, row in pairs(self.Rows) do
+		for key, view in pairs(self.Views) do
 			if not wanted[key] then
-				if changed then
-					move(key, row, row.GoalY, 0)
-				elseif self.Keys[key] then
-					drop(key, row)
+				if view.Shown and (changed or self.Keys[key]) then
+					hide(view)
 				end
 			end
+		end
+		for _, data in pairs(wanted) do
+			show(data, changed)
 		end
 	end
 
 	function list:SetItems(items)
+		Library:CloseAllPopups()
 		self.Items = items
 		table.clear(self.Keys)
+		local y = 0
 		for _, data in ipairs(items) do
+			data.Y = y
+			y += data.Height + 2
 			self.Keys[data.Key] = true
 		end
 		self.Busy = true
-		scroll.CanvasSize = UDim2.fromOffset(0, #items * 21)
+		scroll.CanvasSize = UDim2.fromOffset(0, y)
 		scroll.CanvasPosition = Vector2.zero
 		self.Busy = false
 		self:Render(true)
+
+		-- fade once, and only when the results actually differ (not on every keystroke)
+		local keys = {}
+		for i = 1, math.min(#items, 8) do
+			keys[i] = items[i].Key
+		end
+		local old = self.TopKeys or {}
+		local differs = #old ~= #keys
+		for i, key in ipairs(keys) do
+			differs = differs or old[i] ~= key
+		end
+		self.TopKeys = keys
+		if differs and fader then
+			if self.FadeTween then
+				self.FadeTween:Cancel()
+			end
+			fader.GroupTransparency = 0.5
+			self.FadeTween = Library:Tween(fader, Library:Ease(0.18), { GroupTransparency = 0 })
+		end
+	end
+
+	function list:Clear()
+		for _, view in pairs(self.Views) do
+			hide(view)
+		end
+		self.TopKeys = nil
+		self.Items = {}
+		table.clear(self.Keys)
 	end
 
 	self:AddConnection(scroll:GetPropertyChangedSignal("CanvasPosition"), function()
-		if not list.Busy then
+		if not list.Busy and shell.IsOpen then
+			self:CloseAllPopups()
 			list:Render(false)
 		end
 	end)
@@ -10798,7 +10854,7 @@ function Library:CreateSearchWindow()
 	shell = self:CreateWindowShell({
 		Name = "SearchWindow",
 		Title = "search",
-		Size = Vector2.new(380, 330),
+		Size = Vector2.new(410, 400),
 		Position = Vector2.zero,
 		DefaultOpen = false,
 		Draggable = false,
@@ -10843,9 +10899,14 @@ function Library:CreateSearchWindow()
 		TopKey = "child top",
 		BottomKey = "child bottom",
 	})
-	local scroll = self:Create("ScrollingFrame", {
+	local fader = self:Create("CanvasGroup", {
 		Position = UDim2.fromOffset(3, 3),
 		Size = UDim2.new(1, -6, 1, -6),
+		BackgroundTransparency = 1,
+		BorderSizePixel = 0,
+	}, listFill)
+	local scroll = self:Create("ScrollingFrame", {
+		Size = UDim2.fromScale(1, 1),
 		BackgroundTransparency = 1,
 		BorderSizePixel = 0,
 		ScrollBarThickness = 2,
@@ -10853,30 +10914,27 @@ function Library:CreateSearchWindow()
 		BottomImage = "rbxasset://textures/ui/Scroll/scroll-middle.png",
 		MidImage = "rbxasset://textures/ui/Scroll/scroll-middle.png",
 		CanvasSize = UDim2.fromOffset(0, 0),
-	}, listFill)
+	}, fader)
 	self:RegisterTheme(scroll, "ScrollBarImageColor3", "separator")
 
-	local empty = self:Create("TextLabel", {
+	local empty = self:Create("CanvasGroup", {
 		Size = UDim2.new(1, -6, 1, -6),
 		Position = UDim2.fromOffset(3, 3),
 		BackgroundTransparency = 1,
+		GroupTransparency = 1,
+		ZIndex = 0,
+	}, listFill)
+	local emptyText = self:Create("TextLabel", {
+		Size = UDim2.fromScale(1, 1),
+		BackgroundTransparency = 1,
 		Text = "no results",
 		TextSize = 12,
-		ZIndex = 2,
-	}, listFill)
-	self:RegisterTheme(empty, "TextColor3", "separator")
-	self:RegisterFontTarget(empty)
-	local emptyItem = self:CaptureItem(shell, empty)
-	self:SetItemAlpha(shell, emptyItem, 0)
+	}, empty)
+	self:RegisterTheme(emptyText, "TextColor3", "separator")
+	self:RegisterFontTarget(emptyText)
 
 	local index = {}
-	local list
-	local function pick(data)
-		box:ReleaseFocus()
-		shell:SetVisible(false)
-		data.Run()
-	end
-	list = self:CreateResultList(shell, scroll, pick)
+	local list = self:CreateResultList(shell, scroll, fader)
 
 	local function refresh()
 		local query = string.lower(box.Text):gsub("^%s+", ""):gsub("%s+$", "")
@@ -10899,26 +10957,21 @@ function Library:CreateSearchWindow()
 			end)
 		end
 		list:SetItems(results)
-		self:Motion(emptyItem, emptyItem.Alpha, #results == 0 and 1 or 0, function(alpha)
-			self:SetItemAlpha(shell, emptyItem, alpha)
-		end)
+		self:Tween(empty, self:Ease(0.2), { GroupTransparency = #results == 0 and 0 or 1 })
 	end
 
 	self:AddConnection(box:GetPropertyChangedSignal("Text"), refresh)
 	self:AddConnection(box.Focused, function()
 		self:Tween(inner, TweenInfo.new(0.12), { BackgroundColor3 = self.Theme["accent"] })
 	end)
-	self:AddConnection(box.FocusLost, function(enterPressed)
+	self:AddConnection(box.FocusLost, function()
 		self:Tween(inner, TweenInfo.new(0.12), { BackgroundColor3 = self.Theme["inner border"] })
-		if enterPressed and shell.IsOpen and box.Text ~= "" and list.Items[1] then
-			pick(list.Items[1])
-		end
 	end)
 
 	shell.Place = function()
 		local main = self.MainWindow
 		local position = main.Frame.Position
-		local size = Vector2.new(shell.Size.X, math.min(330, main.Size.Y - 40))
+		local size = Vector2.new(shell.Size.X, math.min(400, main.Size.Y - 40))
 		shell._BasePos = Vector2.new(position.X.Offset + math.floor((main.Size.X - size.X) * 0.5), position.Y.Offset + 32)
 		shell.Frame.Position = UDim2.fromOffset(shell._BasePos.X, shell._BasePos.Y)
 		shell.Frame.Size = UDim2.fromOffset(size.X, size.Y)
@@ -10927,6 +10980,7 @@ function Library:CreateSearchWindow()
 	shell.Open = function()
 		self:CloseAllPopups()
 		shell.Place()
+		list:Clear()
 		index = self:BuildSearchIndex()
 		if box.Text == "" then
 			refresh()
@@ -10945,6 +10999,10 @@ function Library:CreateSearchWindow()
 		if not open then
 			box:ReleaseFocus()
 		end
+	end
+
+	shell.OnHidden = function()
+		list:Clear()
 	end
 
 	self.SearchWindow = shell
@@ -11031,7 +11089,7 @@ function Library:CreatePlayersWindow()
 	}, listFill)
 	self:RegisterTheme(scroll, "ScrollBarImageColor3", "separator")
 	self:Create("UIListLayout", {
-		Padding = UDim.new(0, 2),
+		Padding = UDim.new(0, 0),
 		SortOrder = Enum.SortOrder.LayoutOrder,
 	}, scroll)
 
@@ -11047,15 +11105,16 @@ function Library:CreatePlayersWindow()
 			present[plr] = true
 			local row = rows[plr]
 			if not row then
+				local fadeRow = self:CreateFadeRow(scroll, 21, order)
 				local rowBtn = self:Create("TextButton", {
 					Size = UDim2.new(1, 0, 0, 19),
 					BackgroundColor3 = self.Theme["active tab top"],
-					BackgroundTransparency = 0.55,
+					BackgroundTransparency = 1,
 					BorderSizePixel = 0,
 					Text = "",
 					AutoButtonColor = false,
-					ClipsDescendants = true,
-				}, scroll)
+				}, fadeRow.Root)
+				self:RegisterFade(shell, rowBtn, "content")
 
 				local bar = self:Create("Frame", {
 					Position = UDim2.fromOffset(0, 2),
@@ -11090,9 +11149,8 @@ function Library:CreatePlayersWindow()
 					refreshPlayers()
 				end)
 
-				row = self:CaptureItem(shell, rowBtn)
-				row.Name, row.Badge, row.Bar = nameTxt, badgeTxt, bar
-				self:HideNewItem(shell, row)
+				row = fadeRow
+				row.Button, row.Name, row.Badge, row.Bar = rowBtn, nameTxt, badgeTxt, bar
 				rows[plr] = row
 			end
 
@@ -11110,22 +11168,21 @@ function Library:CreatePlayersWindow()
 			end
 
 			row.Root.LayoutOrder = order
-			row.Root.BackgroundColor3 = self.Theme["active tab top"]
+			row.Button.BackgroundColor3 = self.Theme["active tab top"]
 			row.Name.TextColor3 = isSel and self.Theme["accent"] or self.Theme["active text"]
 			row.Badge.Text = rel
 			row.Badge.TextColor3 = badgeCol
 			row.Bar.Visible = isSel
-			row.Base[row.Root].BackgroundTransparency = isSel and 0.55 or 1
-			self:SetItemAlpha(shell, row, row.Alpha)
+			self:SetFadeBase(shell, row.Button, "BackgroundTransparency", isSel and 0.55 or 1)
 
 			local matchText = string.lower(plr.Name .. " " .. plr.DisplayName)
-			self:SetItemShown(shell, row, query == "" or matchText:find(query, 1, true) ~= nil)
+			self:SetRowShown(row, query == "" or matchText:find(query, 1, true) ~= nil)
 		end
 		for plr, row in pairs(rows) do
 			if not present[plr] then
 				rows[plr] = nil
 				row.Dead = true
-				self:SetItemShown(shell, row, false)
+				self:SetRowShown(row, false)
 			end
 		end
 	end
@@ -11194,30 +11251,42 @@ function Library:CreatePlayersWindow()
 		end
 	end
 
+	local function toggleSpectate()
+		if self._SpectatingPlayer then
+			stopSpectating(false)
+			return
+		end
+		if not selectedPlayer or selectedPlayer == LocalPlayer then
+			self:Notify({ Title = self.Name, Description = "select a player to spectate", Duration = 2.2 })
+			return
+		end
+		self._SpectatingPlayer = selectedPlayer
+		if self._SpectateButtons then
+			for _, sb in ipairs(self._SpectateButtons) do
+				sb:SetText("Unspectate")
+			end
+		else
+			spectateRow:SetText("Unspectate")
+		end
+		self:Notify({ Title = self.Name, Description = "spectating: " .. selectedPlayer.Name, Duration = 2.2 })
+		if self.OnPlayerAction then
+			task.spawn(self.OnPlayerAction, "spectate", selectedPlayer)
+		end
+	end
+
+	self.SpectatePlayer = function(plr)
+		local same = self._SpectatingPlayer == plr
+		stopSpectating(not same)
+		if not same then
+			selectedPlayer = plr
+			refreshPlayers()
+			toggleSpectate()
+		end
+	end
+
 	spectateRow = sec:Button({
 		Name = "Spectate",
-		Callback = function()
-			if self._SpectatingPlayer then
-				stopSpectating(false)
-				return
-			end
-			if not selectedPlayer or selectedPlayer == LocalPlayer then
-				self:Notify({ Title = self.Name, Description = "select a player to spectate", Duration = 2.2 })
-				return
-			end
-			self._SpectatingPlayer = selectedPlayer
-			if self._SpectateButtons then
-				for _, sb in ipairs(self._SpectateButtons) do
-					sb:SetText("Unspectate")
-				end
-			else
-				spectateRow:SetText("Unspectate")
-			end
-			self:Notify({ Title = self.Name, Description = "spectating: " .. selectedPlayer.Name, Duration = 2.2 })
-			if self.OnPlayerAction then
-				task.spawn(self.OnPlayerAction, "spectate", selectedPlayer)
-			end
-		end,
+		Callback = toggleSpectate,
 	}):Button({
 		Name = "Copy UserID",
 		Callback = function()
@@ -11766,7 +11835,7 @@ function Library:CreateCloudWindow()
 	}, listFill)
 	self:RegisterTheme(scroll, "ScrollBarImageColor3", "separator")
 	self:Create("UIListLayout", {
-		Padding = UDim.new(0, 4),
+		Padding = UDim.new(0, 0),
 		SortOrder = Enum.SortOrder.LayoutOrder,
 	}, scroll)
 
@@ -11774,7 +11843,7 @@ function Library:CreateCloudWindow()
 	local function refreshCloud()
 		if builtFor ~= self.CloudConfigs then
 			for _, card in pairs(cards) do
-				self:ReleaseItem(shell, card)
+				card.Root:Destroy()
 			end
 			table.clear(cards)
 			builtFor = self.CloudConfigs
@@ -11794,7 +11863,8 @@ function Library:CreateCloudWindow()
 			if match and not cards[item] then
 				local postAccent = ParseHexSafe(item.Accent, self.Theme["accent"])
 
-				local cOuter, cInner, cFill = self:CreateBox(scroll, {
+				cards[item] = self:CreateFadeRow(scroll, 56, idx)
+				local _, cInner, cFill = self:CreateBox(cards[item].Root, {
 					Size = UDim2.new(1, 0, 0, 52),
 					TopKey = "tab top",
 					BottomKey = "tab bottom",
@@ -11965,32 +12035,27 @@ function Library:CreateCloudWindow()
 				lBtn.MouseButton1Click:Connect(function()
 					self:LoadCloudConfig(item)
 				end)
-
-				cOuter.ClipsDescendants = true
-				cards[item] = self:CaptureItem(shell, cOuter)
-				self:HideNewItem(shell, cards[item])
 			end
 			if cards[item] then
-				self:SetItemShown(shell, cards[item], match)
+				self:SetRowShown(cards[item], match)
 			end
 		end
 
 		if not emptyItem then
+			emptyItem = self:CreateFadeRow(scroll, 194, 1000000)
 			local emptyLbl = self:Create("TextLabel", {
 				Size = UDim2.new(1, 0, 0, 194),
 				BackgroundTransparency = 1,
-				LayoutOrder = 1000000,
 				TextXAlignment = Enum.TextXAlignment.Center,
 				TextYAlignment = Enum.TextYAlignment.Center,
 				TextSize = 12,
-			}, scroll)
+			}, emptyItem.Root)
 			self:RegisterTheme(emptyLbl, "TextColor3", "separator")
 			self:RegisterFontTarget(emptyLbl)
-			emptyItem = self:CaptureItem(shell, emptyLbl)
-			self:HideNewItem(shell, emptyItem)
+			emptyItem.Label = emptyLbl
 		end
-		emptyItem.Root.Text = #self.CloudConfigs == 0 and "no cloud configs available" or "no matching configs"
-		self:SetItemShown(shell, emptyItem, visibleCount == 0)
+		emptyItem.Label.Text = #self.CloudConfigs == 0 and "no cloud configs available" or "no matching configs"
+		self:SetRowShown(emptyItem, visibleCount == 0)
 	end
 
 	sec:Button({
