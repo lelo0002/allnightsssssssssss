@@ -1,4 +1,4 @@
---10
+--11
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
@@ -480,22 +480,14 @@ function Library:RegisterFontTarget(inst)
 end
 
 function Library:MeasureText(text, textSize, maxWidth)
+	text = tostring(text or "")
 	textSize = textSize or self.ThemeSettings.TextSize
 	maxWidth = maxWidth or 2000
-	if self.ThemeSettings.FontMode == "ProggyClean" and ProggyCleanFont and typeof(Instance.new("GetTextBoundsParams")) == "Instance" then
-		local ok, bounds = pcall(function()
-			local p = Instance.new("GetTextBoundsParams")
-			p.Text = text
-			p.Font = ProggyCleanFont
-			p.Size = textSize
-			p.Width = maxWidth
-			return TextService:GetTextBoundsAsync(p)
-		end)
-		if ok and bounds then
-			return bounds
-		end
+	local fontEnum = self.ThemeSettings.Font
+	if type(fontEnum) ~= "userdata" then
+		fontEnum = Enum.Font.Code
 	end
-	return TextService:GetTextSize(text, textSize, self.ThemeSettings.Font, Vector2.new(maxWidth, 1000))
+	return TextService:GetTextSize(text, textSize, fontEnum, Vector2.new(maxWidth, 1000))
 end
 
 function Library:AddConnection(signal, fn)
@@ -1409,7 +1401,7 @@ end
 function Library:CreateWindowShell(opts)
 	self:InitRoot()
 	opts = opts or {}
-	local size = opts.Size or Vector2.new(630, 515)
+	local size = opts.Size or Vector2.new(638, 632)
 	local startPos = opts.Position
 	if not startPos then
 		local vp = self:GetViewportSize()
@@ -5205,6 +5197,18 @@ function Library:CreateTabView(parent, shell, opts)
 				Library:Tween(t.Page, TweenInfo.new(0.16, Enum.EasingStyle.Quart, Enum.EasingDirection.Out), {
 					Position = UDim2.fromOffset(0, 0),
 				})
+				if t._SyncSizes then
+					for _, fn in ipairs(t._SyncSizes) do
+						fn()
+					end
+					task.defer(function()
+						if view.ActiveTab == t and t._SyncSizes then
+							for _, fn in ipairs(t._SyncSizes) do
+								fn()
+							end
+						end
+					end)
+				end
 			else
 				Library:Tween(t.Label, TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
 					TextColor3 = Library.Theme["body text"],
@@ -5360,6 +5364,7 @@ function Library:CreateTabView(parent, shell, opts)
 			Page = page,
 			Columns = columns,
 			_SectionCount = 0,
+			_SyncSizes = {},
 		}
 
 		table.insert(Library.ThemeRegistry, {
@@ -5500,6 +5505,8 @@ function Library:CreateTabView(parent, shell, opts)
 				secContent.Size = UDim2.new(1, -16, 0, h)
 				secOuter.Size = UDim2.new(1, 0, 0, h + 13)
 			end
+			table.insert(tabObj._SyncSizes, updateCover)
+			table.insert(tabObj._SyncSizes, syncSectionHeight)
 			listLayout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(syncSectionHeight)
 			task.defer(syncSectionHeight)
 
@@ -5750,6 +5757,7 @@ function Library:CreateTabView(parent, shell, opts)
 				if #tabbox.Tabs == 1 then
 					selectSubTab(subTab)
 				end
+				table.insert(tabObj._SyncSizes, syncTabboxHeight)
 				task.defer(syncTabboxHeight)
 				return subTab
 			end
@@ -5789,6 +5797,10 @@ Library.EspPreviewState = {
 	BoxColor = Color3.fromHex("8b93a4"),
 	HealthBar = true,
 	HealthBarColor = Color3.fromRGB(95, 225, 115),
+	HealthBarMidColor = Color3.fromRGB(255, 255, 0),
+	HealthBarLowColor = Color3.fromRGB(255, 55, 55),
+	HealthText = false,
+	HealthTextColor = Color3.fromRGB(255, 255, 255),
 	Name = true,
 	NameColor = Color3.fromRGB(240, 242, 246),
 	Distance = true,
@@ -5804,12 +5816,14 @@ Library.EspPreviewState = {
 	HealthPercent = 0.88,
 }
 
+Library.GetEspPreviewModel = nil
+
 function Library:CreateEspPreview()
 	if self.EspPreviewWindow then
 		return self.EspPreviewWindow
 	end
 	local mainPos = self.MainWindow and self.MainWindow._BasePos or Vector2.new(300, 200)
-	local mainSize = self.MainWindow and self.MainWindow.Size or Vector2.new(560, 510)
+	local mainSize = self.MainWindow and self.MainWindow.Size or Vector2.new(638, 632)
 	local prevSize = Vector2.new(258, 344)
 	local shell = self:CreateWindowShell({
 		Name = "EspPreviewWindow",
@@ -5822,6 +5836,9 @@ function Library:CreateEspPreview()
 		OnStateChanged = function(open)
 			if self.DeckSyncState then
 				self.DeckSyncState("esp preview", open)
+			end
+			if open and self._EspModelDirty then
+				self:RefreshEspPreviewModel()
 			end
 		end,
 	})
@@ -5966,22 +5983,80 @@ function Library:CreateEspPreview()
 			if desc:IsA("BasePart") then
 				desc.Anchored = true
 				desc.CanCollide = false
-			elseif desc:IsA("Script") or desc:IsA("LocalScript") or desc:IsA("ForceField") then
+				desc.CanTouch = false
+				desc.CanQuery = false
+			elseif desc:IsA("Humanoid") then
+				desc.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
+				desc.HealthDisplayType = Enum.HumanoidHealthDisplayType.AlwaysOff
+			elseif desc:IsA("Script") or desc:IsA("LocalScript") or desc:IsA("ModuleScript") or desc:IsA("ForceField") or desc:IsA("Sound") or desc:IsA("ParticleEmitter") or desc:IsA("Trail") or desc:IsA("Beam") or desc:IsA("BillboardGui") or desc:IsA("SurfaceGui") or desc:IsA("Highlight") or desc:IsA("Animator") then
 				desc:Destroy()
 			end
+		end
+		local hrp = model:FindFirstChild("HumanoidRootPart") or model:FindFirstChild("Torso") or model:FindFirstChild("UpperTorso")
+		if hrp and hrp:IsA("BasePart") then
+			model.PrimaryPart = hrp
 		end
 		model.Parent = worldModel
 		pcall(function()
 			model:PivotTo(CFrame.new(0, 0, 0))
 		end)
-		local cf, sz = model:GetBoundingBox()
-		rigCenter = cf.Position
-		rigDist = math.max(sz.Y * 2.15, sz.X * 2.6, 10.5)
+		local minX, minY, minZ = math.huge, math.huge, math.huge
+		local maxX, maxY, maxZ = -math.huge, -math.huge, -math.huge
+		local hasVis = false
+		for _, desc in ipairs(model:GetDescendants()) do
+			if desc:IsA("BasePart") and desc.Transparency < 0.98 then
+				local ln = string.lower(desc.Name)
+				if not string.find(ln, "hitbox", 1, true) and not string.find(ln, "collider", 1, true) then
+					hasVis = true
+					local p = desc.Position
+					local hs = desc.Size * 0.5
+					if p.X - hs.X < minX then minX = p.X - hs.X end
+					if p.Y - hs.Y < minY then minY = p.Y - hs.Y end
+					if p.Z - hs.Z < minZ then minZ = p.Z - hs.Z end
+					if p.X + hs.X > maxX then maxX = p.X + hs.X end
+					if p.Y + hs.Y > maxY then maxY = p.Y + hs.Y end
+					if p.Z + hs.Z > maxZ then maxZ = p.Z + hs.Z end
+				end
+			end
+		end
+		if hasVis then
+			rigCenter = Vector3.new((minX + maxX) * 0.5, (minY + maxY) * 0.5, (minZ + maxZ) * 0.5)
+			local vy = math.max(2, maxY - minY)
+			local vx = math.max(1.5, maxX - minX)
+			rigDist = math.clamp(math.max(vy * 2.05, vx * 2.5), 7.5, 16)
+		else
+			local cf, sz = model:GetBoundingBox()
+			rigCenter = cf.Position
+			rigDist = math.clamp(math.max(sz.Y * 2.05, sz.X * 2.5, 10.5), 7.5, 16)
+		end
 		updatePreviewCam()
 	end
 
+	local function resolveSourceCharacter()
+		if type(Library.GetEspPreviewModel) == "function" then
+			local ok, custom = pcall(Library.GetEspPreviewModel)
+			if ok and typeof(custom) == "Instance" and custom:IsA("Model") then
+				return custom
+			end
+		end
+		local we = workspace:FindFirstChild("WORKSPACE_Entities")
+		local plrsFolder = we and we:FindFirstChild("Players")
+		local wsChar = plrsFolder and plrsFolder:FindFirstChild(LocalPlayer.Name)
+		if wsChar and wsChar:IsA("Model") then
+			return wsChar
+		end
+		if LocalPlayer.Character and LocalPlayer.Character:IsA("Model") then
+			return LocalPlayer.Character
+		end
+		local directChar = workspace:FindFirstChild(LocalPlayer.Name)
+		if directChar and directChar:IsA("Model") then
+			return directChar
+		end
+		return nil
+	end
+
 	local function cloneCurrentCharacter()
-		local liveChar = LocalPlayer.Character
+		local liveChar = resolveSourceCharacter()
 		if liveChar then
 			local prevArch = liveChar.Archivable
 			liveChar.Archivable = true
@@ -5991,42 +6066,98 @@ function Library:CreateEspPreview()
 			liveChar.Archivable = prevArch
 			if ok and cloned then
 				local hrp = cloned:FindFirstChild("HumanoidRootPart") or cloned:FindFirstChild("Torso") or cloned:FindFirstChild("UpperTorso")
-				if hrp then
+				if hrp and hrp:IsA("BasePart") then
 					cloned.PrimaryPart = hrp
-					pcall(function()
-						cloned:PivotTo(CFrame.new(0, 0, 0))
-					end)
 				end
+				pcall(function()
+					cloned:PivotTo(CFrame.new(0, 0, 0))
+				end)
 				return cloned
 			end
 		end
 		return nil
 	end
 
+	local lastModelRefreshAt = 0
+	local modelRefreshQueued = false
+	self._EspModelDirty = false
+
+	function shell:RefreshRigModel(forceImmediate)
+		if not viewport or not viewport.Parent then
+			return false
+		end
+		if not shell.IsOpen and not forceImmediate then
+			Library._EspModelDirty = true
+			return false
+		end
+		local now = os.clock()
+		if not forceImmediate and (now - lastModelRefreshAt) < 0.25 then
+			if not modelRefreshQueued then
+				modelRefreshQueued = true
+				task.delay(0.28, function()
+					modelRefreshQueued = false
+					if viewport and viewport.Parent and (shell.IsOpen or Library._EspModelDirty) then
+						shell:RefreshRigModel(true)
+					end
+				end)
+			end
+			return false
+		end
+		lastModelRefreshAt = now
+		local c = cloneCurrentCharacter()
+		if c then
+			Library._EspModelDirty = false
+			setRigModel(c)
+			return true
+		end
+		return false
+	end
+
 	local initialLive = cloneCurrentCharacter()
 	if initialLive then
 		setRigModel(initialLive)
 	else
+		self._EspModelDirty = true
 		setRigModel(buildFallbackRig())
 		task.spawn(function()
-			local ok, charModel = pcall(function()
-				return Players:CreateHumanoidModelFromUserId(LocalPlayer.UserId)
-			end)
-			if ok and charModel and viewport and viewport.Parent then
-				setRigModel(charModel)
+			for _ = 1, 16 do
+				task.wait(0.45)
+				if not viewport or not viewport.Parent then
+					return
+				end
+				local c = cloneCurrentCharacter()
+				if c then
+					self._EspModelDirty = false
+					setRigModel(c)
+					return
+				end
 			end
 		end)
 	end
 
 	self:AddConnection(LocalPlayer.CharacterAdded, function()
-		task.wait(0.8)
-		if viewport and viewport.Parent then
-			local c = cloneCurrentCharacter()
-			if c then
-				setRigModel(c)
+		self._EspModelDirty = true
+		task.delay(0.75, function()
+			if viewport and viewport.Parent and shell.IsOpen then
+				shell:RefreshRigModel(true)
 			end
-		end
+		end)
 	end)
+
+	local weRoot = workspace:FindFirstChild("WORKSPACE_Entities")
+	local wePlayers = weRoot and weRoot:FindFirstChild("Players")
+	if wePlayers then
+		self:AddConnection(wePlayers.ChildAdded, function(child)
+			if child.Name == LocalPlayer.Name then
+				self._EspModelDirty = true
+				task.delay(0.75, function()
+					if viewport and viewport.Parent and shell.IsOpen then
+						shell:RefreshRigModel(true)
+					end
+				end)
+			end
+		end)
+	end
 
 	local overlay = self:Create("Frame", {
 		Name = "EspOverlay",
@@ -6103,6 +6234,27 @@ function Library:CreateEspPreview()
 		BorderSizePixel = 0,
 		ZIndex = 18,
 	}, hpOuter)
+	local hpTextLbl = self:Create("TextLabel", {
+		AnchorPoint = Vector2.new(1, 0.5),
+		Position = UDim2.new(0, -9, 1 - self.EspPreviewState.HealthPercent, 0),
+		Size = UDim2.fromOffset(32, 12),
+		BackgroundTransparency = 1,
+		Text = tostring(math.floor(self.EspPreviewState.HealthPercent * 100 + 0.5)),
+		TextColor3 = self.EspPreviewState.HealthTextColor,
+		TextSize = 10,
+		TextXAlignment = Enum.TextXAlignment.Right,
+		TextYAlignment = Enum.TextYAlignment.Center,
+		TextStrokeTransparency = 0.25,
+		TextStrokeColor3 = Color3.new(0, 0, 0),
+		Visible = self.EspPreviewState.HealthText == true,
+		ZIndex = 18,
+	}, boxFrame)
+	self:RegisterFontTarget(hpTextLbl)
+
+	shell._HpOuter = hpOuter
+	shell._HpFill = hpFill
+	shell._HpTextLbl = hpTextLbl
+	shell._LastHpInt = -1
 
 	local nameLbl = self:Create("TextLabel", {
 		AnchorPoint = Vector2.new(0.5, 1),
@@ -6150,8 +6302,15 @@ function Library:CreateEspPreview()
 		Library:SetFadeBase(self, boxOutline, "Transparency", st.Box and 0 or 1)
 		boxStroke.Color = st.BoxColor
 		hpOuter.Visible = st.HealthBar
-		hpFill.BackgroundColor3 = st.HealthBarColor
-		hpFill.Size = UDim2.new(1, -2, math.clamp(st.HealthPercent or 0.88, 0.05, 1), -2)
+		local pct = math.clamp(st.HealthPercent or 0.88, 0.05, 1)
+		local highC = st.HealthBarColor or Color3.fromRGB(95, 225, 115)
+		local midC = st.HealthBarMidColor or Color3.fromRGB(255, 255, 0)
+		local lowC = st.HealthBarLowColor or Color3.fromRGB(255, 55, 55)
+		hpFill.BackgroundColor3 = (pct < 0.5) and lowC:Lerp(midC, pct * 2) or midC:Lerp(highC, (pct - 0.5) * 2)
+		hpFill.Size = UDim2.new(1, -2, pct, -2)
+		hpTextLbl.Visible = st.HealthText == true
+		hpTextLbl.TextColor3 = st.HealthTextColor or Color3.new(1, 1, 1)
+		hpTextLbl.Position = UDim2.new(0, st.HealthBar and -9 or -4, 1 - pct, 0)
 		nameLbl.Visible = st.Name
 		nameLbl.Text = st.PlayerName
 		nameLbl.TextColor3 = st.NameColor
@@ -6171,7 +6330,7 @@ function Library:CreateEspPreview()
 	end
 
 	function shell:SyncPositionToMain(mainBasePos)
-		local mSize = Library.MainWindow and Library.MainWindow.Size or Vector2.new(630, 515)
+		local mSize = Library.MainWindow and Library.MainWindow.Size or Vector2.new(638, 632)
 		self._BasePos = Vector2.new(mainBasePos.X + mSize.X + 8, mainBasePos.Y)
 		if not self._Animating then
 			self.Frame.Position = UDim2.fromOffset(self._BasePos.X, self._BasePos.Y)
@@ -6181,6 +6340,14 @@ function Library:CreateEspPreview()
 	shell:RefreshEspOverlay()
 	self.EspPreviewWindow = shell
 	return shell
+end
+
+function Library:RefreshEspPreviewModel()
+	self._EspModelDirty = true
+	if self.EspPreviewWindow and self.EspPreviewWindow.RefreshRigModel then
+		return self.EspPreviewWindow:RefreshRigModel(false)
+	end
+	return false
 end
 
 function Library:UpdateEspPreview(patch)
@@ -6202,6 +6369,9 @@ function Library:SetEspPreviewVisible(state)
 		self.EspPreviewWindow:SyncPositionToMain(self.MainWindow._BasePos)
 	end
 	self.EspPreviewWindow:SetVisible(state)
+	if state and self._EspModelDirty and self.EspPreviewWindow.RefreshRigModel then
+		self.EspPreviewWindow:RefreshRigModel(true)
+	end
 end
 
 function Library:RepositionNotifications()
@@ -6381,19 +6551,76 @@ function Library:Notify(arg1, arg2, arg3)
 		Outer = outer,
 		TitleLabel = titleLbl,
 		BodyLabel = bodyLbl,
+		LineFill = lineFill,
+		_Duration = duration,
+		_ExpireAt = os.clock() + duration,
+		_ManualProgress = false,
+		_ProgressTween = nil,
 		_TargetPos = startPos,
 	}
 
+	local function ParseNotifPercent(str)
+		if type(str) ~= "string" then
+			return nil
+		end
+		local raw = string.match(str, "([%d%.]+)%%")
+		if not raw then
+			return nil
+		end
+		local num = tonumber(raw)
+		if num then
+			return math.clamp(num / 100, 0, 1)
+		end
+		return nil
+	end
+
+	function notif:SetProgress(pct)
+		local v = tonumber(pct)
+		if not v then
+			return
+		end
+		if v > 1 then
+			v = v / 100
+		end
+		v = math.clamp(v, 0, 1)
+		self._ManualProgress = true
+		if self._ProgressTween then
+			pcall(function()
+				self._ProgressTween:Cancel()
+			end)
+			self._ProgressTween = nil
+		end
+		if self.LineFill and self.LineFill.Parent then
+			self.LineFill.Size = UDim2.fromScale(v, 1)
+		end
+	end
+
+	function notif:Extend(extraSeconds)
+		self._ExpireAt = os.clock() + (tonumber(extraSeconds) or self._Duration or 4)
+	end
+
 	function notif:ChangeDescription(newDesc)
+		if not self.Active then
+			return
+		end
 		newDesc = tostring(newDesc or "")
 		if self.BodyLabel and self.BodyLabel.Parent then
 			self.BodyLabel.Text = newDesc
 		end
+		local pct = ParseNotifPercent(newDesc)
+		if pct ~= nil then
+			self:SetProgress(pct)
+			if pct >= 0.999 then
+				self._ExpireAt = math.min(self._ExpireAt or (os.clock() + 0.85), os.clock() + 0.85)
+			elseif (self._ExpireAt or 0) < os.clock() + 2 then
+				self._ExpireAt = os.clock() + math.max(3, self._Duration or 4)
+			end
+		end
 		local newDescBounds = Library:MeasureText(newDesc, Library.ThemeSettings.TextSize, 248)
 		local curTitleBounds = Library:MeasureText(self.TitleLabel and self.TitleLabel.Text or title, Library.ThemeSettings.TextSize, 248)
-		local nw = math.clamp(math.max(newDescBounds.X + 24, curTitleBounds.X + 42), 196, 300)
+		local nw = math.clamp(math.max(self.Width, newDescBounds.X + 24, curTitleBounds.X + 42), 196, 300)
 		local nh = math.max(48, math.ceil(newDescBounds.Y) + 34)
-		if math.abs(nw - self.Width) > 2 or math.abs(nh - self.Height) > 2 then
+		if nw ~= self.Width or math.abs(nh - self.Height) > 2 then
 			self.Width = nw
 			self.Height = nh
 			if self.Outer and self.Outer.Parent then
@@ -6401,6 +6628,18 @@ function Library:Notify(arg1, arg2, arg3)
 			end
 			Library:RepositionNotifications()
 		end
+	end
+
+	function notif:ChangeText(newDesc)
+		self:ChangeDescription(newDesc)
+	end
+
+	function notif:UpdateDescription(newDesc)
+		self:ChangeDescription(newDesc)
+	end
+
+	function notif:SetDescription(newDesc)
+		self:ChangeDescription(newDesc)
 	end
 
 	function notif:ChangeTitle(newTitle)
@@ -6495,15 +6734,46 @@ function Library:Notify(arg1, arg2, arg3)
 		end
 	end)
 
-	self:Tween(lineFill, TweenInfo.new(duration, Enum.EasingStyle.Linear), {
-		Size = UDim2.fromScale(0, 1),
-	})
+	local initPct = ParseNotifPercent(desc)
+	if initPct ~= nil then
+		notif._ManualProgress = true
+		lineFill.Size = UDim2.fromScale(initPct, 1)
+	else
+		notif._ProgressTween = self:Tween(lineFill, TweenInfo.new(duration, Enum.EasingStyle.Linear), {
+			Size = UDim2.fromScale(0, 1),
+		})
+	end
 
-	task.delay(duration, function()
-		notif:Dismiss()
+	task.spawn(function()
+		while notif.Active and os.clock() < notif._ExpireAt do
+			task.wait(0.1)
+		end
+		if notif.Active then
+			notif:Dismiss()
+		end
 	end)
 
 	return notif
+end
+
+function Library:UpdateNotification(notifObj, newDesc, newTitle, pct)
+	local target = notifObj
+	if not target and #self.Notifications > 0 then
+		target = self.Notifications[#self.Notifications]
+	end
+	if not target then
+		return nil
+	end
+	if newTitle ~= nil and target.ChangeTitle then
+		target:ChangeTitle(newTitle)
+	end
+	if newDesc ~= nil and target.ChangeDescription then
+		target:ChangeDescription(newDesc)
+	end
+	if pct ~= nil and target.SetProgress then
+		target:SetProgress(pct)
+	end
+	return target
 end
 
 function Library:SetDeckVisible(state)
@@ -9039,7 +9309,7 @@ function Library:Window(opts)
 		self.CloudApiUrl = opts.CloudApiUrl
 	end
 
-	local winSize = Vector2.new(650, 525)
+	local winSize = Vector2.new(638, 632)
 	if typeof(opts.Size) == "Vector2" then
 		winSize = opts.Size
 	elseif typeof(opts.Size) == "UDim2" then
@@ -9166,6 +9436,7 @@ function Library:StartLoop()
 	local beamX = nil
 	local shineCooldown = 0
 	local rainbowHue = 0
+	local visibleLines = {}
 
 	self:AddConnection(RunService.RenderStepped, function(dt)
 		if self.Unloaded then
@@ -9207,7 +9478,7 @@ function Library:StartLoop()
 
 		if self.ThemeSettings.AccentShine then
 			local minX, maxX = math.huge, -math.huge
-			local visibleLines = {}
+			table.clear(visibleLines)
 			for _, line in ipairs(self.AccentLines) do
 				if line.Bar and line.Bar.Parent and line.Gradient and line.Gradient.Parent and IsLineVisible(line.Bar) then
 					local x0 = line.Bar.AbsolutePosition.X
@@ -9327,6 +9598,31 @@ function Library:StartLoop()
 				parts.Label.TextTransparency = 1 - a
 				local glowBase = self.ThemeSettings.GlowEnabled and math.clamp(1 - (self.ThemeSettings.GlowAmount * 0.55), 0.72, 0.94) or 1
 				parts.Glow.ImageTransparency = 1 - (1 - glowBase) * a
+			end
+		end
+
+		local espWin = self.EspPreviewWindow
+		if espWin and espWin.IsOpen then
+			local st = self.EspPreviewState
+			if st.HealthBar or st.HealthText then
+				local pct = 0.12 + 0.88 * ((math.sin(t * 1.45 - 0.6) + 1) * 0.5)
+				local highC = st.HealthBarColor or Color3.fromRGB(95, 225, 115)
+				local midC = st.HealthBarMidColor or Color3.fromRGB(255, 255, 0)
+				local lowC = st.HealthBarLowColor or Color3.fromRGB(255, 55, 55)
+				local barC = (pct < 0.5) and lowC:Lerp(midC, pct * 2) or midC:Lerp(highC, (pct - 0.5) * 2)
+				if st.HealthBar and espWin._HpFill then
+					espWin._HpFill.Size = UDim2.new(1, -2, pct, -2)
+					espWin._HpFill.BackgroundColor3 = barC
+				end
+				if st.HealthText and espWin._HpTextLbl then
+					espWin._HpTextLbl.Position = UDim2.new(0, st.HealthBar and -9 or -4, 1 - pct, 0)
+					espWin._HpTextLbl.TextColor3 = st.HealthTextColor or Color3.new(1, 1, 1)
+					local hpInt = math.floor(pct * 100 + 0.5)
+					if espWin._LastHpInt ~= hpInt then
+						espWin._LastHpInt = hpInt
+						espWin._HpTextLbl.Text = tostring(hpInt)
+					end
+				end
 			end
 		end
 
