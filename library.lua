@@ -1,4 +1,4 @@
---18
+--19
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
@@ -6842,37 +6842,55 @@ function Library:CreateEspPreview()
 		end
 		local joints = {}
 		for _, desc in ipairs(model:GetDescendants()) do
-			if desc:IsA("Motor6D") or desc:IsA("Weld") then
+			if desc:IsA("JointInstance") then
 				if desc:IsA("Motor6D") then
 					desc.Transform = CFrame.identity
 				end
 				if desc.Part0 and desc.Part1 then
-					table.insert(joints, desc)
+					table.insert(joints, { desc.Part0, desc.Part1, desc.C0 * desc.C1:Inverse() })
 				end
+			elseif desc:IsA("WeldConstraint") and desc.Part0 and desc.Part1 then
+				-- no C0/C1: record the offset now, before anything is re-posed
+				table.insert(joints, { desc.Part0, desc.Part1, desc.Part0.CFrame:ToObjectSpace(desc.Part1.CFrame) })
 			end
 		end
-		if hrp and #joints > 0 then
+		if hrp then
 			local placed = { [hrp] = true }
-			for _ = 1, 8 do
-				local progressed = false
-				for _, j in ipairs(joints) do
-					local p0, p1 = j.Part0, j.Part1
-					if placed[p0] and not placed[p1] and not p1:FindFirstAncestorOfClass("Accessory") then
-						p1.CFrame = p0.CFrame * j.C0 * j.C1:Inverse()
-						placed[p1] = true
-						progressed = true
+			local function solve()
+				local progressed = true
+				while progressed do
+					progressed = false
+					for _, j in ipairs(joints) do
+						local p0, p1, offset = j[1], j[2], j[3]
+						if placed[p0] and not placed[p1] then
+							p1.CFrame = p0.CFrame * offset
+							placed[p1] = true
+							progressed = true
+						elseif placed[p1] and not placed[p0] then
+							p0.CFrame = p1.CFrame * offset:Inverse()
+							placed[p0] = true
+							progressed = true
+						end
 					end
 				end
-				if not progressed then
-					break
+			end
+			solve()
+			-- accessories with no joint at all: snap by matching attachment names
+			for _, acc in ipairs(model:GetChildren()) do
+				local handle = acc:IsA("Accessory") and acc:FindFirstChild("Handle")
+				local att = handle and not placed[handle] and handle:FindFirstChildOfClass("Attachment")
+				if att then
+					for _, limb in ipairs(model:GetChildren()) do
+						local target = limb:IsA("BasePart") and placed[limb] and limb:FindFirstChild(att.Name)
+						if target and target:IsA("Attachment") then
+							handle.CFrame = limb.CFrame * target.CFrame * att.CFrame:Inverse()
+							placed[handle] = true
+							break
+						end
+					end
 				end
 			end
-			for _, j in ipairs(joints) do
-				local p0, p1 = j.Part0, j.Part1
-				if p1 and p1:FindFirstAncestorOfClass("Accessory") and placed[p0] then
-					p1.CFrame = p0.CFrame * j.C0 * j.C1:Inverse()
-				end
-			end
+			solve()
 		end
 		for _, desc in ipairs(model:GetDescendants()) do
 			if desc:IsA("BasePart") then
@@ -9154,6 +9172,38 @@ function Library:LayoutBackground(t)
 	img.Rotation = rot
 end
 
+-- chain = { outermost frame, ..., content frame }. Each frame but the last is a solid
+-- slab used as a 1px border; when see-through, a stroke on its child draws that line instead.
+function Library:SetBoxSeeThrough(shell, content, depth, on)
+	local child = content
+	for _ = 1, depth do
+		local border = child.Parent
+		if not border then
+			return
+		end
+		local stroke = child:FindFirstChild("SeeThroughStroke")
+		if on and not stroke then
+			stroke = Instance.new("UIStroke")
+			stroke.Name = "SeeThroughStroke"
+			stroke.Thickness = 1
+			stroke.LineJoinMode = Enum.LineJoinMode.Miter
+			stroke.Color = border.BackgroundColor3
+			stroke.Transparency = 0
+			local source = border
+			source:GetPropertyChangedSignal("BackgroundColor3"):Connect(function()
+				stroke.Color = source.BackgroundColor3
+			end)
+			stroke.Parent = child
+			self:RegisterFade(shell, stroke, "bg")
+		end
+		if stroke then
+			self:SetFadeBase(shell, stroke, "Transparency", on and 0 or 1)
+			self:SetFadeBase(shell, border, "BackgroundTransparency", on and 1 or 0)
+		end
+		child = border
+	end
+end
+
 function Library:ApplyBackground(reloadImage)
 	local S = self.ThemeSettings
 	local hasImage = tostring(S.BgSource or "") ~= ""
@@ -9179,6 +9229,7 @@ function Library:ApplyBackground(reloadImage)
 			end
 			if tgt then
 				self:SetFadeBase(tgt.Shell, f, "BackgroundTransparency", ctrlT)
+				self:SetBoxSeeThrough(tgt.Shell, f, 2, ctrlT > 0)
 			end
 		end
 	end
@@ -9190,9 +9241,11 @@ function Library:ApplyBackground(reloadImage)
 			t.Image.ImageColor3 = S.BgTint or Color3.new(1, 1, 1)
 			if t.PagesFill and t.PagesFill.Parent then
 				self:SetFadeBase(t.Shell, t.PagesFill, "BackgroundTransparency", panelT)
+				self:SetBoxSeeThrough(t.Shell, t.PagesFill, 2, panelT > 0)
 			end
 			if t.TabBar and t.TabBar.Parent then
 				self:SetFadeBase(t.Shell, t.TabBar, "BackgroundTransparency", panelT)
+				self:SetBoxSeeThrough(t.Shell, t.TabBar, 3, panelT > 0)
 			end
 			self:LayoutBackground(t)
 		end
@@ -9666,26 +9719,26 @@ function Library:CreateThemeWindow()
 		end,
 	})
 	bgCtl.panel = bgDep:Slider({
-		Name = "panel opacity (ui)",
+		Name = "panel see-through",
 		Min = 0,
 		Max = 100,
-		Default = S.BgPanelOpacity * 100,
+		Default = (1 - S.BgPanelOpacity) * 100,
 		Decimals = 0,
 		Suffix = "%",
 		Callback = function(v)
-			S.BgPanelOpacity = v / 100
+			S.BgPanelOpacity = 1 - v / 100
 			self:ApplyBackground()
 		end,
 	})
 	bgCtl.control = bgDep:Slider({
-		Name = "control opacity (ui)",
+		Name = "control see-through",
 		Min = 0,
 		Max = 100,
-		Default = S.BgControlOpacity * 100,
+		Default = (1 - S.BgControlOpacity) * 100,
 		Decimals = 0,
 		Suffix = "%",
 		Callback = function(v)
-			S.BgControlOpacity = v / 100
+			S.BgControlOpacity = 1 - v / 100
 			self:ApplyBackground()
 		end,
 	})
@@ -9705,8 +9758,8 @@ function Library:CreateThemeWindow()
 				bgCtl.rot:Set(0, true)
 				bgCtl.tint:Set(Color3.new(1, 1, 1), nil, true)
 				bgCtl.darken:Set(10, true)
-				bgCtl.panel:Set(30, true)
-				bgCtl.control:Set(65, true)
+				bgCtl.panel:Set(70, true)
+				bgCtl.control:Set(35, true)
 			end)
 			self:ApplyBackground(true)
 		end,
@@ -11140,7 +11193,7 @@ function Library:CreateKeybindList()
 		Name = "KeybindListWindow",
 		Title = "keybinds",
 		Size = Vector2.new(width, 72),
-		Position = Vector2.new(16, math.max(120, GuiInset + 120)),
+		Position = Vector2.new(0, 0), -- placed by refreshList
 		DefaultOpen = self.ThemeSettings.KeybindListVisible,
 		ZIndex = 15,
 	})
@@ -11229,6 +11282,16 @@ function Library:CreateKeybindList()
 		local newH = count * 17 + 55
 		shell.Size = Vector2.new(width, newH)
 		shell.Frame.Size = UDim2.fromOffset(width, newH)
+		if not shell._Dragged then
+			local vp = self:GetViewportSize()
+			-- 110px up from the bottom leaves room for bottom notifications
+			local pos = Vector2.new(math.floor((vp.X - width) * 0.5), math.floor(vp.Y - 110 - newH))
+			shell._BasePos = pos
+			shell.Frame.Position = UDim2.fromOffset(pos.X, pos.Y)
+		end
+	end
+	shell.OnMoved = function()
+		shell._Dragged = true
 	end
 
 	function self.RefreshKeybindList()
