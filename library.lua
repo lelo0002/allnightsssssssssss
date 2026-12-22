@@ -1,4 +1,4 @@
---30
+--31
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
@@ -8204,6 +8204,17 @@ function Library:SetEspPreviewVisible(state)
 	if state and self._EspModelDirty and self.EspPreviewWindow.RefreshRigModel then
 		self.EspPreviewWindow:RefreshRigModel(true)
 	end
+	if state then
+		task.defer(function()
+			local win = self.EspPreviewWindow
+			if win and win.IsOpen then
+				if type(self.OnEspPreviewShown) == "function" then
+					pcall(self.OnEspPreviewShown)
+				end
+				win:RefreshEspOverlay()
+			end
+		end)
+	end
 end
 
 function Library:_NotifyMetrics(title, desc, minW)
@@ -8912,10 +8923,9 @@ function Library:CreateDeck()
 				if not self.EspPreviewWindow then
 					self:CreateEspPreview()
 				end
-				if not self.EspPreviewWindow.IsOpen and self.MainWindow then
-					self.EspPreviewWindow:SyncPositionToMain(self.MainWindow._BasePos)
-				end
-				self.EspPreviewWindow:Toggle()
+				local want = not self.EspPreviewWindow.IsOpen
+				self._EspPinned = want
+				self:SetEspPreviewVisible(want)
 			elseif def.Id == "theme" then
 				if not self.ThemeWindow then
 					self:CreateThemeWindow()
@@ -12770,10 +12780,11 @@ function Library:Window(opts)
 		Columns = 2,
 		OnTabChanged = function(tab)
 			local isVisuals = tab.EspPreview == true or (string.lower(tab.Name) == "visuals")
+			local keep = isVisuals or self._EspPinned == true
 			if self.MainWindow and self.MainWindow.IsOpen then
-				self:SetEspPreviewVisible(isVisuals)
+				self:SetEspPreviewVisible(keep)
 			else
-				self._ReopenEspOnMain = isVisuals
+				self._ReopenEspOnMain = keep
 			end
 		end,
 	})
