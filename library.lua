@@ -1,4 +1,4 @@
---34
+--35
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
@@ -1629,6 +1629,14 @@ function Library:InitRoot()
 		BorderSizePixel = 0,
 		ZIndex = 1,
 		Visible = false,
+	}, gui)
+
+	self.HudLayer = self:Create("Frame", {
+		Name = "HudLayer",
+		Size = UDim2.fromScale(1, 1),
+		BackgroundTransparency = 1,
+		BorderSizePixel = 0,
+		ZIndex = 5,
 	}, gui)
 
 	self.WindowLayer = self:Create("Frame", {
@@ -8231,7 +8239,115 @@ function Library:SetEspPreviewVisible(state)
 	end
 end
 
-function Library:_NotifyMetrics(title, desc, minW)
+function Library:_PreparePreviewClone(sourceModel)
+	if typeof(sourceModel) ~= "Instance" or not sourceModel:IsA("Model") then
+		return nil, 8
+	end
+	local savedArch = {}
+	local function setArch(inst)
+		savedArch[inst] = inst.Archivable
+		inst.Archivable = true
+		for _, ch in ipairs(inst:GetChildren()) do
+			setArch(ch)
+		end
+	end
+	pcall(setArch, sourceModel)
+	local okClone, clone = pcall(sourceModel.Clone, sourceModel)
+	for inst, prev in pairs(savedArch) do
+		pcall(function() inst.Archivable = prev end)
+	end
+	if not okClone or not clone then
+		return nil, 8
+	end
+	for _, desc in ipairs(clone:GetDescendants()) do
+		if desc:IsA("Humanoid") then
+			desc.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
+			desc.HealthDisplayType = Enum.HumanoidHealthDisplayType.AlwaysOff
+		elseif desc:IsA("Script") or desc:IsA("LocalScript") or desc:IsA("ModuleScript")
+			or desc:IsA("Sound") or desc:IsA("ParticleEmitter") or desc:IsA("Trail")
+			or desc:IsA("Beam") or desc:IsA("BillboardGui") or desc:IsA("SurfaceGui")
+			or desc:IsA("Highlight") or desc:IsA("ForceField") or desc:IsA("Animator")
+			or desc:IsA("JointInstance") or desc:IsA("WeldConstraint") then
+			desc:Destroy()
+		end
+	end
+	local minX, minY, minZ = math.huge, math.huge, math.huge
+	local maxX, maxY, maxZ = -math.huge, -math.huge, -math.huge
+	local fallbackMin, fallbackMax
+	local visCount = 0
+	local parts = {}
+	for _, desc in ipairs(clone:GetDescendants()) do
+		if desc:IsA("BasePart") then
+			desc.Anchored = true
+			desc.CanCollide = false
+			desc.CanTouch = false
+			desc.CanQuery = false
+			desc.CastShadow = false
+			parts[#parts + 1] = desc
+			local ln = string.lower(desc.Name)
+			local isUtil = (desc.Name == "HumanoidRootPart") or (string.find(ln, "hitbox", 1, true) ~= nil) or (string.find(ln, "collider", 1, true) ~= nil) or (string.find(ln, "kickbox", 1, true) ~= nil)
+			if not isUtil then
+				local p = desc.Position
+				local hs = desc.Size * 0.5
+				if desc.Transparency < 0.98 then
+					visCount += 1
+					if p.X - hs.X < minX then minX = p.X - hs.X end
+					if p.Y - hs.Y < minY then minY = p.Y - hs.Y end
+					if p.Z - hs.Z < minZ then minZ = p.Z - hs.Z end
+					if p.X + hs.X > maxX then maxX = p.X + hs.X end
+					if p.Y + hs.Y > maxY then maxY = p.Y + hs.Y end
+					if p.Z + hs.Z > maxZ then maxZ = p.Z + hs.Z end
+				elseif not fallbackMin then
+					fallbackMin = p - hs
+					fallbackMax = p + hs
+				else
+					fallbackMin = Vector3.new(math.min(fallbackMin.X, p.X - hs.X), math.min(fallbackMin.Y, p.Y - hs.Y), math.min(fallbackMin.Z, p.Z - hs.Z))
+					fallbackMax = Vector3.new(math.max(fallbackMax.X, p.X + hs.X), math.max(fallbackMax.Y, p.Y + hs.Y), math.max(fallbackMax.Z, p.Z + hs.Z))
+				end
+			end
+		end
+	end
+	if visCount == 0 then
+		if fallbackMin then
+			minX, minY, minZ = fallbackMin.X, fallbackMin.Y, fallbackMin.Z
+			maxX, maxY, maxZ = fallbackMax.X, fallbackMax.Y, fallbackMax.Z
+		else
+			clone:Destroy()
+			return nil, 8
+		end
+	end
+	local center = Vector3.new((minX + maxX) * 0.5, (minY + maxY) * 0.5, (minZ + maxZ) * 0.5)
+	for i = 1, #parts do
+		local p = parts[i]
+		p.CFrame = p.CFrame - center
+	end
+	local ex, ey, ez = maxX - minX, maxY - minY, maxZ - minZ
+	local rXZ = math.sqrt(ex * ex + ez * ez) * 0.5
+	local boundR = math.max(rXZ, ey * 0.5, 1.25)
+	local dist = (boundR / math.tan(math.rad(42) * 0.5)) * 1.15
+	return clone, dist
+end
+
+function Library:MountPreviewModel(worldModel, cam, sourceModel)
+	if not worldModel or not cam then
+		return nil, 8
+	end
+	for _, ch in ipairs(worldModel:GetChildren()) do
+		ch:Destroy()
+	end
+	local clone, dist = self:_PreparePreviewClone(sourceModel)
+	if not clone then
+		return nil, 8
+	end
+	clone.Parent = worldModel
+	local pitch, yaw = 0.24, 0.65
+	local cosP = math.cos(pitch)
+	local dir = Vector3.new(math.sin(yaw) * cosP, math.sin(pitch), math.cos(yaw) * cosP)
+	cam.CFrame = CFrame.lookAt(dir * dist, Vector3.zero)
+	return clone, dist
+end
+
+function Library:_NotifyMetrics(title, desc, minW, extraW, minH)
 	local ts = self.ThemeSettings.TextSize
 	local maxTextW = 210
 	local hasDesc = desc ~= nil and desc ~= ""
@@ -8251,8 +8367,10 @@ function Library:_NotifyMetrics(title, desc, minW)
 		end
 		tw = hi
 	end
-	local width = math.clamp(math.max(tw + 16, math.ceil(titleBounds.X) + 34), math.max(110, minW or 0), 250)
-	local height = hasDesc and (dh + 27) or 23
+	local padRight = extraW or 0
+	local maxTotalW = 250 + padRight
+	local width = math.clamp(math.max(tw + 16 + padRight, math.ceil(titleBounds.X) + 34 + padRight), math.max(110, minW or 0), maxTotalW)
+	local height = math.max(hasDesc and (dh + 27) or 23, minH or 0)
 	return width, height
 end
 
@@ -8325,7 +8443,13 @@ function Library:Notify(arg1, arg2, arg3)
 		side = "bottom"
 	end
 
-	local width, height = self:_NotifyMetrics(title, desc)
+	local modelClone, modelDist
+	if opts.Model then
+		modelClone, modelDist = self:_PreparePreviewClone(opts.Model)
+	end
+	local vpSize = modelClone and 58 or 0
+	local vpReserve = modelClone and (vpSize + 8) or 0
+	local width, height = self:_NotifyMetrics(title, desc, modelClone and 236 or nil, vpReserve, modelClone and (vpSize + 12) or nil)
 
 	local vp = self:GetViewportSize()
 	local startPos
@@ -8382,9 +8506,10 @@ function Library:Notify(arg1, arg2, arg3)
 
 	local titleLbl = self:Create("TextLabel", {
 		Position = UDim2.fromOffset(21, 3),
-		Size = UDim2.new(1, -27, 0, 13),
+		Size = UDim2.new(1, -(27 + vpReserve), 0, 13),
 		BackgroundTransparency = 1,
 		Text = title,
+		TextTruncate = Enum.TextTruncate.AtEnd,
 		TextXAlignment = Enum.TextXAlignment.Left,
 		TextYAlignment = Enum.TextYAlignment.Center,
 		TextSize = self.ThemeSettings.TextSize,
@@ -8395,7 +8520,7 @@ function Library:Notify(arg1, arg2, arg3)
 
 	local lineBg = self:Create("Frame", {
 		Position = UDim2.fromOffset(6, 18),
-		Size = UDim2.new(1, -12, 0, 2),
+		Size = UDim2.new(1, -(12 + vpReserve), 0, 2),
 		BorderSizePixel = 0,
 		ZIndex = 73,
 	}, fill)
@@ -8414,7 +8539,7 @@ function Library:Notify(arg1, arg2, arg3)
 
 	local bodyLbl = self:Create("TextLabel", {
 		Position = UDim2.fromOffset(8, 23),
-		Size = UDim2.new(1, -16, 1, -26),
+		Size = UDim2.new(1, -(16 + vpReserve), 1, -26),
 		BackgroundTransparency = 1,
 		Text = desc,
 		TextWrapped = true,
@@ -8425,6 +8550,34 @@ function Library:Notify(arg1, arg2, arg3)
 	}, fill)
 	self:RegisterTheme(bodyLbl, "TextColor3", "active text")
 	self:RegisterFontTarget(bodyLbl)
+
+	local vpOuter, vpInner, vpFill, vpFrame, spinCam
+	if modelClone then
+		vpOuter, vpInner, vpFill = self:CreateBox(fill, {
+			Name = "NotifModelWell",
+			AnchorPoint = Vector2.new(1, 0.5),
+			Position = UDim2.new(1, -5, 0.5, 1),
+			Size = UDim2.fromOffset(vpSize, vpSize),
+			TopKey = "well top",
+			BottomKey = "well bottom",
+			ZIndex = 73,
+		})
+		vpFrame = self:Create("ViewportFrame", {
+			Name = "NotifViewport",
+			Size = UDim2.fromScale(1, 1),
+			BackgroundTransparency = 1,
+			Ambient = Color3.fromRGB(205, 210, 220),
+			LightColor = Color3.fromRGB(255, 255, 255),
+			LightDirection = Vector3.new(-0.4, -0.8, -0.5),
+			ZIndex = 74,
+		}, vpFill)
+		local wm = self:Create("WorldModel", {}, vpFrame)
+		spinCam = self:Create("Camera", { FieldOfView = 42 }, vpFrame)
+		vpFrame.CurrentCamera = spinCam
+		modelClone.Parent = wm
+		local cosP = math.cos(0.24)
+		spinCam.CFrame = CFrame.lookAt(Vector3.new(math.sin(0.65) * cosP, math.sin(0.24), math.cos(0.65) * cosP) * modelDist, Vector3.zero)
+	end
 
 	local closeBtn = self:Create("TextButton", {
 		Size = UDim2.fromScale(1, 1),
@@ -8447,6 +8600,12 @@ function Library:Notify(arg1, arg2, arg3)
 		_ManualProgress = false,
 		_ProgressTween = nil,
 		_TargetPos = startPos,
+		_VpReserve = vpReserve,
+		_VpMinH = modelClone and (vpSize + 12) or nil,
+		_SpinCam = spinCam,
+		_SpinDist = modelDist,
+		_SpinYaw = 0.65,
+		_SpinPitch = 0.24,
 	}
 
 	local function ParseNotifPercent(str)
@@ -8506,7 +8665,7 @@ function Library:Notify(arg1, arg2, arg3)
 				self._ExpireAt = os.clock() + math.max(3, self._Duration or 4)
 			end
 		end
-		local nw, nh = Library:_NotifyMetrics(self.TitleLabel and self.TitleLabel.Text or title, newDesc, self.Width)
+		local nw, nh = Library:_NotifyMetrics(self.TitleLabel and self.TitleLabel.Text or title, newDesc, self.Width, self._VpReserve, self._VpMinH)
 		if nw ~= self.Width or math.abs(nh - self.Height) > 2 then
 			self.Width = nw
 			self.Height = nh
@@ -8548,6 +8707,12 @@ function Library:Notify(arg1, arg2, arg3)
 		{ Obj = lineFill, Prop = "BackgroundTransparency", Base = 0 },
 		{ Obj = bodyLbl, Prop = "TextTransparency", Base = 0 },
 	}
+	if vpOuter then
+		table.insert(fadeTargets, { Obj = vpOuter, Prop = "BackgroundTransparency", Base = 0 })
+		table.insert(fadeTargets, { Obj = vpInner, Prop = "BackgroundTransparency", Base = 0 })
+		table.insert(fadeTargets, { Obj = vpFill, Prop = "BackgroundTransparency", Base = 0 })
+		table.insert(fadeTargets, { Obj = vpFrame, Prop = "ImageTransparency", Base = 0 })
+	end
 
 	closeBtn.MouseButton1Click:Connect(function()
 		notif:Dismiss()
@@ -13279,6 +13444,16 @@ function Library:StartLoop()
 						espWin._HpTextLbl.Text = tostring(hpInt)
 					end
 				end
+			end
+		end
+
+		for _, notif in ipairs(self.Notifications) do
+			if notif.Active and notif._SpinCam and notif._SpinCam.Parent then
+				notif._SpinYaw = (notif._SpinYaw or 0.65) + dt * 1.55
+				local pitch = notif._SpinPitch or 0.24
+				local cosP = math.cos(pitch)
+				local dir = Vector3.new(math.sin(notif._SpinYaw) * cosP, math.sin(pitch), math.cos(notif._SpinYaw) * cosP)
+				notif._SpinCam.CFrame = CFrame.lookAt(dir * (notif._SpinDist or 8), Vector3.zero)
 			end
 		end
 
