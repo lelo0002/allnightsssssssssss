@@ -1,4 +1,4 @@
---32
+--33
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
@@ -13135,7 +13135,7 @@ function Library:StartLoop()
 			if self.ThemeSettings.BackdropDim and mainAlpha > 0.01 then
 				self.BackdropDimFrame.Visible = true
 				self.BackdropDimFrame.BackgroundTransparency = 1 - (self.ThemeSettings.DimOpacity * mainAlpha)
-			else
+			elseif self.BackdropDimFrame.Visible then
 				self.BackdropDimFrame.Visible = false
 			end
 		end
@@ -13149,7 +13149,7 @@ function Library:StartLoop()
 			end
 			self._BlurEffect.Enabled = true
 			self._BlurEffect.Size = self.ThemeSettings.BlurSize * mainAlpha
-		elseif self._BlurEffect then
+		elseif self._BlurEffect and self._BlurEffect.Enabled then
 			self._BlurEffect.Size = 0
 			self._BlurEffect.Enabled = false
 		end
