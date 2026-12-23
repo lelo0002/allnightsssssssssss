@@ -1,4 +1,4 @@
---31
+--32
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
@@ -6213,7 +6213,11 @@ function Library:AttachSectionMethods(section, shell)
 					break
 				end
 			end
+			local wasVisible = depOuter.Visible
 			depOuter.Visible = show
+			if show and not wasVisible then
+				Library:SyncContainerFades(shell, depOuter)
+			end
 			Library:QueueDepRailRefresh()
 		end
 
