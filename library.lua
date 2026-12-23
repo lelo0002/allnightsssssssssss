@@ -1,4 +1,4 @@
---33
+--34
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
@@ -2073,6 +2073,11 @@ local StepWindowAnimation = LPH_NO_VIRTUALIZE(function(self, dt)
 	local finished = (self.IsOpen and p >= 1) or (not self.IsOpen and p <= 0)
 	if finished then
 		local finalList = self._AnimList
+		if self._FadeDirty then
+			self._FadeDirty = nil
+			local full = Library:CollectVisibleFades(self)
+			finalList = (not self.IsOpen) and finalList or full
+		end
 		if self.IsOpen and p >= 1 then
 			finalList = finalList or Library:CollectVisibleFades(self)
 		end
@@ -8160,6 +8165,11 @@ function Library:CreateEspPreview()
 				adornFolder.Parent = nil
 			end
 			viewport.ImageColor3 = Color3.new(1, 1, 1)
+		end
+
+		Library:SyncContainerFades(self, overlay)
+		if self._Animating then
+			self._FadeDirty = true
 		end
 
 		updateSkeletonProjection()
