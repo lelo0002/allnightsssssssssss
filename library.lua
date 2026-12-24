@@ -1,4 +1,4 @@
---44
+--45
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
@@ -7589,6 +7589,7 @@ function Library:CreateEspPreview()
 			end
 		end,
 	})
+	self:AttachBackground(shell)
 
 	local secOuter = self:Create("Frame", {
 		Name = "Section_player",
@@ -10539,19 +10540,47 @@ function Library:AttachBackground(shell, tabView)
 	self:RegisterFade(shell, img, "bg")
 	self:RegisterFade(shell, dim, "bg")
 
+	local src = self.ThemeSettings.BgSource
+	local cached = self._BgResolvedSrc == src and self._BgResolvedAsset or nil
+	if cached then
+		img.Image = cached
+	end
+
 	local target = {
 		Shell = shell,
 		Holder = holder,
 		Image = img,
 		Dim = dim,
-		PagesFill = tabView and tabView.PagesFill,
+		PagesFill = (tabView and tabView.PagesFill) or (shell and shell.WellFill),
 		TabBar = tabView and tabView.TabBar,
 	}
 	table.insert(self._BgTargets, target)
-	holder:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
-		self:LayoutBackground(target)
+	local function refreshLayout()
+		if holder.Parent then
+			self:LayoutBackground(target)
+		end
+	end
+	holder:GetPropertyChangedSignal("AbsoluteSize"):Connect(refreshLayout)
+	holder:GetPropertyChangedSignal("Visible"):Connect(function()
+		if holder.Visible then
+			refreshLayout()
+			task.defer(refreshLayout)
+		end
 	end)
-	self:ApplyBackground(true)
+	if shell.Frame then
+		shell.Frame:GetPropertyChangedSignal("Visible"):Connect(function()
+			if shell.Frame.Visible then
+				refreshLayout()
+				task.defer(refreshLayout)
+			end
+		end)
+	end
+	self:ApplyBackground(not cached, true)
+	task.defer(function()
+		if holder.Parent then
+			self:ApplyBackground(false)
+		end
+	end)
 end
 
 function Library:LayoutBackground(t)
@@ -10624,7 +10653,7 @@ function Library:SetBoxSeeThrough(shell, content, depth, on)
 	end
 end
 
-function Library:ApplyBackground(reloadImage)
+function Library:ApplyBackground(reloadImage, silentLoad)
 	local S = self.ThemeSettings
 	local hasImage = tostring(S.BgSource or "") ~= ""
 	local on = S.BgEnabled ~= false and hasImage
@@ -10671,19 +10700,26 @@ function Library:ApplyBackground(reloadImage)
 		end
 	end
 	if reloadImage and on then
-		self:LoadBackgroundImage()
+		self:LoadBackgroundImage(silentLoad)
 	end
 end
 
 function Library:LoadBackgroundImage(silent)
+	local src = self.ThemeSettings.BgSource
+	if src ~= self._BgResolvedSrc then
+		self._BgResolvedSrc = nil
+		self._BgResolvedAsset = nil
+	end
 	local token = (self._BgLoadToken or 0) + 1
 	self._BgLoadToken = token
 	task.spawn(function()
-		local asset, err = self:ResolveBgAsset(self.ThemeSettings.BgSource)
+		local asset, err = self:ResolveBgAsset(src)
 		if token ~= self._BgLoadToken then
 			return
 		end
 		if not asset and not err then
+			self._BgResolvedSrc = nil
+			self._BgResolvedAsset = nil
 			for _, t in ipairs(self._BgTargets or {}) do
 				if t.Image and t.Image.Parent then
 					t.Image.Image = ""
@@ -10692,14 +10728,19 @@ function Library:LoadBackgroundImage(silent)
 			return
 		end
 		if not asset then
+			self._BgResolvedSrc = nil
+			self._BgResolvedAsset = nil
 			if not silent then
 				self:Notify({ Title = self.Name, Description = "background: " .. tostring(err or "failed"), Duration = 3 })
 			end
 			return
 		end
+		self._BgResolvedSrc = src
+		self._BgResolvedAsset = asset
 		for _, t in ipairs(self._BgTargets or {}) do
 			if t.Image and t.Image.Parent then
 				t.Image.Image = asset
+				self:LayoutBackground(t)
 			end
 		end
 	end)
@@ -11526,6 +11567,7 @@ function Library:CreateConfigWindow()
 	})
 
 	local tabView = self:CreateTabView(shell.Content, shell, { Columns = 1 })
+	self:AttachBackground(shell, tabView)
 	local cfgTab = tabView:AddTab("profiles")
 	local sec = cfgTab:Section({ Name = "Configuration" })
 
@@ -12305,6 +12347,7 @@ function Library:CreatePlayersWindow()
 	})
 
 	local tabView = self:CreateTabView(shell.Content, shell, { Columns = 1 })
+	self:AttachBackground(shell, tabView)
 	local pTab = tabView:AddTab("player list")
 	local sec = pTab:Section({ Name = "Players" })
 
@@ -12326,6 +12369,7 @@ function Library:CreatePlayersWindow()
 	local _, _, listFill = self:CreateBox(sec.Content, {
 		Name = "PlayersScrollBox",
 		Size = UDim2.new(1, 0, 0, 174),
+		Control = true,
 		TopKey = "child top",
 		BottomKey = "child bottom",
 		LayoutOrder = sec:NextOrder(),
@@ -13418,6 +13462,7 @@ function Library:CreateCloudWindow()
 	})
 
 	local tabView = self:CreateTabView(shell.Content, shell, { Columns = 1 })
+	self:AttachBackground(shell, tabView)
 	local cloudTab = tabView:AddTab("cloud configs")
 	local sec = cloudTab:Section({ Name = "Cloud" })
 
@@ -13450,6 +13495,7 @@ function Library:CreateCloudWindow()
 	local _, _, listFill = self:CreateBox(sec.Content, {
 		Name = "CloudListFrame",
 		Size = UDim2.new(1, 0, 0, 208),
+		Control = true,
 		TopKey = "child top",
 		BottomKey = "child bottom",
 		LayoutOrder = sec:NextOrder(),
