@@ -1,4 +1,4 @@
---39
+--40
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
@@ -6955,7 +6955,7 @@ function Library:CreateTabView(parent, shell, opts)
 				return f
 			end
 
-			makeEdge(Vector2.new(0, 0), UDim2.new(0, 0, 0, 0), UDim2.new(1, 0, 0, 1), "outer border", 5)
+			local topEdge = makeEdge(Vector2.new(0, 0), UDim2.new(0, 0, 0, 0), UDim2.new(1, 0, 0, 1), "outer border", 5)
 			local topAccentBar = Library:Create("Frame", {
 				Name = "TopAccent",
 				Position = UDim2.new(0, 1, 0, 1),
@@ -6980,58 +6980,89 @@ function Library:CreateTabView(parent, shell, opts)
 
 			local headerText = tbOpts.Title
 			local hasTitle = (type(headerText) == "string" and headerText ~= "")
-			local subBarY = hasTitle and 23 or 2
 			local hasRow2 = false
+			local isCardLayout = hasTitle
+			local hoverTab = nil
 
-			local subBar = Library:Create("Frame", {
-				Name = "SubTabBar",
-				Position = UDim2.new(0, 2, 0, subBarY),
-				Size = UDim2.new(1, -4, 0, 20),
-				BackgroundColor3 = Color3.new(1, 1, 1),
-				BorderSizePixel = 0,
-				ClipsDescendants = true,
-				ZIndex = 5,
-			}, tbOuter)
-			local subBarGrad = Library:Create("UIGradient", {
-				Rotation = 90,
-			}, subBar)
-			Library:RegisterGradient(subBarGrad, "tab top", "tab bottom")
-
+			local topEdgeGrad, tbTitle
+			local syncTitleGap = nil
 			if hasTitle then
-				local hdrBar = Library:Create("Frame", {
-					Name = "TabboxTitleBar",
-					Position = UDim2.new(0, 2, 0, 2),
-					Size = UDim2.new(1, -4, 0, 20),
-					BackgroundColor3 = Color3.new(1, 1, 1),
-					BorderSizePixel = 0,
-					ZIndex = 4,
-				}, tbOuter)
-				local hdrGrad = Library:Create("UIGradient", {
-					Rotation = 90,
-				}, hdrBar)
-				Library:RegisterGradient(hdrGrad, "tab top", "tab bottom")
-				local hdrLbl = Library:Create("TextLabel", {
+				topEdgeGrad = Library:Create("UIGradient", {
+					Rotation = 0,
+				}, topEdge)
+				tbTitle = Library:Create("TextLabel", {
 					Name = "TabboxTitle",
-					Position = UDim2.fromOffset(2, 2),
-					Size = UDim2.new(1, -4, 0, 20),
+					AnchorPoint = Vector2.new(0.5, 0.5),
+					Position = UDim2.new(0.5, 0, 0, 1),
+					Size = UDim2.fromOffset(0, 14),
+					AutomaticSize = Enum.AutomaticSize.X,
 					BackgroundTransparency = 1,
 					Text = string.lower(tostring(headerText)),
 					TextXAlignment = Enum.TextXAlignment.Center,
 					TextYAlignment = Enum.TextYAlignment.Center,
 					TextSize = Library.ThemeSettings.TextSize,
-					ZIndex = 6,
+					ZIndex = 7,
 				}, tbOuter)
-				Library:RegisterTheme(hdrLbl, "TextColor3", "active text")
-				Library:RegisterFontTarget(hdrLbl)
-				local hdrSep = Library:Create("Frame", {
-					Name = "TabboxTitleSep",
-					Position = UDim2.new(0, 2, 0, 22),
-					Size = UDim2.new(1, -4, 0, 1),
-					BorderSizePixel = 0,
-					ZIndex = 5,
-				}, tbOuter)
-				Library:RegisterTheme(hdrSep, "BackgroundColor3", "inner border")
+				Library:RegisterTheme(tbTitle, "TextColor3", "active text")
+				Library:RegisterFontTarget(tbTitle)
+
+				syncTitleGap = function()
+					local w = tbOuter.AbsoluteSize.X
+					if w <= 24 then
+						return
+					end
+					local tw = tbTitle.TextBounds.X
+					if tw <= 0 then
+						tw = tbTitle.AbsoluteSize.X
+					end
+					if tw <= 0 then
+						local ok, ts = pcall(function()
+							return game:GetService("TextService"):GetTextSize(tbTitle.Text, tbTitle.TextSize, tbTitle.Font, Vector2.new(1000, 32))
+						end)
+						if ok and ts then
+							tw = ts.X
+						end
+					end
+					if tw <= 0 then
+						return
+					end
+					local pad = 7
+					local halfW = w * 0.5
+					local x1 = math.clamp(math.floor(halfW - tw * 0.5 - pad), 4, w - 8)
+					local x2 = math.clamp(math.ceil(halfW + tw * 0.5 + pad), x1 + 2, w - 4)
+					topEdgeGrad.Transparency = Library:GapSequence(w, x1, x2)
+					topGrad.Transparency = Library:GapSequence(w - 2, math.max(2, x1 - 1), math.min(w - 4, x2 - 1))
+				end
+				tbOuter:GetPropertyChangedSignal("AbsoluteSize"):Connect(syncTitleGap)
+				tbTitle:GetPropertyChangedSignal("TextBounds"):Connect(syncTitleGap)
+				tbTitle:GetPropertyChangedSignal("AbsoluteSize"):Connect(syncTitleGap)
+				table.insert(Library.SectionCovers, syncTitleGap)
+				table.insert(tabObj._SyncSizes, syncTitleGap)
+				task.defer(syncTitleGap)
 			end
+
+			local subBar = Library:Create("Frame", {
+				Name = "SubTabBar",
+				Position = UDim2.new(0, 2, 0, 2),
+				Size = UDim2.new(1, -4, 0, 20),
+				BackgroundTransparency = 1,
+				BorderSizePixel = 0,
+				ClipsDescendants = false,
+				ZIndex = 5,
+			}, tbOuter)
+
+			local subBarBg = Library:Create("Frame", {
+				Name = "SubTabBarBg",
+				Size = UDim2.fromScale(1, 1),
+				BackgroundColor3 = Color3.new(1, 1, 1),
+				BorderSizePixel = 0,
+				Visible = not isCardLayout,
+				ZIndex = 4,
+			}, subBar)
+			local subBarGrad = Library:Create("UIGradient", {
+				Rotation = 90,
+			}, subBarBg)
+			Library:RegisterGradient(subBarGrad, "tab top", "tab bottom")
 
 			local rowSep = Library:Create("Frame", {
 				Name = "SubRowSep",
@@ -7044,7 +7075,7 @@ function Library:CreateTabView(parent, shell, opts)
 			Library:RegisterTheme(rowSep, "BackgroundColor3", "inner border")
 
 			local subBarSep = Library:Create("Frame", {
-				Position = UDim2.new(0, 2, 0, subBarY + 20),
+				Position = UDim2.new(0, 2, 0, 22),
 				Size = UDim2.new(1, -4, 0, 1),
 				BorderSizePixel = 0,
 				ZIndex = 5,
@@ -7053,7 +7084,7 @@ function Library:CreateTabView(parent, shell, opts)
 
 			local subBody = Library:Create("Frame", {
 				Name = "SubBody",
-				Position = UDim2.fromOffset(8, subBarY + 26),
+				Position = UDim2.fromOffset(8, 28),
 				Size = UDim2.new(1, -16, 0, 0),
 				BackgroundTransparency = 1,
 				ZIndex = 5,
@@ -7066,41 +7097,91 @@ function Library:CreateTabView(parent, shell, opts)
 			}
 			local rowDivs = {}
 
+			local function getBarMetrics()
+				isCardLayout = hasTitle or hasRow2
+				local barX = isCardLayout and 8 or 2
+				local barY = isCardLayout and (hasTitle and 12 or 6) or 2
+				local btnH = isCardLayout and 22 or 20
+				local rowGap = isCardLayout and 4 or 1
+				local barH = hasRow2 and (btnH * 2 + rowGap) or btnH
+				local sepGap = isCardLayout and 6 or 0
+				local bodyPad = 6
+				return barX, barY, btnH, rowGap, barH, sepGap, bodyPad
+			end
+
+			local function updateTabVisual(st)
+				local isAct = (tabbox.ActiveTab == st)
+				local isHov = (hoverTab == st)
+				local fillAlpha = isAct and 0 or (isCardLayout and isHov and 0.55 or 1)
+				local accentAlpha = isCardLayout and (isAct and 0 or (isHov and 0.65 or 1)) or 1
+				local lblCol = isAct and Library.Theme["active text"] or (isHov and Library.Theme["hover text"] or Library.Theme["body text"])
+				Library:SetFadeBase(shell, st.BtnFill, "BackgroundTransparency", fillAlpha)
+				Library:SetFadeBase(shell, st.BtnAccent, "BackgroundTransparency", accentAlpha)
+				Library:Tween(st.BtnLabel, TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+					TextColor3 = lblCol,
+				})
+				if isCardLayout then
+					local bdrCol = isAct and Library.Theme["inner border"]:Lerp(Library.Theme["accent"], 0.72)
+						or (isHov and Library.Theme["inner border"]:Lerp(Library.Theme["accent"], 0.35) or Library.Theme["inner border"])
+					Library:Tween(st.CardInner, TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+						BackgroundColor3 = bdrCol,
+					})
+				end
+			end
+
 			local function syncTabboxHeight()
 				local act = tabbox.ActiveTab
 				local h = act and act.Layout.AbsoluteContentSize.Y or 0
-				local barH = hasRow2 and 41 or 20
-				local bodyY = subBarY + barH + 6
-				subBar.Size = UDim2.new(1, -4, 0, barH)
-				subBarSep.Position = UDim2.new(0, 2, 0, subBarY + barH)
+				local barX, barY, _, _, barH, sepGap, bodyPad = getBarMetrics()
+				local sepY = barY + barH + sepGap
+				local bodyY = sepY + bodyPad
+				local bottomPad = isCardLayout and 8 or 6
+				subBar.Position = UDim2.new(0, barX, 0, barY)
+				subBar.Size = UDim2.new(1, -barX * 2, 0, barH)
+				subBarBg.Visible = not isCardLayout
+				subBarSep.Position = UDim2.new(0, barX, 0, sepY)
+				subBarSep.Size = UDim2.new(1, -barX * 2, 0, 1)
 				subBody.Position = UDim2.fromOffset(8, bodyY)
 				subBody.Size = UDim2.new(1, -16, 0, h)
-				tbOuter.Size = UDim2.new(1, 0, 0, h + bodyY + 6)
+				tbOuter.Size = UDim2.new(1, 0, 0, h + bodyY + bottomPad)
+				if syncTitleGap then
+					syncTitleGap()
+				end
 			end
 
-			local function layoutRowButtons(rowTabs, yOff, divIdx)
+			local function layoutRowButtons(rowTabs, yOff, divIdx, btnH)
 				local count = #rowTabs
 				if count == 0 then
 					return divIdx
 				end
 				local w = 1 / count
+				local gap = isCardLayout and 4 or 0
+				local totalGap = (count - 1) * gap
+				local widthTrim = totalGap / count
 				for i, st in ipairs(rowTabs) do
-					st.BtnOuter.Position = UDim2.new((i - 1) * w, 0, 0, yOff)
-					st.BtnOuter.Size = UDim2.new(w, 0, 0, 20)
-					if i < count then
-						divIdx += 1
-						local div = rowDivs[divIdx]
-						if not div then
-							div = Library:Create("Frame", {
-								BorderSizePixel = 0,
-								ZIndex = 8,
-							}, subBar)
-							Library:RegisterTheme(div, "BackgroundColor3", "inner border")
-							rowDivs[divIdx] = div
+					if isCardLayout then
+						local xOff = math.round(((i - 1) * gap) / count)
+						local wOff = (count > 1) and -math.round(widthTrim) or 0
+						st.BtnOuter.Position = UDim2.new((i - 1) * w, xOff, 0, yOff)
+						st.BtnOuter.Size = UDim2.new(w, wOff, 0, btnH)
+					else
+						st.BtnOuter.Position = UDim2.new((i - 1) * w, 0, 0, yOff)
+						st.BtnOuter.Size = UDim2.new(w, 0, 0, btnH)
+						if i < count then
+							divIdx += 1
+							local div = rowDivs[divIdx]
+							if not div then
+								div = Library:Create("Frame", {
+									BorderSizePixel = 0,
+									ZIndex = 8,
+								}, subBar)
+								Library:RegisterTheme(div, "BackgroundColor3", "inner border")
+								rowDivs[divIdx] = div
+							end
+							div.Position = UDim2.new(i * w, 0, 0, yOff)
+							div.Size = UDim2.new(0, 1, 0, btnH)
+							div.Visible = true
 						end
-						div.Position = UDim2.new(i * w, 0, 0, yOff)
-						div.Size = UDim2.new(0, 1, 0, 20)
-						div.Visible = true
 					end
 				end
 				return divIdx
@@ -7116,12 +7197,29 @@ function Library:CreateTabView(parent, shell, opts)
 					end
 				end
 				hasRow2 = (#row2 > 0)
-				rowSep.Visible = hasRow2
+				local _, _, btnH, rowGap = getBarMetrics()
+				rowSep.Visible = (not isCardLayout) and hasRow2
 				for _, div in ipairs(rowDivs) do
 					div.Visible = false
 				end
-				local divIdx = layoutRowButtons(row1, 0, 0)
-				layoutRowButtons(row2, 21, divIdx)
+				for _, st in ipairs(tabbox.Tabs) do
+					st.CardOuter.Visible = isCardLayout
+					st.BtnAccent.Visible = isCardLayout
+					if isCardLayout then
+						st.BtnFill.Position = UDim2.fromOffset(2, 2)
+						st.BtnFill.Size = UDim2.new(1, -4, 1, -4)
+						st.BtnLabel.Position = UDim2.fromOffset(6, 0)
+						st.BtnLabel.Size = UDim2.new(1, -12, 1, 0)
+					else
+						st.BtnFill.Position = UDim2.fromOffset(0, 0)
+						st.BtnFill.Size = UDim2.fromScale(1, 1)
+						st.BtnLabel.Position = UDim2.fromOffset(0, 0)
+						st.BtnLabel.Size = UDim2.fromScale(1, 1)
+					end
+					updateTabVisual(st)
+				end
+				local divIdx = layoutRowButtons(row1, 0, 0, btnH)
+				layoutRowButtons(row2, btnH + rowGap, divIdx, btnH)
 				syncTabboxHeight()
 			end
 
@@ -7130,15 +7228,11 @@ function Library:CreateTabView(parent, shell, opts)
 					return
 				end
 				Library:CloseAllPopups()
-				for _, item in ipairs(tabbox.Tabs) do
-					local isAct = (item == st)
-					item.Content.Visible = isAct
-					Library:SetFadeBase(shell, item.BtnFill, "BackgroundTransparency", isAct and 0 or 1)
-					Library:Tween(item.BtnLabel, TweenInfo.new(0.12, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
-						TextColor3 = isAct and Library.Theme["active text"] or Library.Theme["body text"],
-					})
-				end
 				tabbox.ActiveTab = st
+				for _, item in ipairs(tabbox.Tabs) do
+					item.Content.Visible = (item == st)
+					updateTabVisual(item)
+				end
 				syncTabboxHeight()
 			end
 
@@ -7156,6 +7250,28 @@ function Library:CreateTabView(parent, shell, opts)
 					ZIndex = 5,
 				}, subBar)
 
+				local subTab
+				local cOuter, cInner = Library:CreateBox(bOuter, {
+					Name = "SubTabCard",
+					Size = UDim2.fromScale(1, 1),
+					TopKey = "child top",
+					BottomKey = "child bottom",
+					InnerBorderKey = function(t)
+						if not isCardLayout or not subTab then
+							return t["inner border"]
+						end
+						if tabbox.ActiveTab == subTab then
+							return t["inner border"]:Lerp(t["accent"], 0.72)
+						elseif hoverTab == subTab then
+							return t["inner border"]:Lerp(t["accent"], 0.35)
+						end
+						return t["inner border"]
+					end,
+					Control = true,
+					ZIndex = 5,
+				})
+				cOuter.Visible = isCardLayout
+
 				local bFill = Library:Create("Frame", {
 					Name = "SubTabFill",
 					Size = UDim2.fromScale(1, 1),
@@ -7168,6 +7284,17 @@ function Library:CreateTabView(parent, shell, opts)
 					Rotation = 90,
 				}, bFill)
 				Library:RegisterGradient(bGrad, "active tab top", "active tab bottom")
+
+				local bAccent = Library:Create("Frame", {
+					Name = "SubTabAccent",
+					Position = UDim2.fromOffset(2, 2),
+					Size = UDim2.new(1, -4, 0, 1),
+					BackgroundTransparency = 1,
+					BorderSizePixel = 0,
+					Visible = isCardLayout,
+					ZIndex = 7,
+				}, bOuter)
+				Library:RegisterTheme(bAccent, "BackgroundColor3", "accent")
 
 				local bLbl = Library:Create("TextLabel", {
 					Size = UDim2.fromScale(1, 1),
@@ -7201,14 +7328,17 @@ function Library:CreateTabView(parent, shell, opts)
 					SortOrder = Enum.SortOrder.LayoutOrder,
 				}, subContent)
 
-				local subTab = {
+				subTab = {
 					Name = subName,
 					Outer = tbOuter,
 					Content = subContent,
 					Container = subContent,
 					Layout = subLayout,
 					BtnOuter = bOuter,
+					CardOuter = cOuter,
+					CardInner = cInner,
 					BtnFill = bFill,
+					BtnAccent = bAccent,
 					BtnLabel = bLbl,
 					Row = (subOpts.Row == 2 or subOpts.BottomRow == true) and 2 or 1,
 					_Order = 0,
@@ -7235,22 +7365,27 @@ function Library:CreateTabView(parent, shell, opts)
 					Object = bLbl,
 					Property = "TextColor3",
 					Key = function(t)
-						return (tabbox.ActiveTab == subTab) and t["active text"] or t["body text"]
+						if tabbox.ActiveTab == subTab then
+							return t["active text"]
+						elseif hoverTab == subTab then
+							return t["hover text"]
+						end
+						return t["body text"]
 					end,
 				})
 
 				bBtn.MouseEnter:Connect(function()
+					hoverTab = subTab
 					if tabbox.ActiveTab ~= subTab then
-						Library:Tween(bLbl, TweenInfo.new(0.1, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
-							TextColor3 = Library.Theme["hover text"],
-						})
+						updateTabVisual(subTab)
 					end
 				end)
 				bBtn.MouseLeave:Connect(function()
+					if hoverTab == subTab then
+						hoverTab = nil
+					end
 					if tabbox.ActiveTab ~= subTab then
-						Library:Tween(bLbl, TweenInfo.new(0.1, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
-							TextColor3 = Library.Theme["body text"],
-						})
+						updateTabVisual(subTab)
 					end
 				end)
 				bBtn.MouseButton1Click:Connect(function()
