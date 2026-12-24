@@ -1,4 +1,4 @@
---48
+--49
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
@@ -2188,6 +2188,9 @@ function Library:CreateWindowShell(opts)
 		OnStateChanged = opts.OnStateChanged,
 		OnMoved = opts.OnMoved,
 		OnResized = opts.OnResized,
+		OnDragStart = opts.OnDragStart,
+		OnDragStep = opts.OnDragStep,
+		OnDragEnd = opts.OnDragEnd,
 		SlideOffset = opts.SlideOffset or 0,
 		Title = opts.Title,
 		_BasePos = startPos,
@@ -2481,6 +2484,9 @@ function Library:CreateWindowShell(opts)
 				shell._Dragging = true
 				dragStart = self:GetMouseLocation()
 				startPosVec = Vector2.new(outer.Position.X.Offset, outer.Position.Y.Offset)
+				if shell.OnDragStart then
+					shell.OnDragStart()
+				end
 				self:BeginDrag(function()
 					if shell._Dragging then
 						local cur = self:GetMouseLocation()
@@ -2502,6 +2508,9 @@ function Library:CreateWindowShell(opts)
 							if shell.OnMoved then
 								shell.OnMoved(pPos)
 							end
+						end
+						if shell.OnDragEnd then
+							shell.OnDragEnd(shell._BasePos)
 						end
 					end
 				end)
@@ -7492,6 +7501,328 @@ function Library:CreateTabView(parent, shell, opts)
 				return self:Tabbox(o)
 			end
 			return self:Tabbox({ Name = name, Side = "right" })
+		end
+
+		function tabObj:AddRightFinderTracker(tkOpts)
+			tkOpts = tkOpts or {}
+			local sec = self:Section({ Name = tkOpts.Title or "legendary tracker", Side = "right" })
+			local isDocked = tkOpts.Docked ~= false
+
+			local activeHolder = Library:Create("Frame", {
+				Name = "DockedFinderHolder",
+				Size = UDim2.new(1, 0, 0, 164),
+				BackgroundTransparency = 1,
+				Visible = isDocked,
+				LayoutOrder = sec:NextOrder(),
+				ZIndex = 6,
+			}, sec.Content)
+
+			local cardParts = Library:BuildFinderStatsCard(activeHolder, shell, 7)
+			if cardParts and cardParts.Status then
+				cardParts.Status.Size = UDim2.new(1, -52, 1, 0)
+			end
+
+			local dropHolder = Library:Create("Frame", {
+				Name = "DetachedDropHolder",
+				Size = UDim2.new(1, 0, 0, 54),
+				BackgroundTransparency = 1,
+				Visible = not isDocked,
+				LayoutOrder = sec:NextOrder(),
+				ZIndex = 6,
+			}, sec.Content)
+
+			local snapActive = false
+			local snapDragVisible = false
+			local dropOuter, dropInner, dropFill = Library:CreateBox(dropHolder, {
+				Name = "SnapDropWell",
+				Size = UDim2.fromScale(1, 1),
+				TopKey = "child top",
+				BottomKey = "child bottom",
+				InnerBorderKey = function(t)
+					if snapActive then
+						return t["accent"]
+					elseif snapDragVisible then
+						return t["inner border"]:Lerp(t["accent"], 0.45)
+					end
+					return t["inner border"]
+				end,
+				Control = true,
+				ZIndex = 7,
+			})
+			Library:RegisterFade(shell, dropOuter, "well")
+			Library:RegisterFade(shell, dropInner, "well")
+			Library:RegisterFade(shell, dropFill, "well")
+
+			local dropStripe = Library:Create("Frame", {
+				Position = UDim2.fromOffset(0, 0),
+				Size = UDim2.new(1, 0, 0, 2),
+				BorderSizePixel = 0,
+				BackgroundTransparency = 0.65,
+				ZIndex = 8,
+			}, dropFill)
+			Library:RegisterTheme(dropStripe, "BackgroundColor3", "accent")
+			Library:RegisterFade(shell, dropStripe, "content")
+
+			local dropLbl = Library:Create("TextLabel", {
+				Position = UDim2.fromOffset(10, 6),
+				Size = UDim2.new(1, -64, 0, 40),
+				BackgroundTransparency = 1,
+				Text = "tracker detached\ndrag window here to snap",
+				TextXAlignment = Enum.TextXAlignment.Left,
+				TextYAlignment = Enum.TextYAlignment.Center,
+				TextSize = math.max(10, Library.ThemeSettings.TextSize - 1),
+				ZIndex = 8,
+			}, dropFill)
+			Library:RegisterTheme(dropLbl, "TextColor3", "body text")
+			Library:RegisterFontTarget(dropLbl)
+			Library:RegisterFade(shell, dropLbl, "content")
+
+			local snapBtnOuter, snapBtnInner, snapBtnFill = Library:CreateBox(dropFill, {
+				Name = "SnapBtn",
+				AnchorPoint = Vector2.new(1, 0.5),
+				Position = UDim2.new(1, -8, 0.5, 0),
+				Size = UDim2.fromOffset(44, 20),
+				TopKey = "tab top",
+				BottomKey = "tab bottom",
+				ZIndex = 8,
+			})
+			Library:RegisterFade(shell, snapBtnOuter, "well")
+			Library:RegisterFade(shell, snapBtnInner, "well")
+			Library:RegisterFade(shell, snapBtnFill, "well")
+
+			local snapBtnLbl = Library:Create("TextLabel", {
+				Size = UDim2.fromScale(1, 1),
+				BackgroundTransparency = 1,
+				Text = "snap",
+				TextXAlignment = Enum.TextXAlignment.Center,
+				TextYAlignment = Enum.TextYAlignment.Center,
+				TextSize = Library.ThemeSettings.TextSize,
+				ZIndex = 9,
+			}, snapBtnFill)
+			Library:RegisterTheme(snapBtnLbl, "TextColor3", "active text")
+			Library:RegisterFontTarget(snapBtnLbl)
+			Library:RegisterFade(shell, snapBtnLbl, "content")
+
+			local snapBtn = Library:Create("TextButton", {
+				Size = UDim2.fromScale(1, 1),
+				BackgroundTransparency = 1,
+				Text = "",
+				AutoButtonColor = false,
+				ZIndex = 10,
+			}, snapBtnFill)
+
+			local gripBadge = Library:Create("TextLabel", {
+				Name = "DragHint",
+				AnchorPoint = Vector2.new(1, 0.5),
+				Position = UDim2.new(1, -7, 0, 12),
+				Size = UDim2.fromOffset(30, 14),
+				BackgroundTransparency = 1,
+				Text = "::: drag",
+				TextXAlignment = Enum.TextXAlignment.Right,
+				TextYAlignment = Enum.TextYAlignment.Center,
+				TextSize = math.max(9, Library.ThemeSettings.TextSize - 2),
+				Visible = true,
+				ZIndex = 11,
+			}, activeHolder)
+			Library:RegisterTheme(gripBadge, "TextColor3", "separator")
+			Library:RegisterFontTarget(gripBadge)
+			Library:RegisterFade(shell, gripBadge, "content")
+
+			local dragStrip = Library:Create("TextButton", {
+				Name = "TrackerDragStrip",
+				Position = UDim2.fromOffset(0, -10),
+				Size = UDim2.new(1, 0, 0, 36),
+				BackgroundTransparency = 1,
+				Text = "",
+				AutoButtonColor = false,
+				Visible = isDocked,
+				ZIndex = 12,
+			}, activeHolder)
+
+			local trackerCtrl
+			local function applySnapVisual(inZone, draggingFloat)
+				snapActive = not not inZone
+				snapDragVisible = not not draggingFloat
+				local t = Library.Theme
+				dropInner.BackgroundColor3 = snapActive and t["accent"] or (snapDragVisible and t["inner border"]:Lerp(t["accent"], 0.45) or t["inner border"])
+				dropStripe.BackgroundTransparency = snapActive and 0.1 or (snapDragVisible and 0.35 or 0.65)
+				Library:SetFadeBase(shell, dropStripe, "BackgroundTransparency", dropStripe.BackgroundTransparency)
+				dropLbl.Text = snapActive and "release to snap\ninto right groupbox" or "tracker detached\ndrag window here to snap"
+				dropLbl.TextColor3 = snapActive and t["accent"] or t["body text"]
+			end
+
+			local function setDocked(docked, silent)
+				docked = not not docked
+				if isDocked == docked then
+					return
+				end
+				isDocked = docked
+				Library._FinderTrackerDocked = docked
+				activeHolder.Visible = docked
+				dropHolder.Visible = not docked
+				dragStrip.Visible = docked
+				gripBadge.Visible = docked
+				if docked then
+					applySnapVisual(false, false)
+					if Library.LegendaryFinderWindow then
+						Library.LegendaryFinderWindow:SetVisible(false)
+					end
+					if Library.MainWindow and Library.MainWindow.IsOpen then
+						Library:SyncContainerFades(shell, sec.Outer)
+					end
+				else
+					if Library.MainWindow and Library.MainWindow.IsOpen then
+						Library:SyncContainerFades(shell, dropHolder)
+					end
+				end
+				for _, fn in ipairs(tabObj._SyncSizes) do
+					pcall(fn)
+				end
+				if not silent and tkOpts.OnDockedChanged then
+					pcall(tkOpts.OnDockedChanged, docked)
+				end
+			end
+
+			local function isInSnapZone(winPos)
+				if not (Library.MainWindow and Library.MainWindow.IsOpen and tabObj.View and tabObj.View.ActiveTab == tabObj) then
+					return false
+				end
+				if not sec.Outer or not sec.Outer.Parent then
+					return false
+				end
+				local sc = (Library.ScaleObj and Library.ScaleObj.Scale) or 1
+				local slotPos = Library:GetScreenPos(sec.Outer)
+				local slotSz = sec.Outer.AbsoluteSize / sc
+				local pad = 26
+				local mPos = Library:GetMouseLocation()
+				if mPos.X >= slotPos.X - pad and mPos.X <= slotPos.X + slotSz.X + pad and mPos.Y >= slotPos.Y - pad and mPos.Y <= slotPos.Y + slotSz.Y + pad then
+					return true
+				end
+				if typeof(winPos) == "Vector2" then
+					local wSz = (Library.LegendaryFinderWindow and Library.LegendaryFinderWindow.Size) or Vector2.new(256, 223)
+					local cx, cy = winPos.X + wSz.X * 0.5, winPos.Y + wSz.Y * 0.5
+					if cx >= slotPos.X - pad and cx <= slotPos.X + slotSz.X + pad and cy >= slotPos.Y - pad and cy <= slotPos.Y + slotSz.Y + pad then
+						return true
+					end
+				end
+				return false
+			end
+
+			dragStrip.MouseEnter:Connect(function()
+				gripBadge.TextColor3 = Library.Theme["accent"]
+			end)
+			dragStrip.MouseLeave:Connect(function()
+				gripBadge.TextColor3 = Library.Theme["separator"]
+			end)
+			dragStrip.MouseButton1Down:Connect(function()
+				if not isDocked then
+					return
+				end
+				Library:CloseAllPopups()
+				local pressPos = Library:GetMouseLocation()
+				local tornOff = false
+				local floatWin = Library.LegendaryFinderWindow or Library:CreateLegendaryFinderWindow({
+					Position = tkOpts.Position,
+					DefaultOpen = false,
+					OnMoved = tkOpts.OnFloatMoved,
+					OnStateChanged = tkOpts.OnFloatStateChanged,
+				})
+				local winW = (floatWin and floatWin.Size and floatWin.Size.X) or 256
+				local winH = (floatWin and floatWin.Size and floatWin.Size.Y) or 223
+				local grabOff = Vector2.new(math.floor(winW * 0.5), 13)
+				local dragMoved = false
+				Library:BeginDrag(function()
+					local cur = Library:GetMouseLocation()
+					if not tornOff then
+						if (cur - pressPos).Magnitude < 6 then
+							return
+						end
+						tornOff = true
+						dragMoved = true
+						setDocked(false, true)
+						floatWin = Library.LegendaryFinderWindow or Library:CreateLegendaryFinderWindow({ DefaultOpen = false })
+						if floatWin then
+							floatWin._SavedSlide = floatWin.SlideOffset
+							floatWin.SlideOffset = 0
+							floatWin.IsOpen = true
+							floatWin._Animating = false
+							floatWin._Progress = 1
+							floatWin.Frame.Visible = true
+							Library:ApplyPanelAlpha(floatWin, 1, 1, 0)
+							if Library._LastFinderStatsData then
+								Library:UpdateLegendaryFinderStats(Library._LastFinderStatsData)
+							end
+						end
+					end
+					if tornOff and floatWin and floatWin.Frame then
+						local vp = Library:GetViewportSize()
+						local nx = math.clamp(math.floor(cur.X - grabOff.X), 4, math.max(4, vp.X - winW - 4))
+						local ny = math.clamp(math.floor(cur.Y - grabOff.Y), 4, math.max(4, vp.Y - winH - 4))
+						local np = Vector2.new(nx, ny)
+						floatWin._BasePos = np
+						floatWin.Frame.Position = UDim2.fromOffset(nx, ny)
+						local inZone = isInSnapZone(np)
+						applySnapVisual(inZone, true)
+						if floatWin._FinderParts and floatWin._FinderParts.RightTitle then
+							floatWin._FinderParts.RightTitle.Text = inZone and "snap" or (floatWin._FinderParts.Cache.badge or "active")
+						end
+					end
+				end, function()
+					gripBadge.TextColor3 = Library.Theme["separator"]
+					if tornOff and floatWin then
+						if floatWin._SavedSlide ~= nil then
+							floatWin.SlideOffset = floatWin._SavedSlide
+							floatWin._SavedSlide = nil
+						end
+						local finalPos = floatWin._BasePos
+						local inZone = isInSnapZone(finalPos)
+						applySnapVisual(false, false)
+						if inZone then
+							setDocked(true, false)
+						else
+							if floatWin.OnMoved and dragMoved then
+								pcall(floatWin.OnMoved, finalPos)
+							end
+							if tkOpts.OnDockedChanged then
+								pcall(tkOpts.OnDockedChanged, false)
+							end
+							if floatWin._FinderParts and floatWin._FinderParts.RightTitle then
+								floatWin._FinderParts.RightTitle.Text = floatWin._FinderParts.Cache.badge or "active"
+							end
+						end
+					end
+				end)
+			end)
+
+			snapBtn.MouseEnter:Connect(function()
+				snapBtnLbl.TextColor3 = Library.Theme["accent"]
+			end)
+			snapBtn.MouseLeave:Connect(function()
+				snapBtnLbl.TextColor3 = Library.Theme["active text"]
+			end)
+			snapBtn.MouseButton1Click:Connect(function()
+				setDocked(true, false)
+			end)
+
+			trackerCtrl = {
+				Section = sec,
+				IsDocked = function()
+					return isDocked
+				end,
+				SetDocked = function(_, d, silent)
+					setDocked(d, silent)
+				end,
+				IsInSnapZone = isInSnapZone,
+				SetSnapPreview = applySnapVisual,
+			}
+			Library._FinderTrackerDock = trackerCtrl
+			Library._FinderTrackerDocked = isDocked
+			Library._FinderStatViews = Library._FinderStatViews or {}
+			table.insert(Library._FinderStatViews, cardParts)
+			if Library._LastFinderStatsData then
+				Library:UpdateLegendaryFinderStats(Library._LastFinderStatsData)
+			end
+			return trackerCtrl
 		end
 
 		table.insert(view.Tabs, tabObj)
@@ -12856,11 +13187,231 @@ function Library:SetModListVisible(state)
 	end
 end
 
+function Library:BuildFinderStatsCard(parent, shell, zBase)
+	zBase = zBase or 17
+	local root = self:Create("Frame", {
+		Name = "FinderStatsBody",
+		Position = UDim2.fromOffset(0, 0),
+		Size = UDim2.new(1, 0, 0, 164),
+		BackgroundTransparency = 1,
+		ZIndex = zBase,
+	}, parent)
+
+	local statusOuter, statusInner, statusFill = self:CreateBox(root, {
+		Name = "StatusBanner",
+		Position = UDim2.fromOffset(0, 0),
+		Size = UDim2.new(1, 0, 0, 24),
+		TopKey = "child top",
+		BottomKey = "child bottom",
+		ZIndex = zBase + 1,
+	})
+	self:RegisterFade(shell, statusOuter, "well")
+	self:RegisterFade(shell, statusInner, "well")
+	self:RegisterFade(shell, statusFill, "well")
+
+	local statusDot = self:Create("Frame", {
+		AnchorPoint = Vector2.new(0, 0.5),
+		Position = UDim2.new(0, 7, 0.5, 0),
+		Size = UDim2.fromOffset(5, 5),
+		BorderSizePixel = 0,
+		ZIndex = zBase + 2,
+	}, statusFill)
+	self:Create("UICorner", { CornerRadius = UDim.new(1, 0) }, statusDot)
+	self:RegisterTheme(statusDot, "BackgroundColor3", "accent")
+	self:RegisterFade(shell, statusDot, "content")
+
+	local statusLbl = self:Create("TextLabel", {
+		Position = UDim2.fromOffset(17, 0),
+		Size = UDim2.new(1, -24, 1, 0),
+		BackgroundTransparency = 1,
+		Text = "idle",
+		TextXAlignment = Enum.TextXAlignment.Left,
+		TextYAlignment = Enum.TextYAlignment.Center,
+		TextTruncate = Enum.TextTruncate.AtEnd,
+		TextSize = self.ThemeSettings.TextSize,
+		ZIndex = zBase + 2,
+	}, statusFill)
+	self:RegisterTheme(statusLbl, "TextColor3", "active text")
+	self:RegisterFontTarget(statusLbl)
+	self:RegisterFade(shell, statusLbl, "content")
+
+	local kpiRow = self:Create("Frame", {
+		Name = "KpiStrip",
+		Position = UDim2.fromOffset(0, 30),
+		Size = UDim2.new(1, 0, 0, 38),
+		BackgroundTransparency = 1,
+		ZIndex = zBase + 1,
+	}, root)
+
+	local function makeKpiCard(idx, titleTxt, defaultVal, valThemeKey)
+		local colW = (1 / 3)
+		local leftOff = (idx == 1) and 0 or ((idx == 2) and 2 or 4)
+		local cardOuter, cardInner, cardFill = self:CreateBox(kpiRow, {
+			Name = "Kpi_" .. titleTxt,
+			Position = UDim2.new(colW * (idx - 1), leftOff, 0, 0),
+			Size = UDim2.new(colW, -4, 1, 0),
+			TopKey = "tab top",
+			BottomKey = "tab bottom",
+			ZIndex = zBase + 1,
+		})
+		self:RegisterFade(shell, cardOuter, "well")
+		self:RegisterFade(shell, cardInner, "well")
+		self:RegisterFade(shell, cardFill, "well")
+
+		local kTitle = self:Create("TextLabel", {
+			Position = UDim2.fromOffset(0, 3),
+			Size = UDim2.new(1, 0, 0, 11),
+			BackgroundTransparency = 1,
+			Text = titleTxt,
+			TextXAlignment = Enum.TextXAlignment.Center,
+			TextYAlignment = Enum.TextYAlignment.Center,
+			TextSize = math.max(9, self.ThemeSettings.TextSize - 2),
+			ZIndex = zBase + 2,
+		}, cardFill)
+		self:RegisterTheme(kTitle, "TextColor3", "body text")
+		self:RegisterFontTarget(kTitle)
+		self:RegisterFade(shell, kTitle, "content")
+
+		local kVal = self:Create("TextLabel", {
+			Position = UDim2.fromOffset(0, 15),
+			Size = UDim2.new(1, 0, 0, 16),
+			BackgroundTransparency = 1,
+			Text = defaultVal,
+			TextXAlignment = Enum.TextXAlignment.Center,
+			TextYAlignment = Enum.TextYAlignment.Center,
+			TextSize = self.ThemeSettings.TextSize + 1,
+			ZIndex = zBase + 2,
+		}, cardFill)
+		self:RegisterTheme(kVal, "TextColor3", valThemeKey or "active text")
+		self:RegisterFontTarget(kVal)
+		self:RegisterFade(shell, kVal, "content")
+		return kVal
+	end
+
+	local hopsValLbl = makeKpiCard(1, "hops", "0", "accent")
+	local foundValLbl = makeKpiCard(2, "found", "0", "active text")
+	local elapsedValLbl = makeKpiCard(3, "elapsed", "00:00:00", "active text")
+
+	local detailOuter, detailInner, detailFill = self:CreateBox(root, {
+		Name = "DetailWell",
+		Position = UDim2.fromOffset(0, 74),
+		Size = UDim2.new(1, 0, 0, 58),
+		TopKey = "child top",
+		BottomKey = "child bottom",
+		ZIndex = zBase + 1,
+	})
+	self:RegisterFade(shell, detailOuter, "well")
+	self:RegisterFade(shell, detailInner, "well")
+	self:RegisterFade(shell, detailFill, "well")
+
+	local function makeDetailRow(yOff, keyTxt, initVal)
+		local kLbl = self:Create("TextLabel", {
+			Position = UDim2.fromOffset(7, yOff),
+			Size = UDim2.fromOffset(66, 15),
+			BackgroundTransparency = 1,
+			Text = keyTxt,
+			TextXAlignment = Enum.TextXAlignment.Left,
+			TextYAlignment = Enum.TextYAlignment.Center,
+			TextSize = self.ThemeSettings.TextSize,
+			ZIndex = zBase + 2,
+		}, detailFill)
+		self:RegisterTheme(kLbl, "TextColor3", "body text")
+		self:RegisterFontTarget(kLbl)
+		self:RegisterFade(shell, kLbl, "content")
+
+		local vLbl = self:Create("TextLabel", {
+			AnchorPoint = Vector2.new(1, 0),
+			Position = UDim2.new(1, -7, 0, yOff),
+			Size = UDim2.new(1, -78, 0, 15),
+			BackgroundTransparency = 1,
+			Text = initVal,
+			TextXAlignment = Enum.TextXAlignment.Right,
+			TextYAlignment = Enum.TextYAlignment.Center,
+			TextTruncate = Enum.TextTruncate.AtEnd,
+			TextSize = self.ThemeSettings.TextSize,
+			ZIndex = zBase + 2,
+		}, detailFill)
+		self:RegisterTheme(vLbl, "TextColor3", "active text")
+		self:RegisterFontTarget(vLbl)
+		self:RegisterFade(shell, vLbl, "content")
+		return vLbl, kLbl
+	end
+
+	local rateValLbl = makeDetailRow(4, "hop rate", "0.0 / hr")
+	local serverValLbl = makeDetailRow(20, "server", "0 players")
+	local filterValLbl, filterKeyLbl = makeDetailRow(36, "species", "bear, bison, gator")
+
+	local targetOuter, targetInner, targetFill = self:CreateBox(root, {
+		Name = "TargetWell",
+		Position = UDim2.fromOffset(0, 138),
+		Size = UDim2.new(1, 0, 0, 26),
+		TopKey = "tab top",
+		BottomKey = "tab bottom",
+		ZIndex = zBase + 1,
+	})
+	self:RegisterFade(shell, targetOuter, "well")
+	self:RegisterFade(shell, targetInner, "well")
+	self:RegisterFade(shell, targetFill, "well")
+
+	local targetStripe = self:Create("Frame", {
+		Position = UDim2.fromOffset(0, 0),
+		Size = UDim2.new(0, 2, 1, 0),
+		BorderSizePixel = 0,
+		ZIndex = zBase + 2,
+	}, targetFill)
+	self:RegisterTheme(targetStripe, "BackgroundColor3", "accent")
+	self:RegisterFade(shell, targetStripe, "content")
+
+	local targetKeyLbl = self:Create("TextLabel", {
+		Position = UDim2.fromOffset(8, 0),
+		Size = UDim2.new(0, 42, 1, 0),
+		BackgroundTransparency = 1,
+		Text = "target",
+		TextXAlignment = Enum.TextXAlignment.Left,
+		TextYAlignment = Enum.TextYAlignment.Center,
+		TextSize = self.ThemeSettings.TextSize,
+		ZIndex = zBase + 2,
+	}, targetFill)
+	self:RegisterTheme(targetKeyLbl, "TextColor3", "body text")
+	self:RegisterFontTarget(targetKeyLbl)
+	self:RegisterFade(shell, targetKeyLbl, "content")
+
+	local targetValLbl = self:Create("TextLabel", {
+		AnchorPoint = Vector2.new(1, 0),
+		Position = UDim2.new(1, -7, 0, 0),
+		Size = UDim2.new(1, -56, 1, 0),
+		BackgroundTransparency = 1,
+		Text = "none in server",
+		TextXAlignment = Enum.TextXAlignment.Right,
+		TextYAlignment = Enum.TextYAlignment.Center,
+		TextTruncate = Enum.TextTruncate.AtEnd,
+		TextSize = self.ThemeSettings.TextSize,
+		ZIndex = zBase + 2,
+	}, targetFill)
+	self:RegisterTheme(targetValLbl, "TextColor3", "separator")
+	self:RegisterFontTarget(targetValLbl)
+	self:RegisterFade(shell, targetValLbl, "content")
+
+	return {
+		FilterKey = filterKeyLbl,
+		TargetKey = targetKeyLbl,
+		Status = statusLbl,
+		Hops = hopsValLbl,
+		Found = foundValLbl,
+		Elapsed = elapsedValLbl,
+		Rate = rateValLbl,
+		Server = serverValLbl,
+		Filter = filterValLbl,
+		Target = targetValLbl,
+		Cache = {},
+	}
+end
+
 function Library:CreateLegendaryFinderWindow(opts)
 	opts = opts or {}
 	self:InitRoot()
 
-	local width, height = 256, 221
+	local width, height = 256, 223
 	local vp = self:GetViewportSize()
 	local minY = math.max(52, GuiInset + 48)
 	local startPos = opts.Position
@@ -12904,6 +13455,36 @@ function Library:CreateLegendaryFinderWindow(opts)
 				pcall(shell._UserOnMoved, pos)
 			end
 		end,
+		OnDragStart = function()
+			local dt = self._FinderTrackerDock
+			if dt and not dt.IsDocked() then
+				dt.SetSnapPreview(dt.IsInSnapZone(shell._BasePos), true)
+			end
+		end,
+		OnDragStep = function(pos)
+			local dt = self._FinderTrackerDock
+			if dt and not dt.IsDocked() then
+				local inZone = dt.IsInSnapZone(pos)
+				dt.SetSnapPreview(inZone, true)
+				if shell._FinderParts and shell._FinderParts.RightTitle then
+					shell._FinderParts.RightTitle.Text = inZone and "snap" or (shell._FinderParts.Cache.badge or "active")
+				end
+			end
+		end,
+		OnDragEnd = function(finalPos)
+			local dt = self._FinderTrackerDock
+			if dt then
+				local inZone = (not dt.IsDocked()) and dt.IsInSnapZone(finalPos)
+				dt.SetSnapPreview(false, false)
+				if inZone then
+					dt:SetDocked(true, false)
+					return
+				end
+			end
+			if shell._FinderParts and shell._FinderParts.RightTitle then
+				shell._FinderParts.RightTitle.Text = shell._FinderParts.Cache.badge or "active"
+			end
+		end,
 		OnStateChanged = function(open)
 			if self.DeckSyncState then
 				self.DeckSyncState("legendary", open)
@@ -12916,238 +13497,43 @@ function Library:CreateLegendaryFinderWindow(opts)
 	shell._UserOnMoved = opts.OnMoved
 	shell._UserOnStateChanged = opts.OnStateChanged
 
-	local root = self:Create("Frame", {
-		Name = "FinderStatsBody",
+	local holder = self:Create("Frame", {
+		Name = "FinderBodyMargin",
 		Position = UDim2.fromOffset(7, 7),
 		Size = UDim2.new(1, -14, 1, -14),
 		BackgroundTransparency = 1,
 		ZIndex = 17,
 	}, shell.Content)
 
-	local statusOuter, statusInner, statusFill = self:CreateBox(root, {
-		Name = "StatusBanner",
-		Position = UDim2.fromOffset(0, 0),
-		Size = UDim2.new(1, 0, 0, 24),
-		TopKey = "child top",
-		BottomKey = "child bottom",
-		ZIndex = 18,
-	})
-	self:RegisterFade(shell, statusOuter, "well")
-	self:RegisterFade(shell, statusInner, "well")
-	self:RegisterFade(shell, statusFill, "well")
-
-	local statusDot = self:Create("Frame", {
-		AnchorPoint = Vector2.new(0, 0.5),
-		Position = UDim2.new(0, 7, 0.5, 0),
-		Size = UDim2.fromOffset(5, 5),
-		BorderSizePixel = 0,
-		ZIndex = 19,
-	}, statusFill)
-	self:Create("UICorner", { CornerRadius = UDim.new(1, 0) }, statusDot)
-	self:RegisterTheme(statusDot, "BackgroundColor3", "accent")
-	self:RegisterFade(shell, statusDot, "content")
-
-	local statusLbl = self:Create("TextLabel", {
-		Position = UDim2.fromOffset(17, 0),
-		Size = UDim2.new(1, -24, 1, 0),
-		BackgroundTransparency = 1,
-		Text = "scanning server...",
-		TextXAlignment = Enum.TextXAlignment.Left,
-		TextYAlignment = Enum.TextYAlignment.Center,
-		TextTruncate = Enum.TextTruncate.AtEnd,
-		TextSize = self.ThemeSettings.TextSize,
-		ZIndex = 19,
-	}, statusFill)
-	self:RegisterTheme(statusLbl, "TextColor3", "active text")
-	self:RegisterFontTarget(statusLbl)
-	self:RegisterFade(shell, statusLbl, "content")
-
-	local kpiRow = self:Create("Frame", {
-		Name = "KpiStrip",
-		Position = UDim2.fromOffset(0, 30),
-		Size = UDim2.new(1, 0, 0, 38),
-		BackgroundTransparency = 1,
-		ZIndex = 18,
-	}, root)
-
-	local function makeKpiCard(idx, titleTxt, defaultVal, valThemeKey)
-		local colW = (1 / 3)
-		local leftOff = (idx == 1) and 0 or ((idx == 2) and 2 or 4)
-		local cardOuter, cardInner, cardFill = self:CreateBox(kpiRow, {
-			Name = "Kpi_" .. titleTxt,
-			Position = UDim2.new(colW * (idx - 1), leftOff, 0, 0),
-			Size = UDim2.new(colW, -4, 1, 0),
-			TopKey = "tab top",
-			BottomKey = "tab bottom",
-			ZIndex = 18,
-		})
-		self:RegisterFade(shell, cardOuter, "well")
-		self:RegisterFade(shell, cardInner, "well")
-		self:RegisterFade(shell, cardFill, "well")
-
-		local kTitle = self:Create("TextLabel", {
-			Position = UDim2.fromOffset(0, 3),
-			Size = UDim2.new(1, 0, 0, 11),
-			BackgroundTransparency = 1,
-			Text = titleTxt,
-			TextXAlignment = Enum.TextXAlignment.Center,
-			TextYAlignment = Enum.TextYAlignment.Center,
-			TextSize = math.max(9, self.ThemeSettings.TextSize - 2),
-			ZIndex = 19,
-		}, cardFill)
-		self:RegisterTheme(kTitle, "TextColor3", "body text")
-		self:RegisterFontTarget(kTitle)
-		self:RegisterFade(shell, kTitle, "content")
-
-		local kVal = self:Create("TextLabel", {
-			Position = UDim2.fromOffset(0, 15),
-			Size = UDim2.new(1, 0, 0, 16),
-			BackgroundTransparency = 1,
-			Text = defaultVal,
-			TextXAlignment = Enum.TextXAlignment.Center,
-			TextYAlignment = Enum.TextYAlignment.Center,
-			TextSize = self.ThemeSettings.TextSize + 1,
-			ZIndex = 19,
-		}, cardFill)
-		self:RegisterTheme(kVal, "TextColor3", valThemeKey or "active text")
-		self:RegisterFontTarget(kVal)
-		self:RegisterFade(shell, kVal, "content")
-		return kVal
-	end
-
-	local hopsValLbl = makeKpiCard(1, "hops", "0", "accent")
-	local foundValLbl = makeKpiCard(2, "found", "0", "active text")
-	local elapsedValLbl = makeKpiCard(3, "elapsed", "00:00:00", "active text")
-
-	local detailOuter, detailInner, detailFill = self:CreateBox(root, {
-		Name = "DetailWell",
-		Position = UDim2.fromOffset(0, 74),
-		Size = UDim2.new(1, 0, 0, 58),
-		TopKey = "child top",
-		BottomKey = "child bottom",
-		ZIndex = 18,
-	})
-	self:RegisterFade(shell, detailOuter, "well")
-	self:RegisterFade(shell, detailInner, "well")
-	self:RegisterFade(shell, detailFill, "well")
-
-	local function makeDetailRow(yOff, keyTxt, initVal)
-		local kLbl = self:Create("TextLabel", {
-			Position = UDim2.fromOffset(7, yOff),
-			Size = UDim2.fromOffset(66, 15),
-			BackgroundTransparency = 1,
-			Text = keyTxt,
-			TextXAlignment = Enum.TextXAlignment.Left,
-			TextYAlignment = Enum.TextYAlignment.Center,
-			TextSize = self.ThemeSettings.TextSize,
-			ZIndex = 19,
-		}, detailFill)
-		self:RegisterTheme(kLbl, "TextColor3", "body text")
-		self:RegisterFontTarget(kLbl)
-		self:RegisterFade(shell, kLbl, "content")
-
-		local vLbl = self:Create("TextLabel", {
-			AnchorPoint = Vector2.new(1, 0),
-			Position = UDim2.new(1, -7, 0, yOff),
-			Size = UDim2.new(1, -78, 0, 15),
-			BackgroundTransparency = 1,
-			Text = initVal,
-			TextXAlignment = Enum.TextXAlignment.Right,
-			TextYAlignment = Enum.TextYAlignment.Center,
-			TextTruncate = Enum.TextTruncate.AtEnd,
-			TextSize = self.ThemeSettings.TextSize,
-			ZIndex = 19,
-		}, detailFill)
-		self:RegisterTheme(vLbl, "TextColor3", "active text")
-		self:RegisterFontTarget(vLbl)
-		self:RegisterFade(shell, vLbl, "content")
-		return vLbl, kLbl
-	end
-
-	local rateValLbl = makeDetailRow(4, "hop rate", "0.0 / hr")
-	local serverValLbl = makeDetailRow(20, "server", "0 players")
-	local filterValLbl, filterKeyLbl = makeDetailRow(36, "species", "bear, bison, gator")
-
-	local targetOuter, targetInner, targetFill = self:CreateBox(root, {
-		Name = "TargetWell",
-		Position = UDim2.fromOffset(0, 138),
-		Size = UDim2.new(1, 0, 0, 22),
-		TopKey = "tab top",
-		BottomKey = "tab bottom",
-		ZIndex = 18,
-	})
-	self:RegisterFade(shell, targetOuter, "well")
-	self:RegisterFade(shell, targetInner, "well")
-	self:RegisterFade(shell, targetFill, "well")
-
-	local targetStripe = self:Create("Frame", {
-		Position = UDim2.fromOffset(0, 0),
-		Size = UDim2.new(0, 2, 1, 0),
-		BorderSizePixel = 0,
-		ZIndex = 19,
-	}, targetFill)
-	self:RegisterTheme(targetStripe, "BackgroundColor3", "accent")
-	self:RegisterFade(shell, targetStripe, "content")
-
-	local targetKeyLbl = self:Create("TextLabel", {
-		Position = UDim2.fromOffset(8, 0),
-		Size = UDim2.fromOffset(42, 18),
-		BackgroundTransparency = 1,
-		Text = "target",
-		TextXAlignment = Enum.TextXAlignment.Left,
-		TextYAlignment = Enum.TextYAlignment.Center,
-		TextSize = self.ThemeSettings.TextSize,
-		ZIndex = 19,
-	}, targetFill)
-	self:RegisterTheme(targetKeyLbl, "TextColor3", "body text")
-	self:RegisterFontTarget(targetKeyLbl)
-	self:RegisterFade(shell, targetKeyLbl, "content")
-
-	local targetValLbl = self:Create("TextLabel", {
-		AnchorPoint = Vector2.new(1, 0),
-		Position = UDim2.new(1, -7, 0, 0),
-		Size = UDim2.new(1, -56, 1, 0),
-		BackgroundTransparency = 1,
-		Text = "none in server",
-		TextXAlignment = Enum.TextXAlignment.Right,
-		TextYAlignment = Enum.TextYAlignment.Center,
-		TextTruncate = Enum.TextTruncate.AtEnd,
-		TextSize = self.ThemeSettings.TextSize,
-		ZIndex = 19,
-	}, targetFill)
-	self:RegisterTheme(targetValLbl, "TextColor3", "separator")
-	self:RegisterFontTarget(targetValLbl)
-	self:RegisterFade(shell, targetValLbl, "content")
-
+	local parts = self:BuildFinderStatsCard(holder, shell, 17)
 	local hdrFrame = shell.Fill and shell.Fill:FindFirstChild("Header")
-	local rightTitleLbl = hdrFrame and hdrFrame:FindFirstChild("RightTitle")
-	local mainTitleLbl = hdrFrame and hdrFrame:FindFirstChild("Title")
-	shell._FinderParts = {
-		Title = mainTitleLbl,
-		FilterKey = filterKeyLbl,
-		TargetKey = targetKeyLbl,
-		Status = statusLbl,
-		Hops = hopsValLbl,
-		Found = foundValLbl,
-		Elapsed = elapsedValLbl,
-		Rate = rateValLbl,
-		Server = serverValLbl,
-		Filter = filterValLbl,
-		Target = targetValLbl,
-		RightTitle = rightTitleLbl,
-		Cache = {},
-	}
+	parts.RightTitle = hdrFrame and hdrFrame:FindFirstChild("RightTitle")
+	parts.Title = hdrFrame and hdrFrame:FindFirstChild("Title")
+	shell._FinderParts = parts
+
+	self._FinderStatViews = self._FinderStatViews or {}
+	table.insert(self._FinderStatViews, parts)
 
 	self.LegendaryFinderWindow = shell
+	if self._LastFinderStatsData then
+		self:UpdateLegendaryFinderStats(self._LastFinderStatsData)
+	end
 	if self.DeckSyncState then
 		self.DeckSyncState("legendary", shell.IsOpen)
 	end
 	return shell
 end
 
+function Library:SetFinderTrackerDocked(docked, silent)
+	if self._FinderTrackerDock and self._FinderTrackerDock.SetDocked then
+		self._FinderTrackerDock:SetDocked(docked, silent)
+	end
+end
+
 function Library:SetLegendaryFinderActive(active, opts)
 	local want = not not active
 	opts = opts or {}
+	local hasDockBtn = opts.ShowDockButton ~= false and want
 	if want then
 		local shell = self:CreateLegendaryFinderWindow({
 			Position = opts.Position,
@@ -13155,30 +13541,40 @@ function Library:SetLegendaryFinderActive(active, opts)
 			OnMoved = opts.OnMoved,
 			OnStateChanged = opts.OnStateChanged,
 		})
-		if self.SetDeckDynamicButton then
-			self.SetDeckDynamicButton("legendary", true, {
-				Label = opts.Label or "finder",
-				LayoutOrder = 20,
-				OnClick = function()
-					if self.LegendaryFinderWindow then
-						self.LegendaryFinderWindow:Toggle()
-					end
-				end,
-			})
-		else
-			self._DeckDynamicPending = self._DeckDynamicPending or {}
-			self._DeckDynamicPending["legendary"] = {
-				Visible = true,
-				Opts = {
+		if hasDockBtn then
+			if self.SetDeckDynamicButton then
+				self.SetDeckDynamicButton("legendary", true, {
 					Label = opts.Label or "finder",
 					LayoutOrder = 20,
 					OnClick = function()
-						if self.LegendaryFinderWindow then
+						if self.OnFinderDeckButtonClick then
+							self.OnFinderDeckButtonClick()
+						elseif self.LegendaryFinderWindow then
 							self.LegendaryFinderWindow:Toggle()
 						end
 					end,
-				},
-			}
+				})
+			else
+				self._DeckDynamicPending = self._DeckDynamicPending or {}
+				self._DeckDynamicPending["legendary"] = {
+					Visible = true,
+					Opts = {
+						Label = opts.Label or "finder",
+						LayoutOrder = 20,
+						OnClick = function()
+							if self.OnFinderDeckButtonClick then
+								self.OnFinderDeckButtonClick()
+							elseif self.LegendaryFinderWindow then
+								self.LegendaryFinderWindow:Toggle()
+							end
+						end,
+					},
+				}
+			end
+		elseif self.SetDeckDynamicButton then
+			self.SetDeckDynamicButton("legendary", false)
+		elseif self._DeckDynamicPending then
+			self._DeckDynamicPending["legendary"] = nil
 		end
 		local wantOpen = (opts.Open ~= false)
 		if shell then
@@ -13200,37 +13596,47 @@ function Library:SetLegendaryFinderActive(active, opts)
 end
 
 function Library:UpdateLegendaryFinderStats(data)
-	local shell = self.LegendaryFinderWindow
-	if not (shell and shell._FinderParts and type(data) == "table") then
+	if type(data) ~= "table" then
 		return
 	end
-	local p = shell._FinderParts
-	local c = p.Cache
-	local function setText(lbl, key, val)
-		if not lbl or val == nil then
-			return
-		end
-		local s = tostring(val)
-		if c[key] ~= s then
-			c[key] = s
-			lbl.Text = s
-		end
+	self._LastFinderStatsData = data
+	local views = self._FinderStatViews
+	if not views then
+		return
 	end
-	setText(p.Status, "status", data.Status)
-	setText(p.Hops, "hops", data.Hops)
-	setText(p.Found, "found", data.Found)
-	setText(p.Elapsed, "elapsed", data.Elapsed)
-	setText(p.Rate, "rate", data.Rate)
-	setText(p.Server, "server", data.Server)
-	setText(p.Filter, "filter", data.Filter)
-	setText(p.Target, "target", data.Target)
-	setText(p.RightTitle, "badge", data.Badge)
-	setText(p.Title, "title", data.Title)
-	setText(p.FilterKey, "filterKey", data.FilterKey)
-	setText(p.TargetKey, "targetKey", data.TargetKey)
-	if data.HasTarget ~= nil and c.hasTarget ~= data.HasTarget then
-		c.hasTarget = data.HasTarget
-		p.Target.TextColor3 = data.HasTarget and self.Theme["accent"] or self.Theme["separator"]
+	for idx = #views, 1, -1 do
+		local p = views[idx]
+		if not (p and p.Status and p.Status.Parent) then
+			table.remove(views, idx)
+		else
+			local c = p.Cache
+			local function setText(lbl, key, val)
+				if not lbl or val == nil then
+					return
+				end
+				local s = tostring(val)
+				if c[key] ~= s then
+					c[key] = s
+					lbl.Text = s
+				end
+			end
+			setText(p.Status, "status", data.Status)
+			setText(p.Hops, "hops", data.Hops)
+			setText(p.Found, "found", data.Found)
+			setText(p.Elapsed, "elapsed", data.Elapsed)
+			setText(p.Rate, "rate", data.Rate)
+			setText(p.Server, "server", data.Server)
+			setText(p.Filter, "filter", data.Filter)
+			setText(p.Target, "target", data.Target)
+			setText(p.RightTitle, "badge", data.Badge)
+			setText(p.Title, "title", data.Title)
+			setText(p.FilterKey, "filterKey", data.FilterKey)
+			setText(p.TargetKey, "targetKey", data.TargetKey)
+			if data.HasTarget ~= nil and c.hasTarget ~= data.HasTarget then
+				c.hasTarget = data.HasTarget
+				p.Target.TextColor3 = data.HasTarget and self.Theme["accent"] or self.Theme["separator"]
+			end
+		end
 	end
 end
 
@@ -13985,6 +14391,9 @@ function Library:Window(opts)
 					self:SetEspPreviewVisible(true)
 				end
 			end
+			if type(self.OnFinderVisibilitySync) == "function" then
+				pcall(self.OnFinderVisibilitySync)
+			end
 		end,
 		OnMoved = function(newBasePos)
 			if self.SearchWindow and self.SearchWindow.IsOpen then
@@ -14003,6 +14412,9 @@ function Library:Window(opts)
 	local tabView = self:CreateTabView(shell.Content, shell, {
 		Columns = 2,
 		OnTabChanged = function(tab)
+			if type(self.OnFinderVisibilitySync) == "function" then
+				pcall(self.OnFinderVisibilitySync)
+			end
 			if self._HideEspPreview then
 				return
 			end
@@ -14153,6 +14565,9 @@ function Library:StartLoop()
 				end
 				if dragShell.OnMoved then
 					dragShell.OnMoved(pPos)
+				end
+				if dragShell.OnDragStep then
+					dragShell.OnDragStep(pPos)
 				end
 			end
 			local pRes = dragShell._PendingResize
