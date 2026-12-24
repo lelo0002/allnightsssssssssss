@@ -1,4 +1,4 @@
---43
+--44
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
@@ -12818,7 +12818,8 @@ function Library:CreateLegendaryFinderWindow(opts)
 			math.clamp(math.floor(startPos.Y + 0.5), 6, math.max(6, vp.Y - height - 6))
 		)
 	else
-		startPos = Vector2.new(16, minY)
+		local defaultY = math.clamp(math.floor((vp.Y - height) * 0.5) + 34, minY, math.max(minY, vp.Y - height - 16))
+		startPos = Vector2.new(16, defaultY)
 	end
 
 	if self.LegendaryFinderWindow and self.LegendaryFinderWindow.Frame and self.LegendaryFinderWindow.Frame.Parent then
