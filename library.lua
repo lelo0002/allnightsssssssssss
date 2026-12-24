@@ -1,4 +1,4 @@
---40
+--41
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
@@ -8563,6 +8563,7 @@ function Library:_PreparePreviewClone(sourceModel)
 			desc.CanTouch = false
 			desc.CanQuery = false
 			desc.CastShadow = false
+			desc.LocalTransparencyModifier = 0
 			parts[#parts + 1] = desc
 			local ln = string.lower(desc.Name)
 			local isUtil = (desc.Name == "HumanoidRootPart") or (string.find(ln, "hitbox", 1, true) ~= nil) or (string.find(ln, "collider", 1, true) ~= nil) or (string.find(ln, "kickbox", 1, true) ~= nil)
@@ -8727,9 +8728,9 @@ function Library:Notify(arg1, arg2, arg3)
 	if opts.Model then
 		modelClone, modelDist = self:_PreparePreviewClone(opts.Model)
 	end
-	local vpSize = modelClone and 58 or 0
+	local vpSize = modelClone and 44 or 0
 	local vpReserve = modelClone and (vpSize + 8) or 0
-	local width, height = self:_NotifyMetrics(title, desc, modelClone and 236 or nil, vpReserve, modelClone and (vpSize + 12) or nil)
+	local width, height = self:_NotifyMetrics(title, desc, modelClone and 200 or nil, vpReserve, modelClone and (vpSize + 12) or nil)
 
 	local vp = self:GetViewportSize()
 	local startPos
