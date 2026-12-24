@@ -1,4 +1,4 @@
---47
+--48
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
@@ -9364,14 +9364,16 @@ function Library:CreateDeck()
 	if not self._HideEspPreview then
 		table.insert(buttonDefs, { Id = "esp preview", Label = "esp preview" })
 	end
-	for _, extraDef in ipairs({
-		{ Id = "theme", Label = "theme" },
-		{ Id = "config", Label = "config" },
-		{ Id = "players", Label = "players" },
-		{ Id = "mod list", Label = "mod list" },
-		{ Id = "cloud", Label = "cloud" },
-	}) do
-		table.insert(buttonDefs, extraDef)
+	table.insert(buttonDefs, { Id = "theme", Label = "theme" })
+	table.insert(buttonDefs, { Id = "config", Label = "config" })
+	if not self._HidePlayers then
+		table.insert(buttonDefs, { Id = "players", Label = "players" })
+	end
+	if not self._HideModList then
+		table.insert(buttonDefs, { Id = "mod list", Label = "mod list" })
+	end
+	if not self._HideCloud then
+		table.insert(buttonDefs, { Id = "cloud", Label = "cloud" })
 	end
 
 	for idx, def in ipairs(buttonDefs) do
@@ -13929,6 +13931,15 @@ function Library:Window(opts)
 	if opts.EspPreview == false then
 		self._HideEspPreview = true
 	end
+	if opts.ModList == false then
+		self._HideModList = true
+	end
+	if opts.Cloud == false then
+		self._HideCloud = true
+	end
+	if opts.Players == false then
+		self._HidePlayers = true
+	end
 
 	local winSize = Vector2.new(638, 632)
 	if typeof(opts.Size) == "Vector2" then
@@ -14036,7 +14047,9 @@ function Library:Window(opts)
 		self:CreateEspPreview()
 	end
 	self:CreateKeybindList()
-	self:CreateModListWindow()
+	if not self._HideModList then
+		self:CreateModListWindow()
+	end
 	self:RefreshTheme()
 
 	if autoShow then
