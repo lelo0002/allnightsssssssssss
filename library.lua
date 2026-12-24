@@ -1,4 +1,4 @@
---41
+--42
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
@@ -61,6 +61,7 @@ local Library = {
 	_CloudAvatarCache = {},
 	_CloudLoadedOnce = false,
 	_Dependencies = {},
+	_MutexGroups = {},
 	_ActiveSliderLerps = {},
 	_ActiveDrag = nil,
 	_PendingDragShell = nil,
@@ -4113,6 +4114,7 @@ function Library:AttachSectionMethods(section, shell)
 			Disabled = isDisabled,
 			Flag = flag,
 			Callback = opts.Callback,
+			_MutexGroup = nil,
 			_OnChangedCallbacks = {},
 			_DepListeners = {},
 		}
@@ -4137,7 +4139,31 @@ function Library:AttachSectionMethods(section, shell)
 			end,
 		})
 
-		function toggleObj:Set(val, skipCb)
+		function toggleObj:SetMutexGroup(groupName)
+			if self._MutexGroup and Library._MutexGroups[self._MutexGroup] then
+				local oldList = Library._MutexGroups[self._MutexGroup]
+				local oldIdx = table.find(oldList, self)
+				if oldIdx then
+					table.remove(oldList, oldIdx)
+				end
+			end
+			if type(groupName) == "string" and groupName ~= "" then
+				self._MutexGroup = groupName
+				local grp = Library._MutexGroups[groupName]
+				if not grp then
+					grp = {}
+					Library._MutexGroups[groupName] = grp
+				end
+				if not table.find(grp, self) then
+					table.insert(grp, self)
+				end
+			else
+				self._MutexGroup = nil
+			end
+			return self
+		end
+
+		function toggleObj:Set(val, skipCb, syncCb)
 			if self.Disabled then
 				if not self.Value then
 					return
@@ -4145,6 +4171,17 @@ function Library:AttachSectionMethods(section, shell)
 				val = false
 			else
 				val = not not val
+			end
+			if val and self._MutexGroup then
+				local grp = Library._MutexGroups[self._MutexGroup]
+				if grp then
+					for i = 1, #grp do
+						local peer = grp[i]
+						if peer ~= self and peer.Value then
+							peer:Set(false, skipCb, true)
+						end
+					end
+				end
 			end
 			self.Value = val
 			refreshVisual()
@@ -4159,15 +4196,27 @@ function Library:AttachSectionMethods(section, shell)
 			end
 			if not skipCb then
 				if self.Callback then
-					task.spawn(self.Callback, val)
+					if syncCb then
+						pcall(self.Callback, val)
+					else
+						task.spawn(self.Callback, val)
+					end
 				end
 				for _, fn in ipairs(self._OnChangedCallbacks) do
-					task.spawn(fn, val)
+					if syncCb then
+						pcall(fn, val)
+					else
+						task.spawn(fn, val)
+					end
 				end
 			end
 			for _, fn in ipairs(self._DepListeners) do
 				pcall(fn)
 			end
+		end
+
+		if opts.MutexGroup then
+			toggleObj:SetMutexGroup(opts.MutexGroup)
 		end
 
 		function toggleObj:SetDisabled(d)
@@ -6287,6 +6336,18 @@ function Library:AttachSectionMethods(section, shell)
 	Library:AttachLinoriaMethods(section)
 end
 
+function Library:BindExclusiveToggles(groupName, list)
+	if type(groupName) ~= "string" or groupName == "" or type(list) ~= "table" then
+		return
+	end
+	for i = 1, #list do
+		local tgl = list[i]
+		if type(tgl) == "table" and type(tgl.SetMutexGroup) == "function" then
+			tgl:SetMutexGroup(groupName)
+		end
+	end
+end
+
 function Library:AttachLinoriaMethods(target)
 	function target:AddToggle(idx, info)
 		info = info or {}
@@ -6295,6 +6356,7 @@ function Library:AttachLinoriaMethods(target)
 			Default = info.Default,
 			Risky = info.Risky == true,
 			Disabled = info.Disabled == true,
+			MutexGroup = info.MutexGroup,
 			Flag = idx,
 			Tooltip = info.Tooltip or info.DisabledTooltip,
 			Callback = info.Callback,
@@ -8568,22 +8630,26 @@ function Library:_PreparePreviewClone(sourceModel)
 			local ln = string.lower(desc.Name)
 			local isUtil = (desc.Name == "HumanoidRootPart") or (string.find(ln, "hitbox", 1, true) ~= nil) or (string.find(ln, "collider", 1, true) ~= nil) or (string.find(ln, "kickbox", 1, true) ~= nil)
 			if not isUtil then
-				local p = desc.Position
-				local hs = desc.Size * 0.5
+				local cf = desc.CFrame
+				local px, py, pz, r00, r01, r02, r10, r11, r12, r20, r21, r22 = cf:GetComponents()
+				local sz = desc.Size * 0.5
+				local ex = math.abs(r00) * sz.X + math.abs(r01) * sz.Y + math.abs(r02) * sz.Z
+				local ey = math.abs(r10) * sz.X + math.abs(r11) * sz.Y + math.abs(r12) * sz.Z
+				local ez = math.abs(r20) * sz.X + math.abs(r21) * sz.Y + math.abs(r22) * sz.Z
 				if desc.Transparency < 0.98 then
 					visCount += 1
-					if p.X - hs.X < minX then minX = p.X - hs.X end
-					if p.Y - hs.Y < minY then minY = p.Y - hs.Y end
-					if p.Z - hs.Z < minZ then minZ = p.Z - hs.Z end
-					if p.X + hs.X > maxX then maxX = p.X + hs.X end
-					if p.Y + hs.Y > maxY then maxY = p.Y + hs.Y end
-					if p.Z + hs.Z > maxZ then maxZ = p.Z + hs.Z end
+					if px - ex < minX then minX = px - ex end
+					if py - ey < minY then minY = py - ey end
+					if pz - ez < minZ then minZ = pz - ez end
+					if px + ex > maxX then maxX = px + ex end
+					if py + ey > maxY then maxY = py + ey end
+					if pz + ez > maxZ then maxZ = pz + ez end
 				elseif not fallbackMin then
-					fallbackMin = p - hs
-					fallbackMax = p + hs
+					fallbackMin = Vector3.new(px - ex, py - ey, pz - ez)
+					fallbackMax = Vector3.new(px + ex, py + ey, pz + ez)
 				else
-					fallbackMin = Vector3.new(math.min(fallbackMin.X, p.X - hs.X), math.min(fallbackMin.Y, p.Y - hs.Y), math.min(fallbackMin.Z, p.Z - hs.Z))
-					fallbackMax = Vector3.new(math.max(fallbackMax.X, p.X + hs.X), math.max(fallbackMax.Y, p.Y + hs.Y), math.max(fallbackMax.Z, p.Z + hs.Z))
+					fallbackMin = Vector3.new(math.min(fallbackMin.X, px - ex), math.min(fallbackMin.Y, py - ey), math.min(fallbackMin.Z, pz - ez))
+					fallbackMax = Vector3.new(math.max(fallbackMax.X, px + ex), math.max(fallbackMax.Y, py + ey), math.max(fallbackMax.Z, pz + ez))
 				end
 			end
 		end
@@ -8832,7 +8898,7 @@ function Library:Notify(arg1, arg2, arg3)
 	self:RegisterTheme(bodyLbl, "TextColor3", "active text")
 	self:RegisterFontTarget(bodyLbl)
 
-	local vpOuter, vpInner, vpFill, vpFrame, spinCam
+	local vpOuter, vpInner, vpFill, vpTopLine, vpFrame, spinCam
 	if modelClone then
 		vpOuter, vpInner, vpFill = self:CreateBox(fill, {
 			Name = "NotifModelWell",
@@ -8843,13 +8909,24 @@ function Library:Notify(arg1, arg2, arg3)
 			BottomKey = "well bottom",
 			ZIndex = 73,
 		})
+		vpTopLine = self:Create("Frame", {
+			Position = UDim2.fromOffset(0, 0),
+			Size = UDim2.new(1, 0, 0, 1),
+			BackgroundColor3 = Color3.new(1, 1, 1),
+			BorderSizePixel = 0,
+			ZIndex = 75,
+		}, vpFill)
+		local vpTopGrad = self:Create("UIGradient", { Rotation = 0 }, vpTopLine)
+		self:RegisterGradient(vpTopGrad, "accent", function(t)
+			return t["inner border"]:Lerp(t["accent"], 0.35)
+		end)
 		vpFrame = self:Create("ViewportFrame", {
 			Name = "NotifViewport",
 			Size = UDim2.fromScale(1, 1),
 			BackgroundTransparency = 1,
-			Ambient = Color3.fromRGB(205, 210, 220),
+			Ambient = Color3.fromRGB(222, 226, 234),
 			LightColor = Color3.fromRGB(255, 255, 255),
-			LightDirection = Vector3.new(-0.4, -0.8, -0.5),
+			LightDirection = Vector3.new(-0.35, -0.75, -0.55),
 			ZIndex = 74,
 		}, vpFill)
 		local wm = self:Create("WorldModel", {}, vpFrame)
@@ -8992,6 +9069,9 @@ function Library:Notify(arg1, arg2, arg3)
 		table.insert(fadeTargets, { Obj = vpOuter, Prop = "BackgroundTransparency", Base = 0 })
 		table.insert(fadeTargets, { Obj = vpInner, Prop = "BackgroundTransparency", Base = 0 })
 		table.insert(fadeTargets, { Obj = vpFill, Prop = "BackgroundTransparency", Base = 0 })
+		if vpTopLine then
+			table.insert(fadeTargets, { Obj = vpTopLine, Prop = "BackgroundTransparency", Base = 0 })
+		end
 		table.insert(fadeTargets, { Obj = vpFrame, Prop = "ImageTransparency", Base = 0 })
 	end
 
@@ -9049,7 +9129,7 @@ function Library:Notify(arg1, arg2, arg3)
 	notif._ApplyAlpha = applyNotifAlpha
 	table.insert(self._NotifFades, notif)
 
-	local initPct = ParseNotifPercent(desc)
+	local initPct = (not modelClone and opts.AutoProgress ~= true) and ParseNotifPercent(desc) or nil
 	if initPct ~= nil then
 		notif._ManualProgress = true
 		lineFill.Size = UDim2.fromScale(initPct, 1)
@@ -14375,6 +14455,7 @@ function Library:Unload()
 	self._ActiveDrag = nil
 	self._PendingDragShell = nil
 	table.clear(self._NotifFades)
+	table.clear(self._MutexGroups)
 	for _, fn in ipairs(self.OnUnloadCallbacks) do
 		pcall(fn)
 	end
