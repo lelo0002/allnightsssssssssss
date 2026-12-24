@@ -1,4 +1,4 @@
---38
+--39
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
@@ -6532,7 +6532,7 @@ function Library:CreateTabView(parent, shell, opts)
 		end
 	end
 
-	function view:SelectTab(tab)
+	function view:SelectTab(tab, smooth)
 		if self.ActiveTab == tab then
 			return
 		end
@@ -6547,18 +6547,41 @@ function Library:CreateTabView(parent, shell, opts)
 				tab._SyncedAlpha = shell._ContentAlpha
 			end
 		end
+		local prevTab = self.ActiveTab
+		local prevIdx, nextIdx
+		if smooth and prevTab then
+			for i, t in ipairs(self.Tabs) do
+				if t == prevTab then
+					prevIdx = i
+				end
+				if t == tab then
+					nextIdx = i
+				end
+			end
+		end
+		self._SwitchEpoch = (self._SwitchEpoch or 0) + 1
+		local switchEp = self._SwitchEpoch
+		local slideOutPrev = (smooth == true and prevTab ~= nil and prevIdx ~= nil and nextIdx ~= nil)
+		local dir = (slideOutPrev and nextIdx < prevIdx) and -1 or 1
 		for _, t in ipairs(self.Tabs) do
 			local isAct = (t == tab)
-			t.Page.Visible = isAct
 			Library:SetFadeBase(shell, t.Fill, "BackgroundTransparency", isAct and 0 or 1)
 			if isAct then
-				Library:Tween(t.Label, TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+				t.Page.Visible = true
+				Library:Tween(t.Label, TweenInfo.new(smooth and 0.24 or 0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
 					TextColor3 = Library.Theme["active text"],
 				})
-				t.Page.Position = UDim2.fromOffset(0, 4)
-				Library:Tween(t.Page, TweenInfo.new(0.16, Enum.EasingStyle.Quart, Enum.EasingDirection.Out), {
-					Position = UDim2.fromOffset(0, 0),
-				})
+				if slideOutPrev then
+					t.Page.Position = UDim2.fromOffset(dir * 26, 0)
+					Library:Tween(t.Page, TweenInfo.new(0.32, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), {
+						Position = UDim2.fromOffset(0, 0),
+					})
+				else
+					t.Page.Position = UDim2.fromOffset(0, 4)
+					Library:Tween(t.Page, TweenInfo.new(0.16, Enum.EasingStyle.Quart, Enum.EasingDirection.Out), {
+						Position = UDim2.fromOffset(0, 0),
+					})
+				end
 				if t._SyncSizes then
 					for _, fn in ipairs(t._SyncSizes) do
 						fn()
@@ -6572,7 +6595,21 @@ function Library:CreateTabView(parent, shell, opts)
 					end)
 				end
 			else
-				Library:Tween(t.Label, TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+				if slideOutPrev and t == prevTab then
+					local outTw = Library:Tween(t.Page, TweenInfo.new(0.24, Enum.EasingStyle.Cubic, Enum.EasingDirection.Out), {
+						Position = UDim2.fromOffset(-dir * 18, 0),
+					})
+					outTw.Completed:Connect(function()
+						if self._SwitchEpoch == switchEp and self.ActiveTab ~= t then
+							t.Page.Visible = false
+							t.Page.Position = UDim2.fromOffset(0, 0)
+						end
+					end)
+				else
+					t.Page.Visible = false
+					t.Page.Position = UDim2.fromOffset(0, 0)
+				end
+				Library:Tween(t.Label, TweenInfo.new(smooth and 0.24 or 0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
 					TextColor3 = Library.Theme["body text"],
 				})
 			end
