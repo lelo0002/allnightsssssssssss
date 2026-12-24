@@ -1,4 +1,4 @@
---46
+--47
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
@@ -9198,7 +9198,7 @@ function Library:CreateDeck()
 	ParentGuiSafe(deckGui)
 	self.DeckGui = deckGui
 
-	local topY = math.max(12, GuiInset + 8)
+	local topY = GuiInset > 0 and math.max(14, math.floor(GuiInset * 0.55)) or 10
 	local outer = self:Create("Frame", {
 		Name = "LibraryDeck",
 		AnchorPoint = Vector2.new(0.5, 0),
