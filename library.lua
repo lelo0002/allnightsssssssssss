@@ -1,4 +1,4 @@
---45
+--46
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
@@ -9360,13 +9360,19 @@ function Library:CreateDeck()
 	local deckButtons = {}
 	local buttonDefs = {
 		{ Id = "main", Label = "main" },
-		{ Id = "esp preview", Label = "esp preview" },
+	}
+	if not self._HideEspPreview then
+		table.insert(buttonDefs, { Id = "esp preview", Label = "esp preview" })
+	end
+	for _, extraDef in ipairs({
 		{ Id = "theme", Label = "theme" },
 		{ Id = "config", Label = "config" },
 		{ Id = "players", Label = "players" },
 		{ Id = "mod list", Label = "mod list" },
 		{ Id = "cloud", Label = "cloud" },
-	}
+	}) do
+		table.insert(buttonDefs, extraDef)
+	end
 
 	for idx, def in ipairs(buttonDefs) do
 		local txtSize = self:MeasureText(def.Label, 12)
@@ -13920,6 +13926,9 @@ function Library:Window(opts)
 	if opts.CloudApiUrl then
 		self.CloudApiUrl = opts.CloudApiUrl
 	end
+	if opts.EspPreview == false then
+		self._HideEspPreview = true
+	end
 
 	local winSize = Vector2.new(638, 632)
 	if typeof(opts.Size) == "Vector2" then
@@ -13983,6 +13992,9 @@ function Library:Window(opts)
 	local tabView = self:CreateTabView(shell.Content, shell, {
 		Columns = 2,
 		OnTabChanged = function(tab)
+			if self._HideEspPreview then
+				return
+			end
 			local isVisuals = tab.EspPreview == true or (string.lower(tab.Name) == "visuals")
 			local keep = isVisuals or self._EspPinned == true
 			if self.MainWindow and self.MainWindow.IsOpen then
@@ -14020,7 +14032,9 @@ function Library:Window(opts)
 
 	self:LoadDefaultTheme()
 	self:CreateDeck()
-	self:CreateEspPreview()
+	if not self._HideEspPreview then
+		self:CreateEspPreview()
+	end
 	self:CreateKeybindList()
 	self:CreateModListWindow()
 	self:RefreshTheme()
@@ -14036,6 +14050,12 @@ end
 
 function Library:CreateWindow(opts)
 	return self:Window(opts)
+end
+
+function Library:Toggle()
+	if self.MainWindow then
+		self.MainWindow:Toggle()
+	end
 end
 
 local IsLineVisible = LPH_NO_VIRTUALIZE(function(inst)
