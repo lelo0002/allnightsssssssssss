@@ -1,4 +1,4 @@
---42
+--43
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
@@ -737,8 +737,8 @@ function Library:RegisterGradient(gradient, topKey, bottomKey)
 		BottomKey = bottomKey,
 	}
 	table.insert(self.GradientRegistry, entry)
-	local c1 = type(topKey) == "function" and topKey(self.Theme) or self.Theme[topKey]
-	local c2 = type(bottomKey) == "function" and bottomKey(self.Theme) or self.Theme[bottomKey]
+	local c1 = (type(topKey) == "function" and topKey(self.Theme) or self.Theme[topKey]) or self.Theme["child top"] or Color3.fromRGB(24, 24, 24)
+	local c2 = (type(bottomKey) == "function" and bottomKey(self.Theme) or self.Theme[bottomKey]) or self.Theme["child bottom"] or Color3.fromRGB(16, 16, 16)
 	gradient.Color = ColorSequence.new(c1, c2)
 	return entry
 end
@@ -1223,8 +1223,8 @@ function Library:RefreshTheme()
 		if not entry.Gradient or not entry.Gradient.Parent then
 			table.remove(self.GradientRegistry, i)
 		else
-			local c1 = type(entry.TopKey) == "function" and entry.TopKey(self.Theme) or self.Theme[entry.TopKey]
-			local c2 = type(entry.BottomKey) == "function" and entry.BottomKey(self.Theme) or self.Theme[entry.BottomKey]
+			local c1 = (type(entry.TopKey) == "function" and entry.TopKey(self.Theme) or self.Theme[entry.TopKey]) or self.Theme["child top"] or Color3.fromRGB(24, 24, 24)
+			local c2 = (type(entry.BottomKey) == "function" and entry.BottomKey(self.Theme) or self.Theme[entry.BottomKey]) or self.Theme["child bottom"] or Color3.fromRGB(16, 16, 16)
 			entry.Gradient.Color = ColorSequence.new(c1, c2)
 		end
 	end
@@ -8905,8 +8905,8 @@ function Library:Notify(arg1, arg2, arg3)
 			AnchorPoint = Vector2.new(1, 0.5),
 			Position = UDim2.new(1, -5, 0.5, 1),
 			Size = UDim2.fromOffset(vpSize, vpSize),
-			TopKey = "well top",
-			BottomKey = "well bottom",
+			TopKey = "child top",
+			BottomKey = "child bottom",
 			ZIndex = 73,
 		})
 		vpTopLine = self:Create("Frame", {
@@ -12875,8 +12875,8 @@ function Library:CreateLegendaryFinderWindow(opts)
 		Name = "StatusBanner",
 		Position = UDim2.fromOffset(0, 0),
 		Size = UDim2.new(1, 0, 0, 24),
-		TopKey = "well top",
-		BottomKey = "well bottom",
+		TopKey = "child top",
+		BottomKey = "child bottom",
 		ZIndex = 18,
 	})
 	self:RegisterFade(shell, statusOuter, "well")
@@ -12970,8 +12970,8 @@ function Library:CreateLegendaryFinderWindow(opts)
 		Name = "DetailWell",
 		Position = UDim2.fromOffset(0, 74),
 		Size = UDim2.new(1, 0, 0, 58),
-		TopKey = "well top",
-		BottomKey = "well bottom",
+		TopKey = "child top",
+		BottomKey = "child bottom",
 		ZIndex = 18,
 	})
 	self:RegisterFade(shell, detailOuter, "well")
