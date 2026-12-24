@@ -1,4 +1,4 @@
---37
+--38
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
@@ -6941,13 +6941,14 @@ function Library:CreateTabView(parent, shell, opts)
 			makeEdge(Vector2.new(1, 0), UDim2.new(1, 0, 0, 0), UDim2.new(0, 1, 1, 0), "outer border", 5)
 			makeEdge(Vector2.new(1, 0), UDim2.new(1, -1, 0, 2), UDim2.new(0, 1, 1, -3), "inner border", 5)
 
-			local bottomBar = tbOpts.ButtonsBottom == true
-			local headerText = bottomBar and tbOpts.Title or nil
-			local bodyY = bottomBar and ((headerText and headerText ~= "") and 28 or 8) or 28
+			local headerText = tbOpts.Title
+			local hasTitle = (type(headerText) == "string" and headerText ~= "")
+			local subBarY = hasTitle and 23 or 2
+			local hasRow2 = false
 
 			local subBar = Library:Create("Frame", {
 				Name = "SubTabBar",
-				Position = bottomBar and UDim2.new(0, 2, 1, -22) or UDim2.new(0, 2, 0, 2),
+				Position = UDim2.new(0, 2, 0, subBarY),
 				Size = UDim2.new(1, -4, 0, 20),
 				BackgroundColor3 = Color3.new(1, 1, 1),
 				BorderSizePixel = 0,
@@ -6959,7 +6960,7 @@ function Library:CreateTabView(parent, shell, opts)
 			}, subBar)
 			Library:RegisterGradient(subBarGrad, "tab top", "tab bottom")
 
-			if headerText and headerText ~= "" then
+			if hasTitle then
 				local hdrBar = Library:Create("Frame", {
 					Name = "TabboxTitleBar",
 					Position = UDim2.new(0, 2, 0, 2),
@@ -6995,8 +6996,18 @@ function Library:CreateTabView(parent, shell, opts)
 				Library:RegisterTheme(hdrSep, "BackgroundColor3", "inner border")
 			end
 
+			local rowSep = Library:Create("Frame", {
+				Name = "SubRowSep",
+				Position = UDim2.new(0, 0, 0, 20),
+				Size = UDim2.new(1, 0, 0, 1),
+				BorderSizePixel = 0,
+				Visible = false,
+				ZIndex = 8,
+			}, subBar)
+			Library:RegisterTheme(rowSep, "BackgroundColor3", "inner border")
+
 			local subBarSep = Library:Create("Frame", {
-				Position = bottomBar and UDim2.new(0, 2, 1, -24) or UDim2.new(0, 2, 0, 22),
+				Position = UDim2.new(0, 2, 0, subBarY + 20),
 				Size = UDim2.new(1, -4, 0, 1),
 				BorderSizePixel = 0,
 				ZIndex = 5,
@@ -7005,7 +7016,7 @@ function Library:CreateTabView(parent, shell, opts)
 
 			local subBody = Library:Create("Frame", {
 				Name = "SubBody",
-				Position = UDim2.fromOffset(8, bodyY),
+				Position = UDim2.fromOffset(8, subBarY + 26),
 				Size = UDim2.new(1, -16, 0, 0),
 				BackgroundTransparency = 1,
 				ZIndex = 5,
@@ -7016,24 +7027,65 @@ function Library:CreateTabView(parent, shell, opts)
 				Tabs = {},
 				ActiveTab = nil,
 			}
+			local rowDivs = {}
 
 			local function syncTabboxHeight()
 				local act = tabbox.ActiveTab
 				local h = act and act.Layout.AbsoluteContentSize.Y or 0
+				local barH = hasRow2 and 41 or 20
+				local bodyY = subBarY + barH + 6
+				subBar.Size = UDim2.new(1, -4, 0, barH)
+				subBarSep.Position = UDim2.new(0, 2, 0, subBarY + barH)
+				subBody.Position = UDim2.fromOffset(8, bodyY)
 				subBody.Size = UDim2.new(1, -16, 0, h)
-				tbOuter.Size = UDim2.new(1, 0, 0, h + bodyY + 6 + (bottomBar and 26 or 0))
+				tbOuter.Size = UDim2.new(1, 0, 0, h + bodyY + 6)
+			end
+
+			local function layoutRowButtons(rowTabs, yOff, divIdx)
+				local count = #rowTabs
+				if count == 0 then
+					return divIdx
+				end
+				local w = 1 / count
+				for i, st in ipairs(rowTabs) do
+					st.BtnOuter.Position = UDim2.new((i - 1) * w, 0, 0, yOff)
+					st.BtnOuter.Size = UDim2.new(w, 0, 0, 20)
+					if i < count then
+						divIdx += 1
+						local div = rowDivs[divIdx]
+						if not div then
+							div = Library:Create("Frame", {
+								BorderSizePixel = 0,
+								ZIndex = 8,
+							}, subBar)
+							Library:RegisterTheme(div, "BackgroundColor3", "inner border")
+							rowDivs[divIdx] = div
+						end
+						div.Position = UDim2.new(i * w, 0, 0, yOff)
+						div.Size = UDim2.new(0, 1, 0, 20)
+						div.Visible = true
+					end
+				end
+				return divIdx
 			end
 
 			local function layoutSubButtons()
-				local n = #tabbox.Tabs
-				if n == 0 then
-					return
+				local row1, row2 = {}, {}
+				for _, st in ipairs(tabbox.Tabs) do
+					if st.Row == 2 then
+						table.insert(row2, st)
+					else
+						table.insert(row1, st)
+					end
 				end
-				for i, st in ipairs(tabbox.Tabs) do
-					local w = 1 / n
-					st.BtnOuter.Position = UDim2.fromScale((i - 1) * w, 0)
-					st.BtnOuter.Size = UDim2.new(w, 0, 1, 0)
+				hasRow2 = (#row2 > 0)
+				rowSep.Visible = hasRow2
+				for _, div in ipairs(rowDivs) do
+					div.Visible = false
 				end
+				local divIdx = layoutRowButtons(row1, 0, 0)
+				layoutRowButtons(row2, 21, divIdx)
+				syncTabboxHeight()
 			end
 
 			local function selectSubTab(st)
@@ -7053,7 +7105,12 @@ function Library:CreateTabView(parent, shell, opts)
 				syncTabboxHeight()
 			end
 
-			function tabbox:AddTab(subName)
+			function tabbox:AddTab(subName, subOpts)
+				if type(subName) == "table" then
+					subOpts = subName
+					subName = subOpts.Name
+				end
+				subOpts = subOpts or {}
 				subName = tostring(subName or "tab")
 				local bOuter = Library:Create("Frame", {
 					Name = "SubTab_" .. subName,
@@ -7116,6 +7173,7 @@ function Library:CreateTabView(parent, shell, opts)
 					BtnOuter = bOuter,
 					BtnFill = bFill,
 					BtnLabel = bLbl,
+					Row = (subOpts.Row == 2 or subOpts.BottomRow == true) and 2 or 1,
 					_Order = 0,
 				}
 				subTab.Path = {
