@@ -1,4 +1,4 @@
---36
+--37
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
@@ -6941,9 +6941,13 @@ function Library:CreateTabView(parent, shell, opts)
 			makeEdge(Vector2.new(1, 0), UDim2.new(1, 0, 0, 0), UDim2.new(0, 1, 1, 0), "outer border", 5)
 			makeEdge(Vector2.new(1, 0), UDim2.new(1, -1, 0, 2), UDim2.new(0, 1, 1, -3), "inner border", 5)
 
+			local bottomBar = tbOpts.ButtonsBottom == true
+			local headerText = bottomBar and tbOpts.Title or nil
+			local bodyY = bottomBar and ((headerText and headerText ~= "") and 28 or 8) or 28
+
 			local subBar = Library:Create("Frame", {
 				Name = "SubTabBar",
-				Position = UDim2.new(0, 2, 0, 2),
+				Position = bottomBar and UDim2.new(0, 2, 1, -22) or UDim2.new(0, 2, 0, 2),
 				Size = UDim2.new(1, -4, 0, 20),
 				BackgroundColor3 = Color3.new(1, 1, 1),
 				BorderSizePixel = 0,
@@ -6955,8 +6959,44 @@ function Library:CreateTabView(parent, shell, opts)
 			}, subBar)
 			Library:RegisterGradient(subBarGrad, "tab top", "tab bottom")
 
+			if headerText and headerText ~= "" then
+				local hdrBar = Library:Create("Frame", {
+					Name = "TabboxTitleBar",
+					Position = UDim2.new(0, 2, 0, 2),
+					Size = UDim2.new(1, -4, 0, 20),
+					BackgroundColor3 = Color3.new(1, 1, 1),
+					BorderSizePixel = 0,
+					ZIndex = 4,
+				}, tbOuter)
+				local hdrGrad = Library:Create("UIGradient", {
+					Rotation = 90,
+				}, hdrBar)
+				Library:RegisterGradient(hdrGrad, "tab top", "tab bottom")
+				local hdrLbl = Library:Create("TextLabel", {
+					Name = "TabboxTitle",
+					Position = UDim2.fromOffset(2, 2),
+					Size = UDim2.new(1, -4, 0, 20),
+					BackgroundTransparency = 1,
+					Text = string.lower(tostring(headerText)),
+					TextXAlignment = Enum.TextXAlignment.Center,
+					TextYAlignment = Enum.TextYAlignment.Center,
+					TextSize = Library.ThemeSettings.TextSize,
+					ZIndex = 6,
+				}, tbOuter)
+				Library:RegisterTheme(hdrLbl, "TextColor3", "active text")
+				Library:RegisterFontTarget(hdrLbl)
+				local hdrSep = Library:Create("Frame", {
+					Name = "TabboxTitleSep",
+					Position = UDim2.new(0, 2, 0, 22),
+					Size = UDim2.new(1, -4, 0, 1),
+					BorderSizePixel = 0,
+					ZIndex = 5,
+				}, tbOuter)
+				Library:RegisterTheme(hdrSep, "BackgroundColor3", "inner border")
+			end
+
 			local subBarSep = Library:Create("Frame", {
-				Position = UDim2.new(0, 2, 0, 22),
+				Position = bottomBar and UDim2.new(0, 2, 1, -24) or UDim2.new(0, 2, 0, 22),
 				Size = UDim2.new(1, -4, 0, 1),
 				BorderSizePixel = 0,
 				ZIndex = 5,
@@ -6965,7 +7005,7 @@ function Library:CreateTabView(parent, shell, opts)
 
 			local subBody = Library:Create("Frame", {
 				Name = "SubBody",
-				Position = UDim2.fromOffset(8, 28),
+				Position = UDim2.fromOffset(8, bodyY),
 				Size = UDim2.new(1, -16, 0, 0),
 				BackgroundTransparency = 1,
 				ZIndex = 5,
@@ -6981,7 +7021,7 @@ function Library:CreateTabView(parent, shell, opts)
 				local act = tabbox.ActiveTab
 				local h = act and act.Layout.AbsoluteContentSize.Y or 0
 				subBody.Size = UDim2.new(1, -16, 0, h)
-				tbOuter.Size = UDim2.new(1, 0, 0, h + 34)
+				tbOuter.Size = UDim2.new(1, 0, 0, h + bodyY + 6 + (bottomBar and 26 or 0))
 			end
 
 			local function layoutSubButtons()
@@ -7145,10 +7185,20 @@ function Library:CreateTabView(parent, shell, opts)
 		end
 
 		function tabObj:AddLeftTabbox(name)
+			if type(name) == "table" then
+				local o = table.clone(name)
+				o.Side = "left"
+				return self:Tabbox(o)
+			end
 			return self:Tabbox({ Name = name, Side = "left" })
 		end
 
 		function tabObj:AddRightTabbox(name)
+			if type(name) == "table" then
+				local o = table.clone(name)
+				o.Side = "right"
+				return self:Tabbox(o)
+			end
 			return self:Tabbox({ Name = name, Side = "right" })
 		end
 
@@ -9144,6 +9194,240 @@ function Library:CreateDeck()
 		end
 	end
 
+	local dynamicDeckButtons = {}
+	self._DeckDynamicPending = self._DeckDynamicPending or {}
+
+	local function createDynamicDeckButton(id, opts)
+		opts = opts or {}
+		local labelStr = opts.Label or tostring(id)
+		local txtSize = self:MeasureText(labelStr, 12)
+		local bW = math.max(52, math.ceil(txtSize.X) + 22)
+
+		local slot = self:Create("Frame", {
+			Name = "DeckDynSlot_" .. tostring(id),
+			Size = UDim2.fromOffset(0, 20),
+			BackgroundTransparency = 1,
+			BorderSizePixel = 0,
+			ClipsDescendants = true,
+			Visible = false,
+			LayoutOrder = opts.LayoutOrder or 20,
+			ZIndex = 4,
+		}, fill)
+
+		local bOuter, bInner, bFill, bGrad = self:CreateBox(slot, {
+			Name = "DeckBtn_" .. tostring(id),
+			Position = UDim2.fromOffset(0, 7),
+			Size = UDim2.fromOffset(bW, 20),
+			TopKey = "tab top",
+			BottomKey = "tab bottom",
+			ZIndex = 4,
+		})
+
+		local dot = self:Create("Frame", {
+			Name = "StatusDot",
+			AnchorPoint = Vector2.new(0, 0.5),
+			Position = UDim2.new(0, 6, 0.5, 0),
+			Size = UDim2.fromOffset(4, 4),
+			BorderSizePixel = 0,
+			ZIndex = 5,
+		}, bFill)
+		self:Create("UICorner", { CornerRadius = UDim.new(1, 0) }, dot)
+		self:RegisterTheme(dot, "BackgroundColor3", "accent")
+
+		local bLbl = self:Create("TextLabel", {
+			Position = UDim2.fromOffset(14, 0),
+			Size = UDim2.new(1, -18, 1, 0),
+			BackgroundTransparency = 1,
+			Text = labelStr,
+			TextXAlignment = Enum.TextXAlignment.Left,
+			TextYAlignment = Enum.TextYAlignment.Center,
+			TextSize = 12,
+			ZIndex = 5,
+		}, bFill)
+		self:RegisterFontTarget(bLbl)
+
+		local introBar = self:Create("Frame", {
+			Name = "IntroSweep",
+			Position = UDim2.fromOffset(0, 0),
+			Size = UDim2.new(0, 0, 0, 1),
+			BackgroundTransparency = 1,
+			BorderSizePixel = 0,
+			ZIndex = 6,
+		}, bFill)
+		self:RegisterTheme(introBar, "BackgroundColor3", "accent")
+
+		local bBtn = self:Create("TextButton", {
+			Size = UDim2.fromScale(1, 1),
+			BackgroundTransparency = 1,
+			Text = "",
+			ZIndex = 7,
+		}, bOuter)
+
+		table.insert(deckButtonBoxes, bOuter)
+
+		local entry = {
+			Id = id,
+			Active = false,
+			Hovering = false,
+			Shown = false,
+			AnimEpoch = 0,
+			Width = bW,
+			Slot = slot,
+			Outer = bOuter,
+			Inner = bInner,
+			Fill = bFill,
+			Dot = dot,
+			Label = bLbl,
+			IntroBar = introBar,
+			Gradient = bGrad,
+			OnClick = opts.OnClick,
+		}
+
+		local function syncBtnStyle()
+			local act = entry.Active
+			local hov = entry.Hovering
+			local targetBorder = act and Library.Theme["accent"] or (hov and Library.Theme["inner border"]:Lerp(Library.Theme["accent"], 0.4) or Library.Theme["inner border"])
+			local targetText = act and Library.Theme["accent"] or (hov and Library.Theme["hover text"] or Library.Theme["body text"])
+			local tTop = act and Library.Theme["active tab top"] or Library.Theme["tab top"]
+			local tBot = act and Library.Theme["active tab bottom"] or Library.Theme["tab bottom"]
+			Library:Tween(bInner, TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+				BackgroundColor3 = targetBorder,
+			})
+			Library:Tween(bLbl, TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+				TextColor3 = targetText,
+			})
+			bGrad.Color = ColorSequence.new(tTop, tBot)
+		end
+
+		entry.Sync = syncBtnStyle
+		syncBtnStyle()
+
+		table.insert(self.ThemeRegistry, {
+			Object = bInner,
+			Property = "BackgroundColor3",
+			Key = function(t)
+				return entry.Active and t["accent"] or t["inner border"]
+			end,
+		})
+		table.insert(self.ThemeRegistry, {
+			Object = bLbl,
+			Property = "TextColor3",
+			Key = function(t)
+				return entry.Active and t["accent"] or t["body text"]
+			end,
+		})
+		table.insert(self.GradientRegistry, {
+			Gradient = bGrad,
+			TopKey = function(t)
+				return entry.Active and t["active tab top"] or t["tab top"]
+			end,
+			BottomKey = function(t)
+				return entry.Active and t["active tab bottom"] or t["tab bottom"]
+			end,
+		})
+
+		bBtn.MouseEnter:Connect(function()
+			entry.Hovering = true
+			syncBtnStyle()
+		end)
+		bBtn.MouseLeave:Connect(function()
+			entry.Hovering = false
+			syncBtnStyle()
+		end)
+		bBtn.MouseButton1Click:Connect(function()
+			if entry.OnClick then
+				entry.OnClick()
+			elseif id == "legendary" then
+				if not self.LegendaryFinderWindow then
+					self:CreateLegendaryFinderWindow()
+				end
+				if self.LegendaryFinderWindow then
+					self.LegendaryFinderWindow:Toggle()
+				end
+			end
+		end)
+
+		deckButtons[id] = entry
+		dynamicDeckButtons[id] = entry
+		return entry
+	end
+
+	function self.SetDeckDynamicButton(id, visible, opts)
+		local want = not not visible
+		local entry = dynamicDeckButtons[id]
+		if not entry then
+			if not want then
+				return
+			end
+			entry = createDynamicDeckButton(id, opts)
+		elseif opts and opts.OnClick then
+			entry.OnClick = opts.OnClick
+		end
+		if entry.Shown == want then
+			return
+		end
+		entry.Shown = want
+		entry.AnimEpoch += 1
+		local ep = entry.AnimEpoch
+		if want then
+			entry.Slot.Visible = true
+			entry.Slot.Size = UDim2.fromOffset(0, 20)
+			entry.Outer.Position = UDim2.fromOffset(0, 7)
+			entry.Outer.BackgroundTransparency = 1
+			entry.Inner.BackgroundTransparency = 1
+			entry.Fill.BackgroundTransparency = 1
+			entry.Dot.BackgroundTransparency = 1
+			entry.Label.TextTransparency = 1
+			entry.Inner.BackgroundColor3 = self.Theme["accent"]
+			entry.IntroBar.Size = UDim2.new(0, 0, 0, 1)
+			entry.IntroBar.BackgroundTransparency = 0.05
+
+			self:Tween(entry.Slot, TweenInfo.new(0.34, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), {
+				Size = UDim2.fromOffset(entry.Width, 20),
+			})
+			local fadeIn = TweenInfo.new(0.28, Enum.EasingStyle.Quint, Enum.EasingDirection.Out)
+			self:Tween(entry.Outer, fadeIn, { Position = UDim2.fromOffset(0, 0), BackgroundTransparency = 0 })
+			self:Tween(entry.Inner, fadeIn, { BackgroundTransparency = 0 })
+			self:Tween(entry.Fill, fadeIn, { BackgroundTransparency = 0 })
+			self:Tween(entry.Dot, fadeIn, { BackgroundTransparency = 0 })
+			self:Tween(entry.Label, fadeIn, { TextTransparency = 0 })
+			local sweep = self:Tween(entry.IntroBar, TweenInfo.new(0.30, Enum.EasingStyle.Cubic, Enum.EasingDirection.Out), {
+				Size = UDim2.new(1, 0, 0, 1),
+			})
+			sweep.Completed:Connect(function()
+				if entry.AnimEpoch ~= ep or not entry.Shown then
+					return
+				end
+				self:Tween(entry.IntroBar, TweenInfo.new(0.34, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+					BackgroundTransparency = 1,
+				})
+				entry.Sync()
+			end)
+		else
+			local fadeOut = TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+			self:Tween(entry.Outer, fadeOut, { Position = UDim2.fromOffset(0, 5), BackgroundTransparency = 1 })
+			self:Tween(entry.Inner, fadeOut, { BackgroundTransparency = 1 })
+			self:Tween(entry.Fill, fadeOut, { BackgroundTransparency = 1 })
+			self:Tween(entry.Dot, fadeOut, { BackgroundTransparency = 1 })
+			self:Tween(entry.Label, fadeOut, { TextTransparency = 1 })
+			local collapse = self:Tween(entry.Slot, TweenInfo.new(0.26, Enum.EasingStyle.Quint, Enum.EasingDirection.InOut), {
+				Size = UDim2.fromOffset(0, 20),
+			})
+			collapse.Completed:Connect(function()
+				if entry.AnimEpoch == ep and not entry.Shown then
+					entry.Slot.Visible = false
+				end
+			end)
+		end
+	end
+
+	for pendId, pendData in pairs(self._DeckDynamicPending) do
+		if pendData and pendData.Visible then
+			self.SetDeckDynamicButton(pendId, true, pendData.Opts)
+		end
+	end
+	table.clear(self._DeckDynamicPending)
+
 	local statsSlash = makeSlash(50)
 	statsSlash.Visible = false
 	local telemetryLbl = self:Create("TextLabel", {
@@ -9173,11 +9457,17 @@ function Library:CreateDeck()
 	local function isOverDeckButton(screenPt)
 		local origin = deckGui.AbsolutePosition
 		for _, bBox in ipairs(deckButtonBoxes) do
-			if bBox and bBox.Parent then
-				local bp = bBox.AbsolutePosition - origin
-				local bs = bBox.AbsoluteSize
-				if screenPt.X >= bp.X and screenPt.X <= bp.X + bs.X and screenPt.Y >= bp.Y and screenPt.Y <= bp.Y + bs.Y then
-					return true
+			if bBox and bBox.Parent and bBox.Visible and bBox.AbsoluteSize.X > 2 then
+				local pVis = true
+				if bBox.Parent:IsA("GuiObject") and not bBox.Parent.Visible then
+					pVis = false
+				end
+				if pVis then
+					local bp = bBox.AbsolutePosition - origin
+					local bs = bBox.AbsoluteSize
+					if screenPt.X >= bp.X and screenPt.X <= bp.X + bs.X and screenPt.Y >= bp.Y and screenPt.Y <= bp.Y + bs.Y then
+						return true
+					end
 				end
 			end
 		end
@@ -12200,6 +12490,383 @@ function Library:SetModListVisible(state)
 	self.ThemeSettings.ModListVisible = not not state
 	if self.ModListWindow then
 		self.ModListWindow:SetVisible(self.ThemeSettings.ModListVisible)
+	end
+end
+
+function Library:CreateLegendaryFinderWindow(opts)
+	opts = opts or {}
+	self:InitRoot()
+
+	local width, height = 256, 221
+	local vp = self:GetViewportSize()
+	local minY = math.max(52, GuiInset + 48)
+	local startPos = opts.Position
+	if typeof(startPos) == "Vector2" then
+		startPos = Vector2.new(
+			math.clamp(math.floor(startPos.X + 0.5), 6, math.max(6, vp.X - width - 6)),
+			math.clamp(math.floor(startPos.Y + 0.5), 6, math.max(6, vp.Y - height - 6))
+		)
+	else
+		startPos = Vector2.new(16, minY)
+	end
+
+	if self.LegendaryFinderWindow and self.LegendaryFinderWindow.Frame and self.LegendaryFinderWindow.Frame.Parent then
+		local existing = self.LegendaryFinderWindow
+		if opts.OnMoved then
+			existing._UserOnMoved = opts.OnMoved
+		end
+		if opts.OnStateChanged then
+			existing._UserOnStateChanged = opts.OnStateChanged
+		end
+		if typeof(opts.Position) == "Vector2" then
+			existing._BasePos = startPos
+			existing.Frame.Position = UDim2.fromOffset(startPos.X, startPos.Y)
+		end
+		return existing
+	end
+
+	local shell
+	shell = self:CreateWindowShell({
+		Name = "LegendaryFinderWindow",
+		Title = "legendary finder",
+		RightText = "active",
+		Size = Vector2.new(width, height),
+		Position = startPos,
+		DefaultOpen = opts.DefaultOpen ~= false,
+		SlideOffset = 6,
+		ZIndex = 16,
+		OnMoved = function(pos)
+			if shell and shell._UserOnMoved then
+				pcall(shell._UserOnMoved, pos)
+			end
+		end,
+		OnStateChanged = function(open)
+			if self.DeckSyncState then
+				self.DeckSyncState("legendary", open)
+			end
+			if shell and shell._UserOnStateChanged then
+				pcall(shell._UserOnStateChanged, open)
+			end
+		end,
+	})
+	shell._UserOnMoved = opts.OnMoved
+	shell._UserOnStateChanged = opts.OnStateChanged
+
+	local root = self:Create("Frame", {
+		Name = "FinderStatsBody",
+		Position = UDim2.fromOffset(7, 7),
+		Size = UDim2.new(1, -14, 1, -14),
+		BackgroundTransparency = 1,
+		ZIndex = 17,
+	}, shell.Content)
+
+	local statusOuter, statusInner, statusFill = self:CreateBox(root, {
+		Name = "StatusBanner",
+		Position = UDim2.fromOffset(0, 0),
+		Size = UDim2.new(1, 0, 0, 24),
+		TopKey = "well top",
+		BottomKey = "well bottom",
+		ZIndex = 18,
+	})
+	self:RegisterFade(shell, statusOuter, "well")
+	self:RegisterFade(shell, statusInner, "well")
+	self:RegisterFade(shell, statusFill, "well")
+
+	local statusDot = self:Create("Frame", {
+		AnchorPoint = Vector2.new(0, 0.5),
+		Position = UDim2.new(0, 7, 0.5, 0),
+		Size = UDim2.fromOffset(5, 5),
+		BorderSizePixel = 0,
+		ZIndex = 19,
+	}, statusFill)
+	self:Create("UICorner", { CornerRadius = UDim.new(1, 0) }, statusDot)
+	self:RegisterTheme(statusDot, "BackgroundColor3", "accent")
+	self:RegisterFade(shell, statusDot, "content")
+
+	local statusLbl = self:Create("TextLabel", {
+		Position = UDim2.fromOffset(17, 0),
+		Size = UDim2.new(1, -24, 1, 0),
+		BackgroundTransparency = 1,
+		Text = "scanning server...",
+		TextXAlignment = Enum.TextXAlignment.Left,
+		TextYAlignment = Enum.TextYAlignment.Center,
+		TextTruncate = Enum.TextTruncate.AtEnd,
+		TextSize = self.ThemeSettings.TextSize,
+		ZIndex = 19,
+	}, statusFill)
+	self:RegisterTheme(statusLbl, "TextColor3", "active text")
+	self:RegisterFontTarget(statusLbl)
+	self:RegisterFade(shell, statusLbl, "content")
+
+	local kpiRow = self:Create("Frame", {
+		Name = "KpiStrip",
+		Position = UDim2.fromOffset(0, 30),
+		Size = UDim2.new(1, 0, 0, 38),
+		BackgroundTransparency = 1,
+		ZIndex = 18,
+	}, root)
+
+	local function makeKpiCard(idx, titleTxt, defaultVal, valThemeKey)
+		local colW = (1 / 3)
+		local leftOff = (idx == 1) and 0 or ((idx == 2) and 2 or 4)
+		local cardOuter, cardInner, cardFill = self:CreateBox(kpiRow, {
+			Name = "Kpi_" .. titleTxt,
+			Position = UDim2.new(colW * (idx - 1), leftOff, 0, 0),
+			Size = UDim2.new(colW, -4, 1, 0),
+			TopKey = "tab top",
+			BottomKey = "tab bottom",
+			ZIndex = 18,
+		})
+		self:RegisterFade(shell, cardOuter, "well")
+		self:RegisterFade(shell, cardInner, "well")
+		self:RegisterFade(shell, cardFill, "well")
+
+		local kTitle = self:Create("TextLabel", {
+			Position = UDim2.fromOffset(0, 3),
+			Size = UDim2.new(1, 0, 0, 11),
+			BackgroundTransparency = 1,
+			Text = titleTxt,
+			TextXAlignment = Enum.TextXAlignment.Center,
+			TextYAlignment = Enum.TextYAlignment.Center,
+			TextSize = math.max(9, self.ThemeSettings.TextSize - 2),
+			ZIndex = 19,
+		}, cardFill)
+		self:RegisterTheme(kTitle, "TextColor3", "body text")
+		self:RegisterFontTarget(kTitle)
+		self:RegisterFade(shell, kTitle, "content")
+
+		local kVal = self:Create("TextLabel", {
+			Position = UDim2.fromOffset(0, 15),
+			Size = UDim2.new(1, 0, 0, 16),
+			BackgroundTransparency = 1,
+			Text = defaultVal,
+			TextXAlignment = Enum.TextXAlignment.Center,
+			TextYAlignment = Enum.TextYAlignment.Center,
+			TextSize = self.ThemeSettings.TextSize + 1,
+			ZIndex = 19,
+		}, cardFill)
+		self:RegisterTheme(kVal, "TextColor3", valThemeKey or "active text")
+		self:RegisterFontTarget(kVal)
+		self:RegisterFade(shell, kVal, "content")
+		return kVal
+	end
+
+	local hopsValLbl = makeKpiCard(1, "hops", "0", "accent")
+	local foundValLbl = makeKpiCard(2, "found", "0", "active text")
+	local elapsedValLbl = makeKpiCard(3, "elapsed", "00:00:00", "active text")
+
+	local detailOuter, detailInner, detailFill = self:CreateBox(root, {
+		Name = "DetailWell",
+		Position = UDim2.fromOffset(0, 74),
+		Size = UDim2.new(1, 0, 0, 58),
+		TopKey = "well top",
+		BottomKey = "well bottom",
+		ZIndex = 18,
+	})
+	self:RegisterFade(shell, detailOuter, "well")
+	self:RegisterFade(shell, detailInner, "well")
+	self:RegisterFade(shell, detailFill, "well")
+
+	local function makeDetailRow(yOff, keyTxt, initVal)
+		local kLbl = self:Create("TextLabel", {
+			Position = UDim2.fromOffset(7, yOff),
+			Size = UDim2.fromOffset(66, 15),
+			BackgroundTransparency = 1,
+			Text = keyTxt,
+			TextXAlignment = Enum.TextXAlignment.Left,
+			TextYAlignment = Enum.TextYAlignment.Center,
+			TextSize = self.ThemeSettings.TextSize,
+			ZIndex = 19,
+		}, detailFill)
+		self:RegisterTheme(kLbl, "TextColor3", "body text")
+		self:RegisterFontTarget(kLbl)
+		self:RegisterFade(shell, kLbl, "content")
+
+		local vLbl = self:Create("TextLabel", {
+			AnchorPoint = Vector2.new(1, 0),
+			Position = UDim2.new(1, -7, 0, yOff),
+			Size = UDim2.new(1, -78, 0, 15),
+			BackgroundTransparency = 1,
+			Text = initVal,
+			TextXAlignment = Enum.TextXAlignment.Right,
+			TextYAlignment = Enum.TextYAlignment.Center,
+			TextTruncate = Enum.TextTruncate.AtEnd,
+			TextSize = self.ThemeSettings.TextSize,
+			ZIndex = 19,
+		}, detailFill)
+		self:RegisterTheme(vLbl, "TextColor3", "active text")
+		self:RegisterFontTarget(vLbl)
+		self:RegisterFade(shell, vLbl, "content")
+		return vLbl, kLbl
+	end
+
+	local rateValLbl = makeDetailRow(4, "hop rate", "0.0 / hr")
+	local serverValLbl = makeDetailRow(20, "server", "0 players")
+	local filterValLbl, filterKeyLbl = makeDetailRow(36, "species", "bear, bison, gator")
+
+	local targetOuter, targetInner, targetFill = self:CreateBox(root, {
+		Name = "TargetWell",
+		Position = UDim2.fromOffset(0, 138),
+		Size = UDim2.new(1, 0, 0, 22),
+		TopKey = "tab top",
+		BottomKey = "tab bottom",
+		ZIndex = 18,
+	})
+	self:RegisterFade(shell, targetOuter, "well")
+	self:RegisterFade(shell, targetInner, "well")
+	self:RegisterFade(shell, targetFill, "well")
+
+	local targetStripe = self:Create("Frame", {
+		Position = UDim2.fromOffset(0, 0),
+		Size = UDim2.new(0, 2, 1, 0),
+		BorderSizePixel = 0,
+		ZIndex = 19,
+	}, targetFill)
+	self:RegisterTheme(targetStripe, "BackgroundColor3", "accent")
+	self:RegisterFade(shell, targetStripe, "content")
+
+	local targetKeyLbl = self:Create("TextLabel", {
+		Position = UDim2.fromOffset(8, 0),
+		Size = UDim2.fromOffset(42, 18),
+		BackgroundTransparency = 1,
+		Text = "target",
+		TextXAlignment = Enum.TextXAlignment.Left,
+		TextYAlignment = Enum.TextYAlignment.Center,
+		TextSize = self.ThemeSettings.TextSize,
+		ZIndex = 19,
+	}, targetFill)
+	self:RegisterTheme(targetKeyLbl, "TextColor3", "body text")
+	self:RegisterFontTarget(targetKeyLbl)
+	self:RegisterFade(shell, targetKeyLbl, "content")
+
+	local targetValLbl = self:Create("TextLabel", {
+		AnchorPoint = Vector2.new(1, 0),
+		Position = UDim2.new(1, -7, 0, 0),
+		Size = UDim2.new(1, -56, 1, 0),
+		BackgroundTransparency = 1,
+		Text = "none in server",
+		TextXAlignment = Enum.TextXAlignment.Right,
+		TextYAlignment = Enum.TextYAlignment.Center,
+		TextTruncate = Enum.TextTruncate.AtEnd,
+		TextSize = self.ThemeSettings.TextSize,
+		ZIndex = 19,
+	}, targetFill)
+	self:RegisterTheme(targetValLbl, "TextColor3", "separator")
+	self:RegisterFontTarget(targetValLbl)
+	self:RegisterFade(shell, targetValLbl, "content")
+
+	local hdrFrame = shell.Fill and shell.Fill:FindFirstChild("Header")
+	local rightTitleLbl = hdrFrame and hdrFrame:FindFirstChild("RightTitle")
+	local mainTitleLbl = hdrFrame and hdrFrame:FindFirstChild("Title")
+	shell._FinderParts = {
+		Title = mainTitleLbl,
+		FilterKey = filterKeyLbl,
+		TargetKey = targetKeyLbl,
+		Status = statusLbl,
+		Hops = hopsValLbl,
+		Found = foundValLbl,
+		Elapsed = elapsedValLbl,
+		Rate = rateValLbl,
+		Server = serverValLbl,
+		Filter = filterValLbl,
+		Target = targetValLbl,
+		RightTitle = rightTitleLbl,
+		Cache = {},
+	}
+
+	self.LegendaryFinderWindow = shell
+	if self.DeckSyncState then
+		self.DeckSyncState("legendary", shell.IsOpen)
+	end
+	return shell
+end
+
+function Library:SetLegendaryFinderActive(active, opts)
+	local want = not not active
+	opts = opts or {}
+	if want then
+		local shell = self:CreateLegendaryFinderWindow({
+			Position = opts.Position,
+			DefaultOpen = false,
+			OnMoved = opts.OnMoved,
+			OnStateChanged = opts.OnStateChanged,
+		})
+		if self.SetDeckDynamicButton then
+			self.SetDeckDynamicButton("legendary", true, {
+				Label = opts.Label or "finder",
+				LayoutOrder = 20,
+				OnClick = function()
+					if self.LegendaryFinderWindow then
+						self.LegendaryFinderWindow:Toggle()
+					end
+				end,
+			})
+		else
+			self._DeckDynamicPending = self._DeckDynamicPending or {}
+			self._DeckDynamicPending["legendary"] = {
+				Visible = true,
+				Opts = {
+					Label = opts.Label or "finder",
+					LayoutOrder = 20,
+					OnClick = function()
+						if self.LegendaryFinderWindow then
+							self.LegendaryFinderWindow:Toggle()
+						end
+					end,
+				},
+			}
+		end
+		local wantOpen = (opts.Open ~= false)
+		if shell then
+			shell:SetVisible(wantOpen)
+		end
+		if self.DeckSyncState then
+			self.DeckSyncState("legendary", wantOpen)
+		end
+	else
+		if self.LegendaryFinderWindow then
+			self.LegendaryFinderWindow:SetVisible(false)
+		end
+		if self.SetDeckDynamicButton then
+			self.SetDeckDynamicButton("legendary", false)
+		elseif self._DeckDynamicPending then
+			self._DeckDynamicPending["legendary"] = nil
+		end
+	end
+end
+
+function Library:UpdateLegendaryFinderStats(data)
+	local shell = self.LegendaryFinderWindow
+	if not (shell and shell._FinderParts and type(data) == "table") then
+		return
+	end
+	local p = shell._FinderParts
+	local c = p.Cache
+	local function setText(lbl, key, val)
+		if not lbl or val == nil then
+			return
+		end
+		local s = tostring(val)
+		if c[key] ~= s then
+			c[key] = s
+			lbl.Text = s
+		end
+	end
+	setText(p.Status, "status", data.Status)
+	setText(p.Hops, "hops", data.Hops)
+	setText(p.Found, "found", data.Found)
+	setText(p.Elapsed, "elapsed", data.Elapsed)
+	setText(p.Rate, "rate", data.Rate)
+	setText(p.Server, "server", data.Server)
+	setText(p.Filter, "filter", data.Filter)
+	setText(p.Target, "target", data.Target)
+	setText(p.RightTitle, "badge", data.Badge)
+	setText(p.Title, "title", data.Title)
+	setText(p.FilterKey, "filterKey", data.FilterKey)
+	setText(p.TargetKey, "targetKey", data.TargetKey)
+	if data.HasTarget ~= nil and c.hasTarget ~= data.HasTarget then
+		c.hasTarget = data.HasTarget
+		p.Target.TextColor3 = data.HasTarget and self.Theme["accent"] or self.Theme["separator"]
 	end
 end
 
