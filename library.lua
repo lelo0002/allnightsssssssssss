@@ -1,4 +1,4 @@
---54
+--55
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
@@ -1159,7 +1159,7 @@ function Library:CreateAccentLine(parent, position, size, zIndex, includeBorder)
 
 	local grad = self:Create("UIGradient", {
 		Rotation = 0,
-		Offset = Vector2.new(-1.3, 0),
+		Offset = Vector2.new(-1.5, 0),
 	}, bar)
 
 	local function updateGrad()
@@ -8411,10 +8411,6 @@ function Library:CreateEspPreview()
 			end
 		end
 		local hrp = model:FindFirstChild("HumanoidRootPart") or model:FindFirstChild("Torso") or model:FindFirstChild("UpperTorso")
-		if hrp and hrp:IsA("BasePart") then
-			model.PrimaryPart = hrp
-			hrp.CFrame = CFrame.new(0, 0, 0)
-		end
 		local joints = {}
 		for _, desc in ipairs(model:GetDescendants()) do
 			if desc:IsA("JointInstance") then
@@ -8425,9 +8421,12 @@ function Library:CreateEspPreview()
 					table.insert(joints, { desc.Part0, desc.Part1, desc.C0 * desc.C1:Inverse() })
 				end
 			elseif desc:IsA("WeldConstraint") and desc.Part0 and desc.Part1 then
-				-- no C0/C1: record the offset now, before anything is re-posed
 				table.insert(joints, { desc.Part0, desc.Part1, desc.Part0.CFrame:ToObjectSpace(desc.Part1.CFrame) })
 			end
+		end
+		if hrp and hrp:IsA("BasePart") then
+			model.PrimaryPart = hrp
+			hrp.CFrame = CFrame.new(0, 0, 0)
 		end
 		if hrp then
 			local placed = { [hrp] = true }
@@ -8564,24 +8563,46 @@ function Library:CreateEspPreview()
 		end
 		local minX, minY, minZ = math.huge, math.huge, math.huge
 		local maxX, maxY, maxZ = -math.huge, -math.huge, -math.huge
-		local hasVis = false
+		local bMinX, bMinY, bMinZ = math.huge, math.huge, math.huge
+		local bMaxX, bMaxY, bMaxZ = -math.huge, -math.huge, -math.huge
+		local hasVis, hasBodyVis = false, false
 		for _, desc in ipairs(model:GetDescendants()) do
 			if desc:IsA("BasePart") and desc.Transparency < 0.98 then
 				local ln = string.lower(desc.Name)
-				if not string.find(ln, "hitbox", 1, true) and not string.find(ln, "collider", 1, true) then
+				if ln ~= "humanoidrootpart" and not string.find(ln, "hitbox", 1, true) and not string.find(ln, "collider", 1, true) and not string.find(ln, "kickbox", 1, true) then
 					hasVis = true
-					local p = desc.Position
-					local hs = desc.Size * 0.5
-					if p.X - hs.X < minX then minX = p.X - hs.X end
-					if p.Y - hs.Y < minY then minY = p.Y - hs.Y end
-					if p.Z - hs.Z < minZ then minZ = p.Z - hs.Z end
-					if p.X + hs.X > maxX then maxX = p.X + hs.X end
-					if p.Y + hs.Y > maxY then maxY = p.Y + hs.Y end
-					if p.Z + hs.Z > maxZ then maxZ = p.Z + hs.Z end
+					local cf = desc.CFrame
+					local p = cf.Position
+					local rX, rY, rZ = cf.RightVector * (desc.Size.X * 0.5), cf.UpVector * (desc.Size.Y * 0.5), cf.LookVector * (desc.Size.Z * 0.5)
+					local ex = math.abs(rX.X) + math.abs(rY.X) + math.abs(rZ.X)
+					local ey = math.abs(rX.Y) + math.abs(rY.Y) + math.abs(rZ.Y)
+					local ez = math.abs(rX.Z) + math.abs(rY.Z) + math.abs(rZ.Z)
+					if p.X - ex < minX then minX = p.X - ex end
+					if p.Y - ey < minY then minY = p.Y - ey end
+					if p.Z - ez < minZ then minZ = p.Z - ez end
+					if p.X + ex > maxX then maxX = p.X + ex end
+					if p.Y + ey > maxY then maxY = p.Y + ey end
+					if p.Z + ez > maxZ then maxZ = p.Z + ez end
+					if not desc:FindFirstAncestorOfClass("Tool") and not desc:FindFirstAncestorOfClass("Accessory") and not desc:FindFirstAncestorOfClass("Accoutrement") then
+						if ln == "head" or string.find(ln, "torso", 1, true) or string.find(ln, "arm", 1, true) or string.find(ln, "hand", 1, true) or string.find(ln, "leg", 1, true) or string.find(ln, "foot", 1, true) then
+							hasBodyVis = true
+							if p.X - ex < bMinX then bMinX = p.X - ex end
+							if p.Y - ey < bMinY then bMinY = p.Y - ey end
+							if p.Z - ez < bMinZ then bMinZ = p.Z - ez end
+							if p.X + ex > bMaxX then bMaxX = p.X + ex end
+							if p.Y + ey > bMaxY then bMaxY = p.Y + ey end
+							if p.Z + ez > bMaxZ then bMaxZ = p.Z + ez end
+						end
+					end
 				end
 			end
 		end
-		if hasVis then
+		if hasBodyVis then
+			rigCenter = Vector3.new((bMinX + bMaxX) * 0.5, (bMinY + bMaxY) * 0.5, (bMinZ + bMaxZ) * 0.5)
+			local vy = math.max(2, bMaxY - bMinY)
+			local vx = math.max(1.5, bMaxX - bMinX)
+			rigDist = math.clamp(math.max(vy * 2.45, vx * 3.0), 9.5, 19.0)
+		elseif hasVis then
 			rigCenter = Vector3.new((minX + maxX) * 0.5, (minY + maxY) * 0.5, (minZ + maxZ) * 0.5)
 			local vy = math.max(2, maxY - minY)
 			local vx = math.max(1.5, maxX - minX)
@@ -8770,6 +8791,7 @@ function Library:CreateEspPreview()
 		BottomKey = "tab bottom",
 		ZIndex = 16,
 	})
+	local resetHovering = false
 	local resetLbl = self:Create("TextLabel", {
 		Name = "Label",
 		Size = UDim2.fromScale(1, 1),
@@ -8780,7 +8802,9 @@ function Library:CreateEspPreview()
 		TextYAlignment = Enum.TextYAlignment.Center,
 		ZIndex = 17,
 	}, resetFill)
-	self:RegisterTheme(resetLbl, "TextColor3", "text")
+	self:RegisterTheme(resetLbl, "TextColor3", function(t)
+		return resetHovering and (t["active text"] or Color3.new(1, 1, 1)) or (t["body text"] or Color3.fromRGB(142, 142, 142))
+	end)
 	self:RegisterFontTarget(resetLbl)
 	local resetBtn = self:Create("TextButton", {
 		Name = "HitArea",
@@ -8795,17 +8819,24 @@ function Library:CreateEspPreview()
 		self:RegisterFade(shell, obj, "content")
 	end
 	self:BindTooltip(resetOuter, "refresh character snapshot & reset view")
-	local resetHovering = false
 	local function syncResetVisual(fast, pressed)
 		local info = TweenInfo.new(fast and 0.08 or 0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
 		local targetBorder = pressed and self.Theme["accent"] or (resetHovering and self.Theme["inner border"]:Lerp(self.Theme["accent"], 0.45) or self.Theme["inner border"])
-		local targetText = pressed and self.Theme["accent"] or (resetHovering and self.Theme["active text"] or self.Theme["text"])
+		local targetText = pressed and self.Theme["accent"] or (resetHovering and self.Theme["active text"] or self.Theme["body text"])
 		local topCol = pressed and self.Theme["active tab top"]:Lerp(self.Theme["accent"], 0.22) or (resetHovering and self.Theme["tab top"]:Lerp(self.Theme["active tab top"], 0.55) or self.Theme["tab top"])
 		local botCol = pressed and self.Theme["active tab bottom"]:Lerp(self.Theme["accent"], 0.15) or (resetHovering and self.Theme["tab bottom"]:Lerp(self.Theme["active tab bottom"], 0.55) or self.Theme["tab bottom"])
 		self:Tween(resetInner, info, { BackgroundColor3 = targetBorder })
 		self:Tween(resetLbl, info, { TextColor3 = targetText })
 		resetGrad.Color = ColorSequence.new(topCol, botCol)
 	end
+	table.insert(self.ThemeRegistry, {
+		Object = resetInner,
+		Property = "BackgroundColor3",
+		Key = function(t)
+			return resetHovering and t["inner border"]:Lerp(t["accent"], 0.45) or t["inner border"]
+		end,
+	})
+	syncResetVisual(true, false)
 	local function resetPreviewViewAndSnapshot()
 		spinning = false
 		resetAnimToken += 1
@@ -9269,7 +9300,7 @@ end
 
 function Library:_PreparePreviewClone(sourceModel)
 	if typeof(sourceModel) ~= "Instance" or not sourceModel:IsA("Model") then
-		return nil, 8
+		return nil, 8, 0
 	end
 	local savedArch = {}
 	local function setArch(inst)
@@ -9285,18 +9316,61 @@ function Library:_PreparePreviewClone(sourceModel)
 		pcall(function() inst.Archivable = prev end)
 	end
 	if not okClone or not clone then
-		return nil, 8
+		return nil, 8, 0
 	end
+	local rootPart = clone:FindFirstChild("HumanoidRootPart") or clone:FindFirstChild("Torso") or clone:FindFirstChild("UpperTorso") or clone:FindFirstChild("Body") or clone.PrimaryPart
+	local joints = {}
 	for _, desc in ipairs(clone:GetDescendants()) do
 		if desc:IsA("Humanoid") then
 			desc.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
 			desc.HealthDisplayType = Enum.HumanoidHealthDisplayType.AlwaysOff
+		elseif desc:IsA("JointInstance") then
+			if desc.Part0 and desc.Part1 then
+				local xf = desc:IsA("Motor6D") and desc.Transform or CFrame.identity
+				table.insert(joints, { desc.Part0, desc.Part1, desc.C0 * xf * desc.C1:Inverse(), true })
+			end
+			desc:Destroy()
+		elseif desc:IsA("WeldConstraint") then
+			if desc.Part0 and desc.Part1 then
+				table.insert(joints, { desc.Part0, desc.Part1, desc.Part0.CFrame:ToObjectSpace(desc.Part1.CFrame), false })
+			end
+			desc:Destroy()
 		elseif desc:IsA("Script") or desc:IsA("LocalScript") or desc:IsA("ModuleScript")
 			or desc:IsA("Sound") or desc:IsA("ParticleEmitter") or desc:IsA("Trail")
 			or desc:IsA("Beam") or desc:IsA("BillboardGui") or desc:IsA("SurfaceGui")
-			or desc:IsA("Highlight") or desc:IsA("ForceField") or desc:IsA("Animator")
-			or desc:IsA("JointInstance") or desc:IsA("WeldConstraint") then
+			or desc:IsA("Highlight") or desc:IsA("ForceField") or desc:IsA("Animator") then
 			desc:Destroy()
+		end
+	end
+	if not rootPart then
+		for _, desc in ipairs(clone:GetDescendants()) do
+			if desc:IsA("BasePart") then
+				rootPart = desc
+				break
+			end
+		end
+	end
+	if rootPart and #joints > 0 then
+		local placed = { [rootPart] = true }
+		local progressed = true
+		while progressed do
+			progressed = false
+			for _, j in ipairs(joints) do
+				local p0, p1, offset, isMotor = j[1], j[2], j[3], j[4]
+				if placed[p0] and not placed[p1] then
+					if isMotor or (p1.Position - p0.Position).Magnitude > 40 then
+						p1.CFrame = p0.CFrame * offset
+					end
+					placed[p1] = true
+					progressed = true
+				elseif placed[p1] and not placed[p0] then
+					if isMotor or (p0.Position - p1.Position).Magnitude > 40 then
+						p0.CFrame = p1.CFrame * offset:Inverse()
+					end
+					placed[p0] = true
+					progressed = true
+				end
+			end
 		end
 	end
 	local minX, minY, minZ = math.huge, math.huge, math.huge
@@ -9346,7 +9420,7 @@ function Library:_PreparePreviewClone(sourceModel)
 			maxX, maxY, maxZ = fallbackMax.X, fallbackMax.Y, fallbackMax.Z
 		else
 			clone:Destroy()
-			return nil, 8
+			return nil, 8, 0
 		end
 	end
 	local center = Vector3.new((minX + maxX) * 0.5, (minY + maxY) * 0.5, (minZ + maxZ) * 0.5)
@@ -9355,10 +9429,11 @@ function Library:_PreparePreviewClone(sourceModel)
 		p.CFrame = p.CFrame - center
 	end
 	local ex, ey, ez = maxX - minX, maxY - minY, maxZ - minZ
-	local rXZ = math.sqrt(ex * ex + ez * ez) * 0.5
-	local boundR = math.max(rXZ, ey * 0.5, 1.25)
-	local dist = (boundR / math.tan(math.rad(42) * 0.5)) * 1.15
-	return clone, dist
+	local halfDiag = math.sqrt(ex * ex + ey * ey + ez * ez) * 0.5
+	local aspectBoost = (ey / math.max(1, math.max(ex, ez)) > 0.45) and 1.44 or 1.28
+	local boundR = math.max(halfDiag, 1.25)
+	local dist = (boundR / math.tan(math.rad(42) * 0.5)) * aspectBoost
+	return clone, dist, visCount
 end
 
 function Library:MountPreviewModel(worldModel, cam, sourceModel)
@@ -9933,7 +10008,7 @@ function Library:CreateDeck()
 		BorderSizePixel = 0,
 		ZIndex = 6,
 	}, inner)
-	local topGrad = self:Create("UIGradient", { Rotation = 0, Offset = Vector2.new(-1.3, 0) }, topLine)
+	local topGrad = self:Create("UIGradient", { Rotation = 0, Offset = Vector2.new(-1.5, 0) }, topLine)
 	local function updateDeckShine()
 		local acc = self.Theme["accent"]
 		local shn = self.Theme["shine"]
@@ -14963,7 +15038,7 @@ function Library:StartLoop()
 	local wavePhaseTime = 0
 	local visibleLines = {}
 
-	local titleAccum, nextShinePark = 1, 0
+	local titleAccum = 1
 	local shineWasParked = false
 	self:AddConnection(RunService.RenderStepped, LPH_NO_VIRTUALIZE(function(dt)
 		if self.Unloaded then
@@ -15134,58 +15209,84 @@ function Library:StartLoop()
 			end
 		end
 
-		local shineDue = shineActive
-			or (not shineWasParked and t >= nextShinePark)
-			or t - lastSweep >= 60 / math.max(1, self.ThemeSettings.ShineRate or 4)
-		if self.ThemeSettings.AccentShine and shineDue then
-			nextShinePark = t + 0.25
-			local minX, maxX = math.huge, -math.huge
-			table.clear(visibleLines)
-			for _, line in ipairs(self.AccentLines) do
-				if line.Bar and line.Bar.Parent and line.Gradient and line.Gradient.Parent and IsLineVisible(line.Bar) then
-					local x0 = line.Bar.AbsolutePosition.X
-					local w = line.Bar.AbsoluteSize.X
-					if w > 0 then
-						if x0 < minX then
-							minX = x0
-						end
-						if x0 + w > maxX then
-							maxX = x0 + w
-						end
-						table.insert(visibleLines, line)
-					end
-				end
+		if self.ThemeSettings.AccentShine then
+			local rate = math.max(1, self.ThemeSettings.ShineRate or 4)
+			local period = 60 / rate
+			if not shineActive and (t - lastSweep) >= period then
+				shineActive = true
+				lastSweep = t
+				beamX = nil
 			end
 
-			if #visibleLines > 0 then
-				local startEdge = minX - 80
-				local endEdge = maxX + 80
-				if beamX == nil then
-					beamX = startEdge
+			if shineActive or not shineWasParked then
+				table.clear(visibleLines)
+				local minX, maxX = math.huge, -math.huge
+				for i = #self.AccentLines, 1, -1 do
+					local line = self.AccentLines[i]
+					if not line or not line.Bar or not line.Bar.Parent or not line.Gradient or not line.Gradient.Parent then
+						table.remove(self.AccentLines, i)
+					elseif IsLineVisible(line.Bar) then
+						local x0 = line.Bar.AbsolutePosition.X
+						local w = line.Bar.AbsoluteSize.X
+						if w > 0 then
+							if x0 < minX then
+								minX = x0
+							end
+							if x0 + w > maxX then
+								maxX = x0 + w
+							end
+							table.insert(visibleLines, line)
+						end
+					elseif line.Gradient.Offset.X > -1.45 then
+						line.Gradient.Offset = Vector2.new(-1.5, 0)
+					end
 				end
-				local rate = math.max(1, self.ThemeSettings.ShineRate or 4)
-				if not shineActive then
-					beamX = startEdge
-					if t - lastSweep >= 60 / rate then
-						shineActive = true
-						shineWasParked = false
-						lastSweep = t
+
+				if #visibleLines > 0 then
+					local startEdge = minX - 110
+					local endEdge = maxX + 110
+					if shineActive then
+						if beamX == nil or beamX < startEdge then
+							beamX = startEdge
+						end
+						local stepDt = math.min(dt, 0.05)
+						beamX += stepDt * (self.ThemeSettings.ShineSpeed or 0.9) * 680
+						if beamX >= endEdge then
+							shineActive = false
+							beamX = startEdge
+						end
 					else
-						shineWasParked = true
-					end
-				else
-					shineWasParked = false
-					beamX += dt * (self.ThemeSettings.ShineSpeed or 0.9) * 680
-					if beamX >= endEdge then
 						beamX = startEdge
-						shineActive = false
 					end
+					for _, line in ipairs(visibleLines) do
+						local x0 = line.Bar.AbsolutePosition.X
+						local w = math.max(1, line.Bar.AbsoluteSize.X)
+						if shineActive then
+							local offsetX = (beamX - x0) / w - 0.5
+							line.Gradient.Offset = Vector2.new(math.clamp(offsetX, -1.6, 1.6), 0)
+						else
+							line.Gradient.Offset = Vector2.new(-1.5, 0)
+						end
+					end
+					shineWasParked = not shineActive
+				else
+					shineActive = false
+					beamX = nil
+					shineWasParked = true
 				end
-				for _, line in ipairs(visibleLines) do
-					local x0 = line.Bar.AbsolutePosition.X
-					local w = math.max(1, line.Bar.AbsoluteSize.X)
-					local offsetX = (beamX - x0) / w - 0.5
-					line.Gradient.Offset = Vector2.new(math.clamp(offsetX, -1.6, 1.6), 0)
+			end
+		else
+			shineActive = false
+			beamX = nil
+			if not shineWasParked then
+				shineWasParked = true
+				for i = #self.AccentLines, 1, -1 do
+					local line = self.AccentLines[i]
+					if not line or not line.Bar or not line.Bar.Parent or not line.Gradient or not line.Gradient.Parent then
+						table.remove(self.AccentLines, i)
+					else
+						line.Gradient.Offset = Vector2.new(-1.5, 0)
+					end
 				end
 			end
 		end
