@@ -1,4 +1,4 @@
---49
+--50
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
@@ -9879,11 +9879,12 @@ function Library:CreateDeck()
 			AnchorPoint = Vector2.new(0, 0.5),
 			Position = UDim2.new(0, 6, 0.5, 0),
 			Size = UDim2.fromOffset(4, 4),
+			BackgroundColor3 = self.Theme["accent"],
 			BorderSizePixel = 0,
-			ZIndex = 5,
+			ZIndex = 6,
 		}, bFill)
 		self:Create("UICorner", { CornerRadius = UDim.new(1, 0) }, dot)
-		self:RegisterTheme(dot, "BackgroundColor3", "accent")
+		self:AttachDotPulse(dot, nil, 6, 11)
 
 		local bLbl = self:Create("TextLabel", {
 			Position = UDim2.fromOffset(14, 0),
@@ -13187,6 +13188,34 @@ function Library:SetModListVisible(state)
 	end
 end
 
+function Library:AttachDotPulse(dot, shell, zIdx, baseSz)
+	if not dot then
+		return nil
+	end
+	local sz = baseSz or 13
+	local halo = self:Create("ImageLabel", {
+		Name = "DotPulseHalo",
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = UDim2.fromScale(0.5, 0.5),
+		Size = UDim2.fromOffset(sz, sz),
+		Image = "rbxassetid://18245826428",
+		ScaleType = Enum.ScaleType.Stretch,
+		BackgroundTransparency = 1,
+		ImageTransparency = 0.72,
+		ImageColor3 = self.Theme["accent"],
+		ZIndex = math.max(1, (zIdx or dot.ZIndex) - 1),
+	}, dot)
+	halo:SetAttribute("NoAutoFade", true)
+	self._PulseDots = self._PulseDots or {}
+	table.insert(self._PulseDots, {
+		Dot = dot,
+		Halo = halo,
+		Shell = shell,
+		BaseSz = sz,
+	})
+	return halo
+end
+
 function Library:BuildFinderStatsCard(parent, shell, zBase)
 	zBase = zBase or 17
 	local root = self:Create("Frame", {
@@ -13213,12 +13242,13 @@ function Library:BuildFinderStatsCard(parent, shell, zBase)
 		AnchorPoint = Vector2.new(0, 0.5),
 		Position = UDim2.new(0, 7, 0.5, 0),
 		Size = UDim2.fromOffset(5, 5),
+		BackgroundColor3 = self.Theme["accent"],
 		BorderSizePixel = 0,
-		ZIndex = zBase + 2,
+		ZIndex = zBase + 3,
 	}, statusFill)
 	self:Create("UICorner", { CornerRadius = UDim.new(1, 0) }, statusDot)
-	self:RegisterTheme(statusDot, "BackgroundColor3", "accent")
 	self:RegisterFade(shell, statusDot, "content")
+	self:AttachDotPulse(statusDot, shell, zBase + 3, 13)
 
 	local statusLbl = self:Create("TextLabel", {
 		Position = UDim2.fromOffset(17, 0),
@@ -14915,6 +14945,40 @@ function Library:StartLoop()
 					if espWin._LastHpInt ~= hpInt then
 						espWin._LastHpInt = hpInt
 						espWin._HpTextLbl.Text = tostring(hpInt)
+					end
+				end
+			end
+		end
+
+		local pulseDots = self._PulseDots
+		if pulseDots and #pulseDots > 0 then
+			local accentCol = self.Theme["accent"]
+			local whiteCol = Color3.new(1, 1, 1)
+			local wave = (math.sin(t * 2.0) + 1) * 0.5
+			local dotCol = accentCol:Lerp(whiteCol, wave * 0.18)
+			local haloTransBase = 0.86 - wave * 0.34
+			for i = #pulseDots, 1, -1 do
+				local pd = pulseDots[i]
+				local d = pd.Dot
+				local h = pd.Halo
+				if not d or not d.Parent or not h or not h.Parent then
+					table.remove(pulseDots, i)
+				else
+					local sh = pd.Shell
+					local visAlpha = sh and (sh._ContentAlpha or (sh.IsOpen and 1 or 0)) or 1
+					local dVis = 1 - (d.BackgroundTransparency or 0)
+					local alpha = visAlpha * dVis
+					if d.Visible and alpha > 0.02 then
+						d.BackgroundColor3 = dotCol
+						h.ImageColor3 = accentCol
+						h.ImageTransparency = math.clamp(1 - (1 - haloTransBase) * alpha, 0, 1)
+						local px = math.floor(pd.BaseSz - 1 + wave * 3 + 0.5)
+						if pd._lastPx ~= px then
+							pd._lastPx = px
+							h.Size = UDim2.fromOffset(px, px)
+						end
+					else
+						h.ImageTransparency = 1
 					end
 				end
 			end
