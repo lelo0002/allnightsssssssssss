@@ -1,4 +1,4 @@
---52
+--53
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
@@ -1904,8 +1904,8 @@ function Library:InitRoot()
 
 	local tipLbl = self:Create("TextLabel", {
 		Name = "TooltipText",
-		Position = UDim2.fromOffset(5, 1),
-		Size = UDim2.new(1, -10, 1, -2),
+		Position = UDim2.fromOffset(6, 2),
+		Size = UDim2.new(1, -12, 1, -4),
 		BackgroundTransparency = 1,
 		Text = "",
 		TextWrapped = true,
@@ -2093,11 +2093,14 @@ function Library:ShowTooltip(owner, text)
 			self._TooltipEnterTime = os.clock() - 0.10
 		end
 	end
-	if self._TooltipText ~= text then
+	local tipSize = math.max(10, (self.ThemeSettings.TextSize or 12) - 1)
+	local fontSig = tostring(tipSize) .. "|" .. tostring(self.ThemeSettings.FontMode) .. "|" .. tostring(self.ThemeSettings.Font)
+	if self._TooltipText ~= text or self._TooltipFontSig ~= fontSig then
 		self._TooltipText = text
+		self._TooltipFontSig = fontSig
 		local parts = self._TooltipParts
 		if parts and parts.Label then
-			local tipSize = math.max(10, (self.ThemeSettings.TextSize or 12) - 1)
+			self:ApplyFont(parts.Label)
 			parts.Label.Text = text
 			parts.Label.TextSize = tipSize
 			local maxW = 280
@@ -2112,14 +2115,29 @@ function Library:ShowTooltip(owner, text)
 			if not ok then
 				bounds = self:MeasureText(text, tipSize, maxW)
 			end
-			if self._TooltipText ~= text then
-				return -- another tooltip took over while the font was loading
+			if self._TooltipText ~= text or self._TooltipFontSig ~= fontSig then
+				return
 			end
-			-- 15 = borders and label padding (14) + 1px so the last word never wraps
-			local w = math.ceil(bounds.X) + 15
-			local h = math.max(15, math.ceil(bounds.Y) + 2)
+			local w = math.max(24, math.ceil(bounds.X) + 20)
+			local h = math.max(20, math.ceil(bounds.Y) + 12)
 			self._TooltipSize = Vector2.new(w, h)
 			parts.Outer.Size = UDim2.fromOffset(w, h)
+			task.delay(0.09, function()
+				if self._TooltipText == text and self._TooltipFontSig == fontSig and parts.Label and parts.Outer and parts.Outer.Visible and parts.Label.AbsoluteSize.X > 0 then
+					local tb = parts.Label.TextBounds
+					if tb.Y > 0 then
+						local nw = math.max(w, math.ceil(tb.X) + 20)
+						local nh = math.max(h, math.ceil(tb.Y) + 12)
+						if not parts.Label.TextFits and nw == w and nh == h then
+							nh += tipSize + 4
+						end
+						if nw > w or nh > h then
+							self._TooltipSize = Vector2.new(nw, nh)
+							parts.Outer.Size = UDim2.fromOffset(nw, nh)
+						end
+					end
+				end
+			end)
 		end
 	end
 end
@@ -7480,7 +7498,23 @@ function Library:CreateTabView(parent, shell, opts)
 					item.Content.Visible = (item == st)
 					updateTabVisual(item)
 				end
+				if shell then
+					if shell._Animating then
+						shell._AnimList = nil
+						shell._FadeDirty = true
+					end
+					Library:SyncContainerFades(shell, st.Content)
+				end
+				Library:QueueDepRailRefresh()
 				syncTabboxHeight()
+				task.defer(function()
+					if tabbox.ActiveTab == st then
+						syncTabboxHeight()
+						if shell then
+							Library:SyncContainerFades(shell, st.Content)
+						end
+					end
+				end)
 			end
 
 			function tabbox:AddTab(subName, subOpts)
@@ -10060,7 +10094,7 @@ function Library:CreateDeck()
 			ZIndex = 6,
 		}, bFill)
 		self:Create("UICorner", { CornerRadius = UDim.new(1, 0) }, dot)
-		self:AttachDotPulse(dot, nil, 6, 8)
+		self:RegisterTheme(dot, "BackgroundColor3", "accent")
 
 		local bLbl = self:Create("TextLabel", {
 			Position = UDim2.fromOffset(14, 0),
@@ -13417,34 +13451,6 @@ function Library:SetModListVisible(state)
 	end
 end
 
-function Library:AttachDotPulse(dot, shell, zIdx, baseSz)
-	if not dot then
-		return nil
-	end
-	local sz = baseSz or 9
-	local halo = self:Create("Frame", {
-		Name = "DotPulseHalo",
-		AnchorPoint = Vector2.new(0.5, 0.5),
-		Position = UDim2.fromScale(0.5, 0.5),
-		Size = UDim2.fromOffset(sz, sz),
-		BackgroundColor3 = self.Theme["accent"],
-		BackgroundTransparency = 0.78,
-		BorderSizePixel = 0,
-		ZIndex = math.max(1, (zIdx or dot.ZIndex) - 1),
-	}, dot)
-	self:Create("UICorner", { CornerRadius = UDim.new(1, 0) }, halo)
-	local uScale = self:Create("UIScale", { Scale = 1 }, halo)
-	halo:SetAttribute("NoAutoFade", true)
-	self._PulseDots = self._PulseDots or {}
-	table.insert(self._PulseDots, {
-		Dot = dot,
-		Halo = halo,
-		Scale = uScale,
-		Shell = shell,
-	})
-	return halo
-end
-
 function Library:BuildFinderStatsCard(parent, shell, zBase)
 	zBase = zBase or 17
 	local root = self:Create("Frame", {
@@ -13476,8 +13482,8 @@ function Library:BuildFinderStatsCard(parent, shell, zBase)
 		ZIndex = zBase + 3,
 	}, statusFill)
 	self:Create("UICorner", { CornerRadius = UDim.new(1, 0) }, statusDot)
+	self:RegisterTheme(statusDot, "BackgroundColor3", "accent")
 	self:RegisterFade(shell, statusDot, "content")
-	self:AttachDotPulse(statusDot, shell, zBase + 3, 9)
 
 	local statusLbl = self:Create("TextLabel", {
 		Position = UDim2.fromOffset(17, 0),
@@ -15174,39 +15180,6 @@ function Library:StartLoop()
 					if espWin._LastHpInt ~= hpInt then
 						espWin._LastHpInt = hpInt
 						espWin._HpTextLbl.Text = tostring(hpInt)
-					end
-				end
-			end
-		end
-
-		local pulseDots = self._PulseDots
-		if pulseDots and #pulseDots > 0 then
-			local accentCol = self.Theme["accent"]
-			local whiteCol = Color3.new(1, 1, 1)
-			local wave = (math.sin(t * 1.7) + 1) * 0.5
-			local dotCol = accentCol:Lerp(whiteCol, wave * 0.14)
-			local haloTransBase = 0.88 - wave * 0.24
-			local haloScale = 0.86 + wave * 0.30
-			for i = #pulseDots, 1, -1 do
-				local pd = pulseDots[i]
-				local d = pd.Dot
-				local h = pd.Halo
-				if not d or not d.Parent or not h or not h.Parent then
-					table.remove(pulseDots, i)
-				else
-					local sh = pd.Shell
-					local visAlpha = sh and (sh._ContentAlpha or (sh.IsOpen and 1 or 0)) or 1
-					local dVis = 1 - (d.BackgroundTransparency or 0)
-					local alpha = visAlpha * dVis
-					if d.Visible and alpha > 0.02 then
-						d.BackgroundColor3 = dotCol
-						h.BackgroundColor3 = accentCol
-						h.BackgroundTransparency = math.clamp(1 - (1 - haloTransBase) * alpha, 0, 1)
-						if pd.Scale then
-							pd.Scale.Scale = haloScale
-						end
-					else
-						h.BackgroundTransparency = 1
 					end
 				end
 			end
