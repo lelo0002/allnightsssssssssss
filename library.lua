@@ -1,4 +1,4 @@
---50
+--52
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
@@ -1366,6 +1366,7 @@ function Library:GetAutoloadPath()
 end
 
 function Library:SetFolder(folder)
+	local prev = self.Folder
 	folder = tostring(folder or "columba.cc"):gsub("\\", "/"):gsub("/+$", "")
 	if folder ~= "" then
 		self.Folder = folder
@@ -1374,7 +1375,59 @@ function Library:SetFolder(folder)
 		FsMakeDir(folder .. "/avatars")
 		FsMakeDir(folder .. "/fonts")
 		FsMakeDir(folder .. "/configs")
+		if folder ~= prev and self.MainWindow then
+			self:LoadDefaultTheme()
+			if self.RefreshThemePresetList then
+				self.RefreshThemePresetList()
+			end
+			if self.SyncThemeSettingsUI then
+				self.SyncThemeSettingsUI()
+			end
+		end
 	end
+end
+
+function Library:GetFontName()
+	if self.ThemeSettings.FontMode == "ProggyClean" then
+		return "ProggyClean"
+	end
+	local f = self.ThemeSettings.Font
+	if typeof(f) == "EnumItem" then
+		return f.Name
+	end
+	return "RobotoMono"
+end
+
+function Library:ApplyFontName(val)
+	if type(val) ~= "string" or val == "" then
+		return false
+	end
+	if string.lower(val) == "proggyclean" then
+		self.ThemeSettings.FontMode = "ProggyClean"
+		return true
+	end
+	local map = {
+		code = Enum.Font.Code,
+		robotomono = Enum.Font.RobotoMono,
+		gotham = Enum.Font.Gotham,
+		sourcesans = Enum.Font.SourceSans,
+		ubuntu = Enum.Font.Ubuntu,
+	}
+	local enumFont = map[string.lower(val)]
+	if not enumFont then
+		for _, f in ipairs(Enum.Font:GetEnumItems()) do
+			if string.lower(f.Name) == string.lower(val) then
+				enumFont = f
+				break
+			end
+		end
+	end
+	if enumFont then
+		self.ThemeSettings.FontMode = "Enum"
+		self.ThemeSettings.Font = enumFont
+		return true
+	end
+	return false
 end
 
 function Library:SetConfigFolder(folder)
@@ -1528,6 +1581,7 @@ end
 -- title gradient per preset: white -> accent. Presets with a white-like accent
 -- get a grey end color so the gradient stays visible.
 Library.PresetGradients = {}
+Library.PresetExtras = {}
 local GradientEndOverrides = {
 	["void black"] = "6B7280",
 	["ghost white"] = "9CA3AF",
@@ -1551,6 +1605,57 @@ function Library:ReadThemeGradient(name, decoded)
 	self.PresetGradients[name] = ok and { a, b } or nil
 end
 
+function Library:ReadThemeExtras(name, decoded)
+	if type(decoded) ~= "table" then
+		self.PresetExtras[name] = nil
+		return
+	end
+	local ex = {}
+	if type(decoded.font) == "string" and decoded.font ~= "" then
+		ex.font = decoded.font
+	end
+	if type(decoded.titleGradient) == "table" then
+		ex.titleGradient = {
+			enabled = decoded.titleGradient.enabled,
+			style = decoded.titleGradient.style,
+			speed = tonumber(decoded.titleGradient.speed),
+			spread = tonumber(decoded.titleGradient.spread),
+			strength = tonumber(decoded.titleGradient.strength),
+		}
+	end
+	if type(decoded.background) == "table" then
+		local bg = decoded.background
+		local tintCol = nil
+		if typeof(bg.tint) == "Color3" then
+			tintCol = bg.tint
+		elseif type(bg.tint) == "string" and bg.tint ~= "" then
+			local okT, col = pcall(Color3.fromHex, bg.tint:gsub("#", ""))
+			if okT and col then
+				tintCol = col
+			end
+		end
+		ex.background = {
+			enabled = bg.enabled,
+			source = bg.source ~= nil and tostring(bg.source) or nil,
+			opacity = tonumber(bg.opacity),
+			fit = type(bg.fit) == "string" and bg.fit or nil,
+			zoom = tonumber(bg.zoom),
+			offx = tonumber(bg.offx),
+			offy = tonumber(bg.offy),
+			rot = tonumber(bg.rot),
+			tint = tintCol,
+			darken = tonumber(bg.darken),
+			panel = tonumber(bg.panel),
+			control = tonumber(bg.control),
+		}
+	end
+	if next(ex) then
+		self.PresetExtras[name] = ex
+	else
+		self.PresetExtras[name] = nil
+	end
+end
+
 function Library:SetPreset(presetName)
 	local p = self.Presets[presetName]
 	if not p then
@@ -1562,12 +1667,83 @@ function Library:SetPreset(presetName)
 	end
 	local settings = self.ThemeSettings
 	settings.TitleGradColorA, settings.TitleGradColorB = self:GetPresetGradient(presetName)
+	local extra = self.PresetExtras and self.PresetExtras[presetName]
+	local appliedBg = false
+	if extra then
+		if extra.font then
+			self:ApplyFontName(extra.font)
+		end
+		if type(extra.titleGradient) == "table" then
+			local tg = extra.titleGradient
+			if tg.enabled ~= nil then
+				settings.TitleGradient = tg.enabled == true
+			end
+			if type(tg.style) == "string" and tg.style ~= "" then
+				settings.TitleGradStyle = tg.style
+			end
+			if tg.speed then
+				settings.TitleGradSpeed = tg.speed
+			end
+			if tg.spread then
+				settings.TitleGradSpread = tg.spread
+			end
+			if tg.strength then
+				settings.TitleGradStrength = tg.strength
+			end
+		end
+		if type(extra.background) == "table" then
+			local bg = extra.background
+			if bg.enabled ~= nil then
+				settings.BgEnabled = bg.enabled ~= false
+			end
+			if bg.source ~= nil then
+				settings.BgSource = bg.source
+			end
+			if bg.opacity ~= nil then
+				settings.BgOpacity = bg.opacity
+			end
+			if bg.fit ~= nil then
+				settings.BgFit = bg.fit
+			end
+			if bg.zoom ~= nil then
+				settings.BgZoom = bg.zoom
+			end
+			if bg.offx ~= nil then
+				settings.BgOffX = bg.offx
+			end
+			if bg.offy ~= nil then
+				settings.BgOffY = bg.offy
+			end
+			if bg.rot ~= nil then
+				settings.BgRotation = bg.rot
+			end
+			if bg.tint ~= nil then
+				settings.BgTint = bg.tint
+			end
+			if bg.darken ~= nil then
+				settings.BgDarken = bg.darken
+			end
+			if bg.panel ~= nil then
+				settings.BgPanelOpacity = bg.panel
+			end
+			if bg.control ~= nil then
+				settings.BgControlOpacity = bg.control
+			end
+			appliedBg = true
+		end
+	end
 	if self.SyncTitleGradientPickers then
 		self.SyncTitleGradientPickers()
 	end
 	self:RefreshTheme()
+	if appliedBg then
+		self:ApplyBackground(true, true)
+	end
 	if self.SyncThemeColorPickers then
 		self.SyncThemeColorPickers()
+	end
+	if self.SyncThemeSettingsUI then
+		self.SyncThemeSettingsUI()
 	end
 end
 
@@ -9884,7 +10060,7 @@ function Library:CreateDeck()
 			ZIndex = 6,
 		}, bFill)
 		self:Create("UICorner", { CornerRadius = UDim.new(1, 0) }, dot)
-		self:AttachDotPulse(dot, nil, 6, 11)
+		self:AttachDotPulse(dot, nil, 6, 8)
 
 		local bLbl = self:Create("TextLabel", {
 			Position = UDim2.fromOffset(14, 0),
@@ -10253,6 +10429,7 @@ function Library:LoadSavedThemes()
 					if parsed then
 						self.Presets[tName] = parsed
 						self:ReadThemeGradient(tName, decoded)
+						self:ReadThemeExtras(tName, decoded)
 						if not table.find(self.PresetOrder, tName) then
 							table.insert(self.PresetOrder, tName)
 						end
@@ -10294,18 +10471,42 @@ end
 
 function Library:SaveTheme(name)
 	name = tostring(name or ""):gsub("[%s/\\]+", "_")
-	if name == "" or name == "default" then
+	if name == "" then
 		self:Notify({ Title = self.Name, Description = "enter a theme name", Duration = 2.5 })
 		return nil
 	end
 	FsMakeDir(self.Folder .. "/themes")
+	local S = self.ThemeSettings
 	local data = {}
 	for _, key in ipairs(self.ColorKeys) do
 		data[key] = self.Theme[key]:ToHex()
 	end
-	data["title start"] = self.ThemeSettings.TitleGradColorA:ToHex()
-	data["title end"] = self.ThemeSettings.TitleGradColorB:ToHex()
+	data["title start"] = S.TitleGradColorA:ToHex()
+	data["title end"] = S.TitleGradColorB:ToHex()
+	data.font = self:GetFontName()
+	data.titleGradient = {
+		enabled = S.TitleGradient == true,
+		style = S.TitleGradStyle or "flow",
+		speed = S.TitleGradSpeed or 1,
+		spread = S.TitleGradSpread or 1,
+		strength = S.TitleGradStrength or 1,
+	}
+	data.background = {
+		enabled = S.BgEnabled ~= false,
+		source = tostring(S.BgSource or ""),
+		opacity = S.BgOpacity ~= nil and S.BgOpacity or 1,
+		fit = S.BgFit or "cover",
+		zoom = S.BgZoom or 1,
+		offx = S.BgOffX or 0,
+		offy = S.BgOffY or 0,
+		rot = S.BgRotation or 0,
+		tint = (S.BgTint or Color3.new(1, 1, 1)):ToHex(),
+		darken = S.BgDarken ~= nil and S.BgDarken or 0.1,
+		panel = S.BgPanelOpacity ~= nil and S.BgPanelOpacity or 0.3,
+		control = S.BgControlOpacity ~= nil and S.BgControlOpacity or 0.65,
+	}
 	self:ReadThemeGradient(name, data)
+	self:ReadThemeExtras(name, data)
 	FsWrite(self.Folder .. "/themes/" .. name .. ".json", HttpService:JSONEncode(data))
 	self.Presets[name] = {}
 	for _, key in ipairs(self.ColorKeys) do
@@ -10332,6 +10533,7 @@ function Library:LoadTheme(name)
 			if parsed then
 				self.Presets[name] = parsed
 				self:ReadThemeGradient(name, decoded)
+				self:ReadThemeExtras(name, decoded)
 				if not table.find(self.PresetOrder, name) then
 					table.insert(self.PresetOrder, name)
 				end
@@ -10347,7 +10549,7 @@ end
 
 function Library:DeleteTheme(name)
 	name = tostring(name or ""):gsub("[%s/\\]+", "_")
-	if name == "" or name == "default" then
+	if name == "" then
 		return false
 	end
 	FsDelete(self.Folder .. "/themes/" .. name .. ".json")
@@ -10356,6 +10558,9 @@ function Library:DeleteTheme(name)
 		table.remove(self.PresetOrder, idx)
 		self.Presets[name] = nil
 		self.PresetGradients[name] = nil
+		if self.PresetExtras then
+			self.PresetExtras[name] = nil
+		end
 	end
 	if self:GetDefaultThemeName() == name then
 		self:SetDefaultTheme("")
@@ -11244,6 +11449,16 @@ function Library:CreateThemeWindow()
 		Name = "Set As Auto Load",
 		Callback = function()
 			local target = themeList:Get()
+			if target == "" then
+				target = themeNameBox:Get()
+			end
+			if target == "default" and not table.find(self:GetThemeList(), "default") then
+				local saved = self:SaveTheme("default")
+				if saved then
+					refreshThemeUi(saved)
+					target = saved
+				end
+			end
 			if table.find(self:GetThemeList(), target) and self:SetDefaultTheme(target) then
 				syncDefaultThemeLabel()
 				self:Notify({ Title = self.Name, Description = "auto-load theme: " .. target, Duration = 2.5 })
@@ -11279,24 +11494,12 @@ function Library:CreateThemeWindow()
 	})
 
 	local panelsSec = panelsTab:Section({ Name = "panels" })
-	panelsSec:Dropdown({
+	local fontDropdown = panelsSec:Dropdown({
 		Name = "font",
 		Options = { "ProggyClean", "Code", "RobotoMono", "Gotham", "SourceSans", "Ubuntu" },
-		Default = "ProggyClean",
+		Default = self:GetFontName(),
 		Callback = function(val)
-			if val == "ProggyClean" then
-				self.ThemeSettings.FontMode = "ProggyClean"
-			else
-				self.ThemeSettings.FontMode = "Enum"
-				local map = {
-					Code = Enum.Font.Code,
-					RobotoMono = Enum.Font.RobotoMono,
-					Gotham = Enum.Font.Gotham,
-					SourceSans = Enum.Font.SourceSans,
-					Ubuntu = Enum.Font.Ubuntu,
-				}
-				self.ThemeSettings.Font = map[val] or Enum.Font.RobotoMono
-			end
+			self:ApplyFontName(val)
 			self:RefreshTheme()
 		end,
 	})
@@ -11435,7 +11638,7 @@ function Library:CreateThemeWindow()
 		end,
 	})
 	local titleGradDep = titleGradSec:DependencyBox()
-	titleGradDep:Dropdown({
+	local titleGradStyleDrop = titleGradDep:Dropdown({
 		Name = "style",
 		Options = { "flow", "pulse", "static" },
 		Default = self.ThemeSettings.TitleGradStyle,
@@ -11461,7 +11664,7 @@ function Library:CreateThemeWindow()
 		gradStartPicker:Set(self.ThemeSettings.TitleGradColorA, nil, true)
 		gradEndPicker:Set(self.ThemeSettings.TitleGradColorB, nil, true)
 	end
-	titleGradDep:Slider({
+	local titleGradSpeedSlider = titleGradDep:Slider({
 		Name = "animation speed",
 		Min = 0.1,
 		Max = 4,
@@ -11472,7 +11675,7 @@ function Library:CreateThemeWindow()
 			self.ThemeSettings.TitleGradSpeed = v
 		end,
 	})
-	titleGradDep:Slider({
+	local titleGradSpreadSlider = titleGradDep:Slider({
 		Name = "spread",
 		Min = 0.25,
 		Max = 3,
@@ -11483,7 +11686,7 @@ function Library:CreateThemeWindow()
 			self.ThemeSettings.TitleGradSpread = v
 		end,
 	})
-	titleGradDep:Slider({
+	local titleGradStrengthSlider = titleGradDep:Slider({
 		Name = "strength",
 		Min = 0,
 		Max = 100,
@@ -11653,6 +11856,32 @@ function Library:CreateThemeWindow()
 		end,
 	})
 	bgDep:SetupDependencies({ { bgToggle, true } })
+
+	function self.SyncThemeSettingsUI()
+		pcall(function()
+			presetDropdown:Set(self.ThemeSettings.CurrentPreset, true)
+			fontDropdown:Set(self:GetFontName(), true)
+			titleGradToggle:Set(S.TitleGradient == true, true)
+			titleGradStyleDrop:Set(S.TitleGradStyle or "flow", true)
+			gradStartPicker:Set(S.TitleGradColorA, nil, true)
+			gradEndPicker:Set(S.TitleGradColorB, nil, true)
+			titleGradSpeedSlider:Set(S.TitleGradSpeed or 1, true)
+			titleGradSpreadSlider:Set(S.TitleGradSpread or 1, true)
+			titleGradStrengthSlider:Set(math.floor((S.TitleGradStrength or 1) * 100 + 0.5), true)
+			bgToggle:Set(S.BgEnabled ~= false, true)
+			bgCtl.source:Set(tostring(S.BgSource or ""), true)
+			bgCtl.opacity:Set(math.floor((S.BgOpacity ~= nil and S.BgOpacity or 1) * 100 + 0.5), true)
+			bgCtl.fit:Set(S.BgFit or "cover", true)
+			bgCtl.zoom:Set(S.BgZoom or 1, true)
+			bgCtl.offx:Set(S.BgOffX or 0, true)
+			bgCtl.offy:Set(S.BgOffY or 0, true)
+			bgCtl.rot:Set(S.BgRotation or 0, true)
+			bgCtl.tint:Set(S.BgTint or Color3.new(1, 1, 1), nil, true)
+			bgCtl.darken:Set(math.floor((S.BgDarken ~= nil and S.BgDarken or 0.1) * 100 + 0.5), true)
+			bgCtl.panel:Set(math.floor((1 - (S.BgPanelOpacity ~= nil and S.BgPanelOpacity or 0.3)) * 100 + 0.5), true)
+			bgCtl.control:Set(math.floor((1 - (S.BgControlOpacity ~= nil and S.BgControlOpacity or 0.65)) * 100 + 0.5), true)
+		end)
+	end
 
 	local backdropSec = backdropTab:Section({ Name = "backdrop" })
 	backdropSec:Toggle({
@@ -13192,26 +13421,26 @@ function Library:AttachDotPulse(dot, shell, zIdx, baseSz)
 	if not dot then
 		return nil
 	end
-	local sz = baseSz or 13
-	local halo = self:Create("ImageLabel", {
+	local sz = baseSz or 9
+	local halo = self:Create("Frame", {
 		Name = "DotPulseHalo",
 		AnchorPoint = Vector2.new(0.5, 0.5),
 		Position = UDim2.fromScale(0.5, 0.5),
 		Size = UDim2.fromOffset(sz, sz),
-		Image = "rbxassetid://18245826428",
-		ScaleType = Enum.ScaleType.Stretch,
-		BackgroundTransparency = 1,
-		ImageTransparency = 0.72,
-		ImageColor3 = self.Theme["accent"],
+		BackgroundColor3 = self.Theme["accent"],
+		BackgroundTransparency = 0.78,
+		BorderSizePixel = 0,
 		ZIndex = math.max(1, (zIdx or dot.ZIndex) - 1),
 	}, dot)
+	self:Create("UICorner", { CornerRadius = UDim.new(1, 0) }, halo)
+	local uScale = self:Create("UIScale", { Scale = 1 }, halo)
 	halo:SetAttribute("NoAutoFade", true)
 	self._PulseDots = self._PulseDots or {}
 	table.insert(self._PulseDots, {
 		Dot = dot,
 		Halo = halo,
+		Scale = uScale,
 		Shell = shell,
-		BaseSz = sz,
 	})
 	return halo
 end
@@ -13248,7 +13477,7 @@ function Library:BuildFinderStatsCard(parent, shell, zBase)
 	}, statusFill)
 	self:Create("UICorner", { CornerRadius = UDim.new(1, 0) }, statusDot)
 	self:RegisterFade(shell, statusDot, "content")
-	self:AttachDotPulse(statusDot, shell, zBase + 3, 13)
+	self:AttachDotPulse(statusDot, shell, zBase + 3, 9)
 
 	local statusLbl = self:Create("TextLabel", {
 		Position = UDim2.fromOffset(17, 0),
@@ -14954,9 +15183,10 @@ function Library:StartLoop()
 		if pulseDots and #pulseDots > 0 then
 			local accentCol = self.Theme["accent"]
 			local whiteCol = Color3.new(1, 1, 1)
-			local wave = (math.sin(t * 2.0) + 1) * 0.5
-			local dotCol = accentCol:Lerp(whiteCol, wave * 0.18)
-			local haloTransBase = 0.86 - wave * 0.34
+			local wave = (math.sin(t * 1.7) + 1) * 0.5
+			local dotCol = accentCol:Lerp(whiteCol, wave * 0.14)
+			local haloTransBase = 0.88 - wave * 0.24
+			local haloScale = 0.86 + wave * 0.30
 			for i = #pulseDots, 1, -1 do
 				local pd = pulseDots[i]
 				local d = pd.Dot
@@ -14970,15 +15200,13 @@ function Library:StartLoop()
 					local alpha = visAlpha * dVis
 					if d.Visible and alpha > 0.02 then
 						d.BackgroundColor3 = dotCol
-						h.ImageColor3 = accentCol
-						h.ImageTransparency = math.clamp(1 - (1 - haloTransBase) * alpha, 0, 1)
-						local px = math.floor(pd.BaseSz - 1 + wave * 3 + 0.5)
-						if pd._lastPx ~= px then
-							pd._lastPx = px
-							h.Size = UDim2.fromOffset(px, px)
+						h.BackgroundColor3 = accentCol
+						h.BackgroundTransparency = math.clamp(1 - (1 - haloTransBase) * alpha, 0, 1)
+						if pd.Scale then
+							pd.Scale.Scale = haloScale
 						end
 					else
-						h.ImageTransparency = 1
+						h.BackgroundTransparency = 1
 					end
 				end
 			end
