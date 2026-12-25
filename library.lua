@@ -1,4 +1,4 @@
---53
+--54
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
@@ -2652,11 +2652,12 @@ function Library:CreateWindowShell(opts)
 		shell._BaseLogoTextSize = logoTextSize
 	end
 
-	shell.Header = header
+		shell.Header = header
 	shell.TitleLabel = titleLabel
 	shell.RightLabel = rightLabel
 	shell.Content = contentHolder
 	shell.WellFill = wellFill
+	shell._HeaderControls = {}
 
 	self:AddConnection(fill.DescendantAdded, function(desc)
 		if desc == logoHolder or desc == logoMain or desc == logoShadow or desc == outer or desc == inner or desc == fill or desc == glowImg or desc == wellOuter or desc == wellInner or desc == wellFill then
@@ -2674,6 +2675,17 @@ function Library:CreateWindowShell(opts)
 
 		self:AddConnection(header.InputBegan, function(input)
 			if input.UserInputType == Enum.UserInputType.MouseButton1 then
+				if shell._HeaderControls and #shell._HeaderControls > 0 then
+					local mp = self:GetMouseLocation()
+					for _, ctrl in ipairs(shell._HeaderControls) do
+						if ctrl and ctrl.Parent and ctrl.Visible then
+							local ap, as = ctrl.AbsolutePosition, ctrl.AbsoluteSize
+							if mp.X >= ap.X and mp.X <= ap.X + as.X and mp.Y >= ap.Y and mp.Y <= ap.Y + as.Y then
+								return
+							end
+						end
+					end
+				end
 				self:CloseAllPopups()
 				shell._Dragging = true
 				dragStart = self:GetMouseLocation()
@@ -7179,10 +7191,18 @@ function Library:CreateTabView(parent, shell, opts)
 				Outer = secOuter,
 				Content = secContent,
 				Container = secContent,
+				TitleLabel = secTitle,
 				Layout = listLayout,
 				_Order = 0,
 				Path = { Tab = tabObj, Name = secName },
 			}
+			function section:SetTitle(newTitle)
+				local s = tostring(newTitle or "")
+				if secTitle.Text ~= s then
+					secTitle.Text = s
+					updateCover()
+				end
+			end
 			function section:NextOrder()
 				self._Order += 1
 				return self._Order
@@ -7715,7 +7735,7 @@ function Library:CreateTabView(parent, shell, opts)
 
 		function tabObj:AddRightFinderTracker(tkOpts)
 			tkOpts = tkOpts or {}
-			local sec = self:Section({ Name = tkOpts.Title or "legendary tracker", Side = "right" })
+			local sec = self:Section({ Name = tkOpts.Title or "finder tracker", Side = "right" })
 			local isDocked = tkOpts.Docked ~= false
 
 			local activeHolder = Library:Create("Frame", {
@@ -7728,8 +7748,13 @@ function Library:CreateTabView(parent, shell, opts)
 			}, sec.Content)
 
 			local cardParts = Library:BuildFinderStatsCard(activeHolder, shell, 7)
-			if cardParts and cardParts.Status then
-				cardParts.Status.Size = UDim2.new(1, -52, 1, 0)
+			if cardParts then
+				if cardParts.Status then
+					cardParts.Status.Size = UDim2.new(1, -52, 1, 0)
+				end
+				cardParts.SetTitle = function(val)
+					sec:SetTitle(val)
+				end
 			end
 
 			local dropHolder = Library:Create("Frame", {
@@ -8253,6 +8278,7 @@ function Library:CreateEspPreview()
 	local pitch = 0.06
 	local spinning = false
 	local spinStart
+	local resetAnimToken = 0
 	local activeBonePairs = {}
 	local skelLines = {}
 	local skelWasVisible = false
@@ -8715,6 +8741,7 @@ function Library:CreateEspPreview()
 
 	spinBtn.InputBegan:Connect(function(inp)
 		if inp.UserInputType == Enum.UserInputType.MouseButton1 then
+			resetAnimToken += 1
 			spinning = true
 			spinStart = self:GetMouseLocation()
 			self:BeginDrag(function()
@@ -8730,6 +8757,123 @@ function Library:CreateEspPreview()
 				spinning = false
 			end)
 		end
+	end)
+
+	local resetTextSize = math.max(10, (self.ThemeSettings.TextSize or 12) - 1)
+	local resetTxtW = math.max(38, math.ceil(self:MeasureText("reset", resetTextSize).X) + 12)
+	local resetOuter, resetInner, resetFill, resetGrad = self:CreateBox(shell.Header, {
+		Name = "PreviewResetButton",
+		AnchorPoint = Vector2.new(1, 0.5),
+		Position = UDim2.new(1, -6, 0.5, 0),
+		Size = UDim2.fromOffset(resetTxtW, 16),
+		TopKey = "tab top",
+		BottomKey = "tab bottom",
+		ZIndex = 16,
+	})
+	local resetLbl = self:Create("TextLabel", {
+		Name = "Label",
+		Size = UDim2.fromScale(1, 1),
+		BackgroundTransparency = 1,
+		Text = "reset",
+		TextSize = resetTextSize,
+		TextXAlignment = Enum.TextXAlignment.Center,
+		TextYAlignment = Enum.TextYAlignment.Center,
+		ZIndex = 17,
+	}, resetFill)
+	self:RegisterTheme(resetLbl, "TextColor3", "text")
+	self:RegisterFontTarget(resetLbl)
+	local resetBtn = self:Create("TextButton", {
+		Name = "HitArea",
+		Size = UDim2.fromScale(1, 1),
+		BackgroundTransparency = 1,
+		Text = "",
+		AutoButtonColor = false,
+		ZIndex = 18,
+	}, resetOuter)
+	table.insert(shell._HeaderControls, resetOuter)
+	for _, obj in ipairs({ resetOuter, resetInner, resetFill, resetLbl, resetBtn }) do
+		self:RegisterFade(shell, obj, "content")
+	end
+	self:BindTooltip(resetOuter, "refresh character snapshot & reset view")
+	local resetHovering = false
+	local function syncResetVisual(fast, pressed)
+		local info = TweenInfo.new(fast and 0.08 or 0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.Out)
+		local targetBorder = pressed and self.Theme["accent"] or (resetHovering and self.Theme["inner border"]:Lerp(self.Theme["accent"], 0.45) or self.Theme["inner border"])
+		local targetText = pressed and self.Theme["accent"] or (resetHovering and self.Theme["active text"] or self.Theme["text"])
+		local topCol = pressed and self.Theme["active tab top"]:Lerp(self.Theme["accent"], 0.22) or (resetHovering and self.Theme["tab top"]:Lerp(self.Theme["active tab top"], 0.55) or self.Theme["tab top"])
+		local botCol = pressed and self.Theme["active tab bottom"]:Lerp(self.Theme["accent"], 0.15) or (resetHovering and self.Theme["tab bottom"]:Lerp(self.Theme["active tab bottom"], 0.55) or self.Theme["tab bottom"])
+		self:Tween(resetInner, info, { BackgroundColor3 = targetBorder })
+		self:Tween(resetLbl, info, { TextColor3 = targetText })
+		resetGrad.Color = ColorSequence.new(topCol, botCol)
+	end
+	local function resetPreviewViewAndSnapshot()
+		spinning = false
+		resetAnimToken += 1
+		local myTok = resetAnimToken
+		local startYaw = yaw
+		local startPitch = pitch
+		local targetYaw = 0
+		local targetPitch = 0.06
+		if not shell:RefreshRigModel(true) and (not previewModel or not previewModel.Parent) then
+			setRigModel(buildFallbackRig())
+		end
+		if type(self.OnEspPreviewShown) == "function" then
+			pcall(self.OnEspPreviewShown)
+		elseif shell.RefreshEspOverlay then
+			shell:RefreshEspOverlay()
+		end
+		local deltaYaw = ((targetYaw - startYaw + math.pi) % (2 * math.pi)) - math.pi
+		local deltaPitch = targetPitch - startPitch
+		if not shell.IsOpen or (math.abs(deltaYaw) < 0.002 and math.abs(deltaPitch) < 0.002) then
+			yaw = targetYaw
+			pitch = targetPitch
+			updatePreviewCam()
+			return
+		end
+		task.spawn(function()
+			local t0 = os.clock()
+			local dur = 0.22
+			while resetAnimToken == myTok and viewport and viewport.Parent do
+				local u = math.clamp((os.clock() - t0) / dur, 0, 1)
+				local ease = 1 - (1 - u) * (1 - u)
+				yaw = startYaw + deltaYaw * ease
+				pitch = startPitch + deltaPitch * ease
+				updatePreviewCam()
+				if u >= 1 then
+					break
+				end
+				RunService.RenderStepped:Wait()
+			end
+			if resetAnimToken == myTok then
+				yaw = targetYaw
+				pitch = targetPitch
+				updatePreviewCam()
+			end
+		end)
+	end
+	shell.ResetPreview = resetPreviewViewAndSnapshot
+	resetBtn.MouseEnter:Connect(function()
+		resetHovering = true
+		syncResetVisual(false, false)
+	end)
+	resetBtn.MouseLeave:Connect(function()
+		resetHovering = false
+		syncResetVisual(false, false)
+	end)
+	resetBtn.MouseButton1Down:Connect(function()
+		syncResetVisual(true, true)
+	end)
+	resetBtn.MouseButton1Up:Connect(function()
+		syncResetVisual(true, false)
+	end)
+	resetBtn.MouseButton1Click:Connect(function()
+		syncResetVisual(true, true)
+		task.delay(0.14, function()
+			if resetInner and resetInner.Parent then
+				syncResetVisual(false, false)
+			end
+		end)
+		resetPreviewViewAndSnapshot()
 	end)
 
 	for i = 1, 15 do
@@ -13708,7 +13852,7 @@ function Library:CreateLegendaryFinderWindow(opts)
 	local shell
 	shell = self:CreateWindowShell({
 		Name = "LegendaryFinderWindow",
-		Title = "legendary finder",
+		Title = "finder tracker",
 		RightText = "active",
 		Size = Vector2.new(width, height),
 		Position = startPos,
@@ -13894,7 +14038,15 @@ function Library:UpdateLegendaryFinderStats(data)
 			setText(p.Filter, "filter", data.Filter)
 			setText(p.Target, "target", data.Target)
 			setText(p.RightTitle, "badge", data.Badge)
-			setText(p.Title, "title", data.Title)
+			if type(p.SetTitle) == "function" and data.Title ~= nil then
+				local s = tostring(data.Title)
+				if c.title ~= s then
+					c.title = s
+					p.SetTitle(s)
+				end
+			else
+				setText(p.Title, "title", data.Title)
+			end
 			setText(p.FilterKey, "filterKey", data.FilterKey)
 			setText(p.TargetKey, "targetKey", data.TargetKey)
 			if data.HasTarget ~= nil and c.hasTarget ~= data.HasTarget then
