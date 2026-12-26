@@ -1,4 +1,4 @@
---56
+--57
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
@@ -7379,6 +7379,7 @@ function Library:CreateTabView(parent, shell, opts)
 				Outer = tbOuter,
 				Tabs = {},
 				ActiveTab = nil,
+				_TabChangedCallbacks = {},
 			}
 			local rowDivs = {}
 
@@ -7527,6 +7528,11 @@ function Library:CreateTabView(parent, shell, opts)
 				end
 				Library:QueueDepRailRefresh()
 				syncTabboxHeight()
+				for _, cb in ipairs(tabbox._TabChangedCallbacks) do
+					if type(cb) == "function" then
+						pcall(cb, st.Name, st)
+					end
+				end
 				task.defer(function()
 					if tabbox.ActiveTab == st then
 						syncTabboxHeight()
@@ -7702,6 +7708,15 @@ function Library:CreateTabView(parent, shell, opts)
 				table.insert(tabObj._SyncSizes, syncTabboxHeight)
 				task.defer(syncTabboxHeight)
 				return subTab
+			end
+
+			function tabbox:OnTabChanged(cb, fireInitial)
+				if type(cb) == "function" then
+					table.insert(self._TabChangedCallbacks, cb)
+					if fireInitial and self.ActiveTab then
+						pcall(cb, self.ActiveTab.Name, self.ActiveTab)
+					end
+				end
 			end
 
 			return tabbox
@@ -8117,11 +8132,13 @@ Library.EspPreviewState = {
 	ChamsGlowEnabled = true,
 	ChamsGlowSize = 1.75,
 	TextGradient = false,
-	TextGradColor1 = Color3.fromRGB(130, 141, 157),
-	TextGradColor2 = Color3.fromRGB(255, 255, 255),
-	TextGradColor3 = Color3.fromRGB(94, 139, 255),
+	TextGradColor1 = Color3.fromRGB(255, 255, 255),
+	TextGradColor2 = Color3.fromHex("8b93a4"),
+	TextGradColor3 = Color3.fromRGB(255, 255, 255),
 	TextGradRot = false,
 	TextGradRotSpeed = 1,
+	PreviewMode = "player",
+	PreviewTitle = "player",
 	PlayerName = LocalPlayer.Name,
 	WeaponName = "revolver",
 	DistanceText = "42s",
@@ -8203,13 +8220,14 @@ function Library:CreateEspPreview()
 	mkEdge(Vector2.new(1, 0), UDim2.new(1, 0, 0, 0), UDim2.new(0, 1, 1, 0), "outer border")
 	mkEdge(Vector2.new(1, 0), UDim2.new(1, -1, 0, 2), UDim2.new(0, 1, 1, -3), "inner border")
 
+	local currentPreviewTitle = tostring(self.EspPreviewState.PreviewTitle or "player")
 	local secTitle = self:Create("TextLabel", {
 		AnchorPoint = Vector2.new(0, 0.5),
 		Position = UDim2.new(0, 11, 0, 1),
 		AutomaticSize = Enum.AutomaticSize.X,
 		Size = UDim2.new(0, 0, 0, 14),
 		BackgroundTransparency = 1,
-		Text = "player",
+		Text = currentPreviewTitle,
 		TextXAlignment = Enum.TextXAlignment.Left,
 		TextSize = self.ThemeSettings.TextSize,
 		ZIndex = 16,
@@ -8223,9 +8241,19 @@ function Library:CreateEspPreview()
 		end
 		local sc = (self.ScaleObj and self.ScaleObj.Scale) or 1
 		local W = secOuter.AbsoluteSize.X / sc
-		local w = math.max(16, self:MeasureText("player", self.ThemeSettings.TextSize).X + 8)
+		local w = math.max(16, self:MeasureText(currentPreviewTitle, self.ThemeSettings.TextSize).X + 8)
 		prevTopEdgeGrad.Transparency = self:GapSequence(W, 7, 7 + w)
 		topGrad.Transparency = self:GapSequence(W - 2, 6, 6 + w)
+	end
+	function shell:SetPreviewTitle(title)
+		local nextTitle = tostring(title or "player")
+		if nextTitle == currentPreviewTitle then
+			return
+		end
+		currentPreviewTitle = nextTitle
+		secTitle.Text = nextTitle
+		Library.EspPreviewState.PreviewTitle = nextTitle
+		updatePrevCover()
 	end
 	secOuter:GetPropertyChangedSignal("AbsoluteSize"):Connect(updatePrevCover)
 	table.insert(self.SectionCovers, updatePrevCover)
@@ -8300,8 +8328,17 @@ function Library:CreateEspPreview()
 	local adornFolder = nil
 	local adornInlines = {}
 	local adornEdges = {}
+	local adornBuilt = false
+	local adornBodyLimbs = {}
+	local adornPartLookup = {}
+	local rigSlots = {}
+	local activeRigMode = "player"
+	local modeSources = {}
+	local transitionToken = 0
+	local lastPoseStepAt = 0
 	local resolveSourceCharacter
 	local stepLivePose
+	local ensureAdornParts
 
 	local function disconnectLiveCharConns()
 		for i = #liveCharConns, 1, -1 do
@@ -8314,7 +8351,20 @@ function Library:CreateEspPreview()
 			liveCharConns[i] = nil
 		end
 	end
-	self:OnUnload(disconnectLiveCharConns)
+	self:OnUnload(function()
+		disconnectLiveCharConns()
+		for k, slot in pairs(rigSlots) do
+			if slot.Model and slot.Model.Parent then
+				pcall(function() slot.Model:Destroy() end)
+			elseif slot.Model then
+				pcall(function() slot.Model:Destroy() end)
+			end
+			if slot.AdornFolder then
+				pcall(function() slot.AdornFolder:Destroy() end)
+			end
+			rigSlots[k] = nil
+		end
+	end)
 
 	local function isIgnoredPreviewClass(inst)
 		return inst:IsA("Script")
@@ -8453,27 +8503,51 @@ function Library:CreateEspPreview()
 					local y1 = (0.5 - 0.5 * (lA.Y / (dA * tanHalfY))) * vs.Y
 					local x2 = (0.5 + 0.5 * (lB.X / (dB * tanHalfY * aspect))) * vs.X
 					local y2 = (0.5 - 0.5 * (lB.Y / (dB * tanHalfY))) * vs.Y
+					local cx = (x1 + x2) * 0.5
+					local cy = (y1 + y2) * 0.5
 					local dx, dy = x2 - x1, y2 - y1
 					local len = math.sqrt(dx * dx + dy * dy)
+					local outLen = math.max(1, math.floor(len + 2.5))
+					local fillLen = math.max(1, math.floor(len + 0.5))
 					local ang = math.deg(math.atan2(dy, dx))
-					local pos = UDim2.fromOffset((x1 + x2) * 0.5, (y1 + y2) * 0.5)
-					slot.Out.Position = pos
-					slot.Out.Size = UDim2.fromOffset(math.max(1, math.floor(len + 2.5)), 3)
-					slot.Out.Rotation = ang
-					slot.Out.BackgroundTransparency = skTrans
-					slot.Out.Visible = true
-					slot.Fill.Position = pos
-					slot.Fill.Size = UDim2.fromOffset(math.max(1, math.floor(len + 0.5)), 1)
-					slot.Fill.Rotation = ang
-					slot.Fill.BackgroundColor3 = skCol
-					slot.Fill.BackgroundTransparency = skTrans
-					slot.Fill.Visible = true
+					if slot.LastCx == nil
+						or math.abs(cx - slot.LastCx) >= 0.45
+						or math.abs(cy - slot.LastCy) >= 0.45
+						or outLen ~= slot.LastOutLen
+						or math.abs(ang - slot.LastAng) >= 0.35 then
+						slot.LastCx = cx
+						slot.LastCy = cy
+						slot.LastOutLen = outLen
+						slot.LastAng = ang
+						local pos = UDim2.fromOffset(cx, cy)
+						slot.Out.Position = pos
+						slot.Out.Size = UDim2.fromOffset(outLen, 3)
+						slot.Out.Rotation = ang
+						slot.Fill.Position = pos
+						slot.Fill.Size = UDim2.fromOffset(fillLen, 1)
+						slot.Fill.Rotation = ang
+					end
+					if slot.LastTrans ~= skTrans then
+						slot.LastTrans = skTrans
+						slot.Out.BackgroundTransparency = skTrans
+						slot.Fill.BackgroundTransparency = skTrans
+					end
+					if slot.LastCol ~= skCol then
+						slot.LastCol = skCol
+						slot.Fill.BackgroundColor3 = skCol
+					end
+					if not slot.Out.Visible then
+						slot.Out.Visible = true
+						slot.Fill.Visible = true
+					end
 				end
 			end
 		end
 		for i = used + 1, #skelLines do
-			skelLines[i].Out.Visible = false
-			skelLines[i].Fill.Visible = false
+			if skelLines[i].Out.Visible then
+				skelLines[i].Out.Visible = false
+				skelLines[i].Fill.Visible = false
+			end
 		end
 	end
 
@@ -8556,21 +8630,223 @@ function Library:CreateEspPreview()
 		end
 	end
 
-	local function setRigModel(model, liveChar, forceReframe)
-		disconnectLiveCharConns()
-		table.clear(syncPairs)
-		table.clear(syncBonePairs)
-		pendingModelRebuild = false
-		if previewModel and previewModel.Parent then
-			previewModel:Destroy()
+	local CORE_ADORN_LIMBS = {
+		Head = true,
+		Torso = true,
+		UpperTorso = true,
+		LowerTorso = true,
+		["Left Arm"] = true,
+		["Right Arm"] = true,
+		["Left Leg"] = true,
+		["Right Leg"] = true,
+		LeftUpperArm = true,
+		LeftLowerArm = true,
+		RightUpperArm = true,
+		RightLowerArm = true,
+		LeftUpperLeg = true,
+		LeftLowerLeg = true,
+		RightUpperLeg = true,
+		RightLowerLeg = true,
+	}
+
+	local function saveActiveRigSlot(modeKey)
+		if not previewModel then
+			return
 		end
+		local pairsCopy = {}
+		for i = 1, #syncPairs do pairsCopy[i] = syncPairs[i] end
+		local boneSyncCopy = {}
+		for i = 1, #syncBonePairs do boneSyncCopy[i] = syncBonePairs[i] end
+		local bonesCopy = {}
+		for i = 1, #activeBonePairs do bonesCopy[i] = activeBonePairs[i] end
+		local inlinesCopy = {}
+		for i = 1, #adornInlines do inlinesCopy[i] = adornInlines[i] end
+		local edgesCopy = {}
+		for i = 1, #adornEdges do edgesCopy[i] = adornEdges[i] end
+		local limbsCopy = {}
+		for i = 1, #adornBodyLimbs do limbsCopy[i] = adornBodyLimbs[i] end
+
+		previewModel.Parent = nil
+		if adornFolder then
+			adornFolder.Parent = nil
+		end
+
+		rigSlots[modeKey] = {
+			Model = previewModel,
+			LiveChar = trackedLiveChar,
+			FramedChar = framedChar,
+			SrcRoot = srcRoot,
+			LastValidBaseCF = lastValidBaseCF,
+			SyncPairs = pairsCopy,
+			SyncBonePairs = boneSyncCopy,
+			ActiveBonePairs = bonesCopy,
+			AdornFolder = adornFolder,
+			AdornInlines = inlinesCopy,
+			AdornEdges = edgesCopy,
+			AdornBuilt = adornBuilt,
+			AdornBodyLimbs = limbsCopy,
+			AdornPartLookup = adornPartLookup,
+			RigCenter = rigCenter,
+			RigDist = rigDist,
+		}
+	end
+
+	local function restoreRigSlot(slot, modeKey)
+		disconnectLiveCharConns()
+		if previewModel and previewModel.Parent then
+			previewModel.Parent = nil
+		end
+		if adornFolder and adornFolder.Parent then
+			adornFolder.Parent = nil
+		end
+		activeRigMode = modeKey
+		previewModel = slot.Model
+		trackedLiveChar = slot.LiveChar
+		framedChar = slot.FramedChar
+		srcRoot = slot.SrcRoot
+		lastValidBaseCF = slot.LastValidBaseCF
+		syncPairs = slot.SyncPairs
+		syncBonePairs = slot.SyncBonePairs
+		activeBonePairs = slot.ActiveBonePairs
+		adornFolder = slot.AdornFolder
+		adornInlines = slot.AdornInlines
+		adornEdges = slot.AdornEdges
+		adornBuilt = slot.AdornBuilt
+		adornBodyLimbs = slot.AdornBodyLimbs
+		adornPartLookup = slot.AdornPartLookup
+		rigCenter = slot.RigCenter
+		rigDist = slot.RigDist
+		pendingModelRebuild = false
+		if previewModel then
+			previewModel.Parent = worldModel
+		end
+		if stepLivePose then
+			stepLivePose(true)
+		end
+		updatePreviewCam()
+		if shell and shell.RefreshEspOverlay then
+			shell:RefreshEspOverlay()
+		end
+	end
+
+	ensureAdornParts = function()
+		if adornBuilt or not previewModel then
+			return
+		end
+		adornBuilt = true
+		if adornFolder then
+			adornFolder:Destroy()
+		end
+		table.clear(adornInlines)
+		table.clear(adornEdges)
+		adornFolder = Instance.new("Folder")
+		adornFolder.Name = "PreviewAdorn"
+		local edgeThick = 0.036
+		for _, limb in ipairs(adornBodyLimbs) do
+			if limb and limb.Parent then
+				local cf = limb.CFrame
+				local sz = limb.Size
+				local inl = Instance.new("Part")
+				inl.Name = "AdornInline"
+				inl.Size = sz + Vector3.new(0.03, 0.03, 0.03)
+				inl.CFrame = cf
+				inl.Material = Enum.Material.SmoothPlastic
+				inl.TopSurface = Enum.SurfaceType.Smooth
+				inl.BottomSurface = Enum.SurfaceType.Smooth
+				inl.Anchored = true
+				inl.CanCollide = false
+				inl.CanTouch = false
+				inl.CanQuery = false
+				inl.CastShadow = false
+				inl.Parent = adornFolder
+				table.insert(adornInlines, inl)
+
+				local pad = (limb.Name == "Head") and 0.14 or 0.10
+				local bsz = sz + Vector3.new(pad, pad, pad)
+				local hx, hy, hz = bsz.X * 0.5, bsz.Y * 0.5, bsz.Z * 0.5
+				local edgeParts = {}
+				local edgeOffsets = {}
+				local function addEdge(edgeSize, offsetVec)
+					local offCF = CFrame.new(offsetVec)
+					local ep = Instance.new("Part")
+					ep.Name = "AdornEdge"
+					ep.Size = edgeSize
+					ep.CFrame = cf * offCF
+					ep.Material = Enum.Material.Neon
+					ep.TopSurface = Enum.SurfaceType.Smooth
+					ep.BottomSurface = Enum.SurfaceType.Smooth
+					ep.Anchored = true
+					ep.CanCollide = false
+					ep.CanTouch = false
+					ep.CanQuery = false
+					ep.CastShadow = false
+					ep.Parent = adornFolder
+					table.insert(adornEdges, ep)
+					table.insert(edgeParts, ep)
+					table.insert(edgeOffsets, offCF)
+				end
+				local exSize = Vector3.new(bsz.X + edgeThick, edgeThick, edgeThick)
+				local eySize = Vector3.new(edgeThick, bsz.Y + edgeThick, edgeThick)
+				local ezSize = Vector3.new(edgeThick, edgeThick, bsz.Z + edgeThick)
+				for _, sy in ipairs({ -hy, hy }) do
+					for _, szSide in ipairs({ -hz, hz }) do
+						addEdge(exSize, Vector3.new(0, sy, szSide))
+					end
+				end
+				for _, sx in ipairs({ -hx, hx }) do
+					for _, szSide in ipairs({ -hz, hz }) do
+						addEdge(eySize, Vector3.new(sx, 0, szSide))
+					end
+				end
+				for _, sx in ipairs({ -hx, hx }) do
+					for _, sy in ipairs({ -hy, hy }) do
+						addEdge(ezSize, Vector3.new(sx, sy, 0))
+					end
+				end
+
+				local pairEntry = adornPartLookup[limb]
+				if pairEntry then
+					pairEntry.AdornInline = inl
+					pairEntry.EdgeParts = edgeParts
+					pairEntry.EdgeOffsets = edgeOffsets
+				end
+			end
+		end
+	end
+
+	local function setRigModel(model, liveChar, forceReframe, preserveOtherSlots, destroyPrevCurrent)
+		disconnectLiveCharConns()
+		syncPairs = {}
+		syncBonePairs = {}
+		activeBonePairs = {}
+		adornInlines = {}
+		adornEdges = {}
+		adornBuilt = false
+		adornBodyLimbs = {}
+		adornPartLookup = {}
+		pendingModelRebuild = false
+		if previewModel then
+			if (not preserveOtherSlots) or destroyPrevCurrent then
+				pcall(function() previewModel:Destroy() end)
+			elseif previewModel.Parent then
+				previewModel.Parent = nil
+			end
+		end
+		if adornFolder then
+			if (not preserveOtherSlots) or destroyPrevCurrent then
+				pcall(function() adornFolder:Destroy() end)
+			elseif adornFolder.Parent then
+				adornFolder.Parent = nil
+			end
+		end
+		adornFolder = nil
 		previewModel = model
 		trackedLiveChar = liveChar
 		srcRoot = nil
 		lastValidBaseCF = nil
 
-		local partLookup = {}
-		if liveChar and liveChar.Parent then
+		local partLookup = adornPartLookup
+		if liveChar and liveChar.Parent and activeRigMode == "player" then
 			srcRoot = liveChar:FindFirstChild("HumanoidRootPart")
 				or liveChar.PrimaryPart
 				or liveChar:FindFirstChild("Torso")
@@ -8686,98 +8962,38 @@ function Library:CreateEspPreview()
 
 		model.Parent = worldModel
 		buildBonePairs(model)
-		if adornFolder and adornFolder.Parent then
-			adornFolder:Destroy()
-		elseif adornFolder then
+		if adornFolder and not preserveOtherSlots then
 			adornFolder:Destroy()
 		end
-		table.clear(adornInlines)
-		table.clear(adornEdges)
-		adornFolder = Instance.new("Folder")
-		adornFolder.Name = "PreviewAdorn"
-		local bodyLimbs = {}
+		adornFolder = nil
 		for _, ch in ipairs(model:GetChildren()) do
-			if ch:IsA("BasePart") and ch.Transparency < 0.98 and not isExcludedPreviewPartName(ch.Name) then
-				table.insert(bodyLimbs, ch)
+			if ch:IsA("BasePart") and ch.Transparency < 0.98 and not isExcludedPreviewPartName(ch.Name) and CORE_ADORN_LIMBS[ch.Name] then
+				table.insert(adornBodyLimbs, ch)
 			end
 		end
-		if #bodyLimbs == 0 then
+		if #adornBodyLimbs == 0 then
 			for _, desc in ipairs(model:GetDescendants()) do
 				if desc:IsA("BasePart") and desc.Transparency < 0.98 and not isExcludedPreviewPartName(desc.Name)
+					and CORE_ADORN_LIMBS[desc.Name]
 					and not desc:FindFirstAncestorOfClass("Accessory")
 					and not desc:FindFirstAncestorOfClass("Accoutrement")
 					and not desc:FindFirstAncestorOfClass("Tool") then
-					table.insert(bodyLimbs, desc)
+					table.insert(adornBodyLimbs, desc)
 				end
 			end
 		end
-		local edgeThick = 0.036
-		for _, limb in ipairs(bodyLimbs) do
-			local cf = limb.CFrame
-			local sz = limb.Size
-			local inl = Instance.new("Part")
-			inl.Name = "AdornInline"
-			inl.Size = sz + Vector3.new(0.03, 0.03, 0.03)
-			inl.CFrame = cf
-			inl.Material = Enum.Material.SmoothPlastic
-			inl.TopSurface = Enum.SurfaceType.Smooth
-			inl.BottomSurface = Enum.SurfaceType.Smooth
-			inl.Anchored = true
-			inl.CanCollide = false
-			inl.CanTouch = false
-			inl.CanQuery = false
-			inl.CastShadow = false
-			inl.Parent = adornFolder
-			table.insert(adornInlines, inl)
-
-			local pad = (limb.Name == "Head") and 0.14 or 0.10
-			local bsz = sz + Vector3.new(pad, pad, pad)
-			local hx, hy, hz = bsz.X * 0.5, bsz.Y * 0.5, bsz.Z * 0.5
-			local edgeParts = {}
-			local edgeOffsets = {}
-			local function addEdge(edgeSize, offsetVec)
-				local offCF = CFrame.new(offsetVec)
-				local ep = Instance.new("Part")
-				ep.Name = "AdornEdge"
-				ep.Size = edgeSize
-				ep.CFrame = cf * offCF
-				ep.Material = Enum.Material.Neon
-				ep.TopSurface = Enum.SurfaceType.Smooth
-				ep.BottomSurface = Enum.SurfaceType.Smooth
-				ep.Anchored = true
-				ep.CanCollide = false
-				ep.CanTouch = false
-				ep.CanQuery = false
-				ep.CastShadow = false
-				ep.Parent = adornFolder
-				table.insert(adornEdges, ep)
-				table.insert(edgeParts, ep)
-				table.insert(edgeOffsets, offCF)
-			end
-			local exSize = Vector3.new(bsz.X + edgeThick, edgeThick, edgeThick)
-			local eySize = Vector3.new(edgeThick, bsz.Y + edgeThick, edgeThick)
-			local ezSize = Vector3.new(edgeThick, edgeThick, bsz.Z + edgeThick)
-			for _, sy in ipairs({ -hy, hy }) do
-				for _, szSide in ipairs({ -hz, hz }) do
-					addEdge(exSize, Vector3.new(0, sy, szSide))
+		if #adornBodyLimbs == 0 then
+			for _, ch in ipairs(model:GetChildren()) do
+				if ch:IsA("BasePart") and ch.Transparency < 0.98 and not isExcludedPreviewPartName(ch.Name) then
+					table.insert(adornBodyLimbs, ch)
 				end
 			end
-			for _, sx in ipairs({ -hx, hx }) do
-				for _, szSide in ipairs({ -hz, hz }) do
-					addEdge(eySize, Vector3.new(sx, 0, szSide))
-				end
-			end
-			for _, sx in ipairs({ -hx, hx }) do
-				for _, sy in ipairs({ -hy, hy }) do
-					addEdge(ezSize, Vector3.new(sx, sy, 0))
-				end
-			end
-
-			local pairEntry = partLookup[limb]
-			if pairEntry then
-				pairEntry.AdornInline = inl
-				pairEntry.EdgeParts = edgeParts
-				pairEntry.EdgeOffsets = edgeOffsets
+		end
+		local stNow = Library.EspPreviewState
+		if stNow.Chams and adornFolder == nil then
+			local cType = string.lower(tostring(stNow.ChamsType or "adornment"))
+			if (cType:find("adornment", 1, true) ~= nil) or (cType:find("obfsc", 1, true) ~= nil) or (cType == "glow") or (cType == "wireframe") then
+				ensureAdornParts()
 			end
 		end
 
@@ -8843,7 +9059,20 @@ function Library:CreateEspPreview()
 		end
 	end
 
-	resolveSourceCharacter = function()
+	resolveSourceCharacter = function(modeOverride)
+		local mKey = modeOverride or activeRigMode
+		local modSrc = modeSources[mKey]
+		if type(modSrc) == "function" then
+			local ok, custom = pcall(modSrc)
+			if ok and typeof(custom) == "Instance" and custom:IsA("Model") then
+				return custom
+			end
+		elseif typeof(modSrc) == "Instance" and modSrc:IsA("Model") then
+			return modSrc
+		end
+		if mKey == "zombie" then
+			return nil
+		end
 		if type(Library.GetEspPreviewModel) == "function" then
 			local ok, custom = pcall(Library.GetEspPreviewModel)
 			if ok and typeof(custom) == "Instance" and custom:IsA("Model") then
@@ -8866,8 +9095,7 @@ function Library:CreateEspPreview()
 		return nil
 	end
 
-	local function cloneCurrentCharacter()
-		local liveChar = resolveSourceCharacter()
+	local function cloneModelSanitized(liveChar)
 		if not liveChar then
 			return nil, nil
 		end
@@ -8900,17 +9128,35 @@ function Library:CreateEspPreview()
 		return nil, nil
 	end
 
+	local function cloneCurrentCharacter()
+		return cloneModelSanitized(resolveSourceCharacter("player"))
+	end
+
 	local lastModelRefreshAt = 0
 	local modelRefreshQueued = false
 	self._EspModelDirty = false
 
 	function shell:NeedsCharacterRefresh()
-		local liveChar = resolveSourceCharacter()
+		local liveChar = resolveSourceCharacter("player")
+		if activeRigMode ~= "player" then
+			local slot = rigSlots["player"]
+			return liveChar ~= nil and (not slot or slot.LiveChar ~= liveChar)
+		end
 		return liveChar ~= nil and liveChar ~= trackedLiveChar
 	end
 
 	function shell:RefreshRigModel(forceImmediate, forceReframe)
 		if not viewport or not viewport.Parent then
+			return false
+		end
+		if activeRigMode ~= "player" then
+			local oldPlayerSlot = rigSlots["player"]
+			if oldPlayerSlot then
+				if oldPlayerSlot.Model then pcall(function() oldPlayerSlot.Model:Destroy() end) end
+				if oldPlayerSlot.AdornFolder then pcall(function() oldPlayerSlot.AdornFolder:Destroy() end) end
+				rigSlots["player"] = nil
+			end
+			Library._EspModelDirty = true
 			return false
 		end
 		if not shell.IsOpen and not forceImmediate then
@@ -8934,7 +9180,7 @@ function Library:CreateEspPreview()
 		local c, liveChar = cloneCurrentCharacter()
 		if c then
 			Library._EspModelDirty = false
-			setRigModel(c, liveChar, forceReframe)
+			setRigModel(c, liveChar, forceReframe, true, true)
 			return true
 		end
 		return false
@@ -8947,24 +9193,40 @@ function Library:CreateEspPreview()
 		if not shell.IsOpen and not force then
 			return
 		end
+		-- Static / pre-cached modes like "zombie" use cached idle rig pose -> 0 ViewportFrame dirty redraws
+		if activeRigMode ~= "player" and not force then
+			return
+		end
+		local now = os.clock()
+		if not force then
+			-- Cap live pose sync at 60Hz max to avoid burning 120-240Hz GPU ViewportFrame re-rasterizations
+			if (now - lastPoseStepAt) < 0.016 then
+				return
+			end
+			lastPoseStepAt = now
+		end
 		local liveChar = trackedLiveChar
 		if not liveChar or not liveChar.Parent then
-			local cand = resolveSourceCharacter()
-			if cand and cand ~= trackedLiveChar then
-				shell:RefreshRigModel(true, true)
+			if activeRigMode == "player" then
+				local cand = resolveSourceCharacter("player")
+				if cand and cand ~= trackedLiveChar then
+					shell:RefreshRigModel(true, true)
+				end
 			end
 			return
 		end
+		if activeRigMode ~= "player" then
+			return
+		end
 		if not force then
-			local now = os.clock()
-			if pendingModelRebuild and (now - pendingRebuildAt) >= 0.08 then
+			if pendingModelRebuild and (now - pendingRebuildAt) >= 0.12 then
 				pendingModelRebuild = false
 				shell:RefreshRigModel(true, false)
 				return
 			end
-			if (now - lastCharCheckAt) >= 0.25 then
+			if (now - lastCharCheckAt) >= 0.35 then
 				lastCharCheckAt = now
-				local cand = resolveSourceCharacter()
+				local cand = resolveSourceCharacter("player")
 				if cand and cand ~= liveChar then
 					shell:RefreshRigModel(true, true)
 					return
@@ -9003,6 +9265,7 @@ function Library:CreateEspPreview()
 
 		local st = Library.EspPreviewState
 		local chamsActive = (st.Chams == true) and (adornFolder ~= nil) and (adornFolder.Parent == worldModel)
+		local anyMoved = force == true
 		local pairsArr = syncPairs
 		for i = 1, #pairsArr do
 			local entry = pairsArr[i]
@@ -9010,29 +9273,48 @@ function Library:CreateEspPreview()
 			local dp = entry.Dst
 			if sp.Parent and dp.Parent then
 				local relCF = invBase * sp.CFrame
-				dp.CFrame = relCF
+				local lp = entry.LastPos
+				local rp = relCF.Position
+				local ll = entry.LastLook
+				local lu = entry.LastUp
+				local rl = relCF.LookVector
+				local ru = relCF.UpVector
+				local moved = force == true
+					or not lp
+					or math.abs(rp.X - lp.X) > 0.004
+					or math.abs(rp.Y - lp.Y) > 0.004
+					or math.abs(rp.Z - lp.Z) > 0.004
+					or rl:Dot(ll) < 0.9997
+					or ru:Dot(lu) < 0.9997
+				if moved then
+					anyMoved = true
+					entry.LastPos = rp
+					entry.LastLook = rl
+					entry.LastUp = ru
+					dp.CFrame = relCF
+
+					if chamsActive and entry.AdornInline then
+						local inl = entry.AdornInline
+						if inl.Parent then
+							inl.CFrame = relCF
+						end
+						local eParts = entry.EdgeParts
+						local eOffs = entry.EdgeOffsets
+						if eParts and eOffs then
+							for j = 1, #eParts do
+								local ep = eParts[j]
+								if ep.Parent then
+									ep.CFrame = relCF * eOffs[j]
+								end
+							end
+						end
+					end
+				end
 
 				local tr = sp.Transparency
 				if tr ~= entry.LastTrans then
 					entry.LastTrans = tr
 					dp.Transparency = tr
-				end
-
-				if chamsActive and entry.AdornInline then
-					local inl = entry.AdornInline
-					if inl.Parent then
-						inl.CFrame = relCF
-					end
-					local eParts = entry.EdgeParts
-					local eOffs = entry.EdgeOffsets
-					if eParts and eOffs then
-						for j = 1, #eParts do
-							local ep = eParts[j]
-							if ep.Parent then
-								ep.CFrame = relCF * eOffs[j]
-							end
-						end
-					end
 				end
 			elseif not pendingModelRebuild then
 				pendingModelRebuild = true
@@ -9044,15 +9326,107 @@ function Library:CreateEspPreview()
 		for i = 1, #bArr do
 			local b = bArr[i]
 			if b.Src.Parent and b.Dst.Parent then
-				b.Dst.Transform = b.Src.Transform
+				if b.Dst.Transform ~= b.Src.Transform then
+					b.Dst.Transform = b.Src.Transform
+					anyMoved = true
+				end
 			end
 		end
 
-		if st.Skeleton and #activeBonePairs > 0 then
+		if anyMoved and st.Skeleton and #activeBonePairs > 0 then
 			updateSkeletonProjection()
 		end
 	end)
 	shell.StepLivePose = stepLivePose
+
+	function shell:PrewarmMode(modeKey, sourceModel)
+		if sourceModel then
+			modeSources[modeKey] = sourceModel
+		end
+		if rigSlots[modeKey] or activeRigMode == modeKey then
+			return true
+		end
+		local src = resolveSourceCharacter(modeKey)
+		if not src then
+			return false
+		end
+		local cloned, liveSrc = cloneModelSanitized(src)
+		if not cloned then
+			return false
+		end
+		local prevMode = activeRigMode
+		saveActiveRigSlot(prevMode)
+		activeRigMode = modeKey
+		previewModel = nil
+		adornFolder = nil
+		setRigModel(cloned, liveSrc, true, true, false)
+		saveActiveRigSlot(modeKey)
+		local prevSlot = rigSlots[prevMode]
+		if prevSlot then
+			restoreRigSlot(prevSlot, prevMode)
+		end
+		return true
+	end
+
+	function shell:SetPreviewMode(modeKey, sourceModel, title, smooth)
+		modeKey = tostring(modeKey or "player")
+		if sourceModel then
+			modeSources[modeKey] = sourceModel
+		end
+		if title then
+			shell:SetPreviewTitle(title)
+		end
+		if activeRigMode == modeKey and previewModel then
+			if shell.RefreshEspOverlay then
+				shell:RefreshEspOverlay()
+			end
+			return true
+		end
+
+		transitionToken += 1
+		local myTok = transitionToken
+		local doSwap = function()
+			if not viewport or not viewport.Parent or myTok ~= transitionToken then
+				return
+			end
+			local prevMode = activeRigMode
+			saveActiveRigSlot(prevMode)
+			activeRigMode = modeKey
+			Library.EspPreviewState.PreviewMode = modeKey
+			local cached = rigSlots[modeKey]
+			if cached and cached.Model then
+				restoreRigSlot(cached, modeKey)
+			else
+				local src = resolveSourceCharacter(modeKey)
+				local cloned, liveSrc = src and cloneModelSanitized(src) or nil, nil
+				if cloned then
+					setRigModel(cloned, liveSrc, true, true)
+				else
+					setRigModel(buildFallbackRig(), nil, true, true)
+				end
+			end
+		end
+
+		if smooth ~= false and shell.IsOpen and viewport.Visible then
+			task.spawn(function()
+				Library:Tween(viewport, TweenInfo.new(0.06, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+					ImageTransparency = 0.72,
+				})
+				task.wait(0.055)
+				if myTok ~= transitionToken or not viewport or not viewport.Parent then
+					return
+				end
+				doSwap()
+				Library:Tween(viewport, TweenInfo.new(0.11, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+					ImageTransparency = 0,
+				})
+			end)
+		else
+			doSwap()
+			viewport.ImageTransparency = 0
+		end
+		return true
+	end
 
 	self:AddConnection(RunService.Heartbeat, LPH_NO_VIRTUALIZE(function()
 		if not self.Unloaded and shell.IsOpen then
@@ -9538,9 +9912,9 @@ function Library:CreateEspPreview()
 		distLbl.Position = UDim2.new(0.5, 0, 1, st.Tool and (math.max(9, ts - 1) + 3) or 2)
 
 		local tgOn = st.TextGradient == true
-		local tgC1 = st.TextGradColor1 or Color3.fromRGB(130, 141, 157)
-		local tgC2 = st.TextGradColor2 or Color3.fromRGB(255, 255, 255)
-		local tgC3 = st.TextGradColor3 or Color3.fromRGB(94, 139, 255)
+		local tgC1 = st.TextGradColor1 or Color3.fromRGB(255, 255, 255)
+		local tgC2 = st.TextGradColor2 or Color3.fromHex("8b93a4")
+		local tgC3 = st.TextGradColor3 or Color3.fromRGB(255, 255, 255)
 		local tgSeq = tgOn and ColorSequence.new({
 			ColorSequenceKeypoint.new(0, tgC1),
 			ColorSequenceKeypoint.new(0.5, tgC2),
@@ -9568,6 +9942,9 @@ function Library:CreateEspPreview()
 			local oCol = st.ChamsOutlineColor or Color3.new(1, 1, 1)
 			local oTr = math.clamp(st.ChamsOutlineTransparency ~= nil and st.ChamsOutlineTransparency or 0, 0, 0.96)
 			if isAdorn or isWire then
+				if not adornBuilt then
+					ensureAdornParts()
+				end
 				viewport.ImageColor3 = Color3.new(1, 1, 1)
 				local wasAdornVisible = adornFolder and adornFolder.Parent == worldModel
 				if adornFolder then
@@ -9624,6 +10001,40 @@ function Library:RefreshEspPreviewModel()
 	self._EspModelDirty = true
 	if self.EspPreviewWindow and self.EspPreviewWindow.RefreshRigModel then
 		return self.EspPreviewWindow:RefreshRigModel(false)
+	end
+	return false
+end
+
+function Library:SetEspPreviewTitle(title)
+	if not self.EspPreviewWindow then
+		self.EspPreviewState.PreviewTitle = tostring(title or "player")
+		return
+	end
+	if self.EspPreviewWindow.SetPreviewTitle then
+		self.EspPreviewWindow:SetPreviewTitle(title)
+	end
+end
+
+function Library:PrewarmEspPreviewMode(modeKey, sourceModel)
+	if not self.EspPreviewWindow then
+		return false
+	end
+	if self.EspPreviewWindow.PrewarmMode then
+		return self.EspPreviewWindow:PrewarmMode(modeKey, sourceModel)
+	end
+	return false
+end
+
+function Library:SetEspPreviewMode(modeKey, sourceModel, title, smooth)
+	self.EspPreviewState.PreviewMode = tostring(modeKey or "player")
+	if title then
+		self.EspPreviewState.PreviewTitle = tostring(title)
+	end
+	if not self.EspPreviewWindow then
+		return false
+	end
+	if self.EspPreviewWindow.SetPreviewMode then
+		return self.EspPreviewWindow:SetPreviewMode(modeKey, sourceModel, title, smooth)
 	end
 	return false
 end
@@ -15741,38 +16152,44 @@ function Library:StartLoop()
 		if espWin and espWin.IsOpen then
 			espPhaseTime += dt
 			local st = self.EspPreviewState
-			if st.Box and st.BoxFill and st.BoxFillSpin and espWin._BoxFillGrad then
-				espWin._BoxFillGrad.Rotation = (espWin._BoxFillGrad.Rotation + (st.BoxFillSpinSpeed or 150) * dt * 0.26) % 360
-			end
-			if st.TextGradient and st.TextGradRot and espWin._TextGrads and (espPhaseTime - (espWin._LastTextGradStep or 0)) >= 0.033 then
-				espWin._LastTextGradStep = espPhaseTime
-				local c1 = st.TextGradColor1 or Color3.fromRGB(130, 141, 157)
-				local c2 = st.TextGradColor2 or Color3.fromRGB(255, 255, 255)
-				local c3 = st.TextGradColor3 or Color3.fromRGB(94, 139, 255)
-				local phase = (espPhaseTime * (st.TextGradRotSpeed or 1) * 0.35) % 1
-				for k = 1, 4 do
-					local u = PreviewStopU[k]
-					local t = (u + phase) % 1
-					PreviewTextStops[k] = ColorSequenceKeypoint.new(u, BlendPreview3(c1, c2, c3, t))
+			if (espPhaseTime - (espWin._LastAnimStep or 0)) >= 0.033 then
+				espWin._LastAnimStep = espPhaseTime
+				if st.Box and st.BoxFill and st.BoxFillSpin and espWin._BoxFillGrad then
+					espWin._BoxFillGrad.Rotation = ((espWin._BoxFillGrad.Rotation + (st.BoxFillSpinSpeed or 150) * 0.033 * 0.26) % 360)
 				end
-				local seq = ColorSequence.new(PreviewTextStops)
-				for _, item in ipairs(espWin._TextGrads) do
-					if item.Label.Visible then
-						item.Grad.Color = seq
+				if st.TextGradient and st.TextGradRot and espWin._TextGrads then
+					local c1 = st.TextGradColor1 or Color3.fromRGB(255, 255, 255)
+					local c2 = st.TextGradColor2 or Color3.fromHex("8b93a4")
+					local c3 = st.TextGradColor3 or Color3.fromRGB(255, 255, 255)
+					local phase = (espPhaseTime * (st.TextGradRotSpeed or 1) * 0.35) % 1
+					for k = 1, 4 do
+						local u = PreviewStopU[k]
+						local t = (u + phase) % 1
+						PreviewTextStops[k] = ColorSequenceKeypoint.new(u, BlendPreview3(c1, c2, c3, t))
+					end
+					local seq = ColorSequence.new(PreviewTextStops)
+					for _, item in ipairs(espWin._TextGrads) do
+						if item.Label.Visible then
+							item.Grad.Color = seq
+						end
 					end
 				end
-			end
-			if st.HealthBar or st.HealthText then
-				local pct = 0.12 + 0.88 * ((math.sin(espPhaseTime * 1.45 - 0.6) + 1) * 0.5)
-				espWin._LiveHpPct = pct
-				local highC = st.HealthBarColor or Color3.fromRGB(95, 225, 115)
-				local midC = st.HealthBarMidColor or Color3.fromRGB(255, 255, 0)
-				local lowC = st.HealthBarLowColor or Color3.fromRGB(255, 55, 55)
-				if st.HealthBar and espWin._HpFill then
-					espWin._HpFill.Size = UDim2.new(1, -2, pct, -2)
-					if st.HealthGradient and espWin._HpGrad then
-						if st.HealthGradientAnim and (espPhaseTime - (espWin._LastGradStep or 0)) >= 0.033 then
-							espWin._LastGradStep = espPhaseTime
+				if st.HealthBar or st.HealthText then
+					local pct = 0.12 + 0.88 * ((math.sin(espPhaseTime * 1.45 - 0.6) + 1) * 0.5)
+					local pctQ = math.floor(pct * 200 + 0.5) / 200
+					espWin._LiveHpPct = pctQ
+					local highC = st.HealthBarColor or Color3.fromRGB(95, 225, 115)
+					local midC = st.HealthBarMidColor or Color3.fromRGB(255, 255, 0)
+					local lowC = st.HealthBarLowColor or Color3.fromRGB(255, 55, 55)
+					if st.HealthBar and espWin._HpFill then
+						if espWin._LastHpPctQ ~= pctQ then
+							espWin._LastHpPctQ = pctQ
+							espWin._HpFill.Size = UDim2.new(1, -2, pctQ, -2)
+							if not st.HealthGradient then
+								espWin._HpFill.BackgroundColor3 = BlendPreview3(lowC, midC, highC, pctQ)
+							end
+						end
+						if st.HealthGradient and espWin._HpGrad and st.HealthGradientAnim then
 							local styleKey = string.lower(tostring(st.HealthGradientAnimStyle or "stream"))
 							local fn = PreviewGradFns[styleKey] or PreviewGradFns.stream
 							local isRainbow = (styleKey == "rainbow")
@@ -15785,19 +16202,23 @@ function Library:StartLoop()
 							end
 							espWin._HpGrad.Color = ColorSequence.new(PreviewGradStops)
 						end
-					else
-						espWin._HpFill.BackgroundColor3 = BlendPreview3(lowC, midC, highC, pct)
 					end
-				end
-				if st.HealthText and espWin._HpTextLbl then
-					local thick = math.clamp(math.floor(st.HealthBarThickness or 2), 1, 10)
-					local hOff = math.clamp(math.floor(st.HealthBarOffset or 5), 1, 20)
-					espWin._HpTextLbl.Position = UDim2.new(0, st.HealthBar and -(hOff + thick + 5) or -4, 1 - pct, 0)
-					espWin._HpTextLbl.TextColor3 = st.HealthTextColor or Color3.new(1, 1, 1)
-					local hpInt = math.floor(pct * 100 + 0.5)
-					if espWin._LastHpInt ~= hpInt then
-						espWin._LastHpInt = hpInt
-						espWin._HpTextLbl.Text = tostring(hpInt)
+					if st.HealthText and espWin._HpTextLbl then
+						local thick = math.clamp(math.floor(st.HealthBarThickness or 2), 1, 10)
+						local hOff = math.clamp(math.floor(st.HealthBarOffset or 5), 1, 20)
+						if espWin._LastTxtPctQ ~= pctQ or espWin._LastTxtOff ~= (hOff + thick) then
+							espWin._LastTxtPctQ = pctQ
+							espWin._LastTxtOff = hOff + thick
+							espWin._HpTextLbl.Position = UDim2.new(0, st.HealthBar and -(hOff + thick + 5) or -4, 1 - pctQ, 0)
+						end
+						if espWin._HpTextLbl.TextColor3 ~= (st.HealthTextColor or Color3.new(1, 1, 1)) then
+							espWin._HpTextLbl.TextColor3 = st.HealthTextColor or Color3.new(1, 1, 1)
+						end
+						local hpInt = math.floor(pctQ * 100 + 0.5)
+						if espWin._LastHpInt ~= hpInt then
+							espWin._LastHpInt = hpInt
+							espWin._HpTextLbl.Text = tostring(hpInt)
+						end
 					end
 				end
 			end
