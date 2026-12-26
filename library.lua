@@ -1,4 +1,4 @@
---55
+--56
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
@@ -8138,7 +8138,9 @@ function Library:CreateEspPreview()
 	local mainPos = self.MainWindow and self.MainWindow._BasePos or Vector2.new(300, 200)
 	local mainSize = self.MainWindow and self.MainWindow.Size or Vector2.new(638, 632)
 	local prevSize = Vector2.new(258, 344)
-	local shell = self:CreateWindowShell({
+	local lastCharCheckAt = 0
+	local shell
+	shell = self:CreateWindowShell({
 		Name = "EspPreviewWindow",
 		Title = "preview",
 		Size = prevSize,
@@ -8150,8 +8152,12 @@ function Library:CreateEspPreview()
 			if self.DeckSyncState then
 				self.DeckSyncState("esp preview", open)
 			end
-			if open and self._EspModelDirty then
-				self:RefreshEspPreviewModel()
+			if open then
+				if self._EspModelDirty or (shell.NeedsCharacterRefresh and shell:NeedsCharacterRefresh()) then
+					self:RefreshEspPreviewModel()
+				elseif shell.StepLivePose then
+					shell:StepLivePose(true)
+				end
 			end
 		end,
 	})
@@ -8272,6 +8278,15 @@ function Library:CreateEspPreview()
 	end
 
 	local previewModel = nil
+	local trackedLiveChar = nil
+	local framedChar = nil
+	local srcRoot = nil
+	local lastValidBaseCF = nil
+	local syncPairs = {}
+	local syncBonePairs = {}
+	local liveCharConns = {}
+	local pendingModelRebuild = false
+	local pendingRebuildAt = 0
 	local rigCenter = Vector3.new(0, 0, 0)
 	local rigDist = 12.5
 	local yaw = 0
@@ -8285,6 +8300,83 @@ function Library:CreateEspPreview()
 	local adornFolder = nil
 	local adornInlines = {}
 	local adornEdges = {}
+	local resolveSourceCharacter
+	local stepLivePose
+
+	local function disconnectLiveCharConns()
+		for i = #liveCharConns, 1, -1 do
+			local conn = liveCharConns[i]
+			if conn then
+				pcall(function()
+					conn:Disconnect()
+				end)
+			end
+			liveCharConns[i] = nil
+		end
+	end
+	self:OnUnload(disconnectLiveCharConns)
+
+	local function isIgnoredPreviewClass(inst)
+		return inst:IsA("Script")
+			or inst:IsA("LocalScript")
+			or inst:IsA("ModuleScript")
+			or inst:IsA("ForceField")
+			or inst:IsA("Sound")
+			or inst:IsA("ParticleEmitter")
+			or inst:IsA("Trail")
+			or inst:IsA("Beam")
+			or inst:IsA("BillboardGui")
+			or inst:IsA("SurfaceGui")
+			or inst:IsA("Highlight")
+			or inst:IsA("Animator")
+	end
+
+	local function isExcludedPreviewPartName(nameStr)
+		local ln = string.lower(nameStr)
+		return ln == "humanoidrootpart"
+			or string.find(ln, "hitbox", 1, true) ~= nil
+			or string.find(ln, "collider", 1, true) ~= nil
+			or string.find(ln, "kickbox", 1, true) ~= nil
+	end
+
+	local function isStructuralChild(inst)
+		return inst:IsA("Tool")
+			or inst:IsA("Accessory")
+			or inst:IsA("Accoutrement")
+			or inst:IsA("Model")
+			or inst:IsA("BasePart")
+			or inst:IsA("Shirt")
+			or inst:IsA("Pants")
+			or inst:IsA("ShirtGraphic")
+			or inst:IsA("BodyColors")
+			or inst:IsA("CharacterMesh")
+	end
+
+	local function isStructuralDescendant(inst, rootModel)
+		if inst.Parent == rootModel then
+			return isStructuralChild(inst)
+		end
+		if inst:IsA("Tool")
+			or inst:IsA("Accessory")
+			or inst:IsA("Accoutrement")
+			or inst:IsA("Shirt")
+			or inst:IsA("Pants")
+			or inst:IsA("ShirtGraphic")
+			or inst:IsA("BodyColors")
+			or inst:IsA("CharacterMesh") then
+			return true
+		end
+		if inst:IsA("Model") or (inst:IsA("BasePart") and inst.Parent and inst.Parent:IsA("Folder") and not isExcludedPreviewPartName(inst.Name)) then
+			local ln = string.lower(inst.Name)
+			return not string.find(ln, "effect", 1, true)
+				and not string.find(ln, "muzzle", 1, true)
+				and not string.find(ln, "casing", 1, true)
+				and not string.find(ln, "flash", 1, true)
+				and not string.find(ln, "tracer", 1, true)
+				and not string.find(ln, "spark", 1, true)
+		end
+		return false
+	end
 	local R15_BONES = {
 		"Head", "UpperTorso", "LowerTorso",
 		"LeftUpperArm", "LeftLowerArm", "LeftHand",
@@ -8397,83 +8489,201 @@ function Library:CreateEspPreview()
 		end
 	end
 
-	local function setRigModel(model)
+	local function collectLivePairs(srcNode, dstNode, partLookup)
+		local srcChildren = srcNode:GetChildren()
+		local dstChildren = dstNode:GetChildren()
+		local usedDst = {}
+		local dstCursor = 1
+		local dstCount = #dstChildren
+
+		for i = 1, #srcChildren do
+			local sc = srcChildren[i]
+			if sc.Archivable and not isIgnoredPreviewClass(sc) then
+				local sName = sc.Name
+				local sClass = sc.ClassName
+				local dc = nil
+
+				if dstCursor <= dstCount and not usedDst[dstCursor] then
+					local cand = dstChildren[dstCursor]
+					if cand.Name == sName and cand.ClassName == sClass then
+						dc = cand
+						usedDst[dstCursor] = true
+						dstCursor += 1
+					end
+				end
+
+				if not dc then
+					for j = 1, dstCount do
+						if not usedDst[j] then
+							local cand = dstChildren[j]
+							if cand.Name == sName and cand.ClassName == sClass then
+								dc = cand
+								usedDst[j] = true
+								if j >= dstCursor then
+									dstCursor = j + 1
+								end
+								break
+							end
+						end
+					end
+				end
+
+				if dc then
+					if sc:IsA("BasePart") and dc:IsA("BasePart") then
+						if not isExcludedPreviewPartName(sName) then
+							local entry = {
+								Src = sc,
+								Dst = dc,
+								LastTrans = sc.Transparency,
+								AdornInline = nil,
+								EdgeParts = nil,
+								EdgeOffsets = nil,
+							}
+							table.insert(syncPairs, entry)
+							partLookup[dc] = entry
+						else
+							dc.Transparency = 1
+						end
+					elseif sc:IsA("Bone") and dc:IsA("Bone") then
+						table.insert(syncBonePairs, {
+							Src = sc,
+							Dst = dc,
+						})
+					end
+					collectLivePairs(sc, dc, partLookup)
+				end
+			end
+		end
+	end
+
+	local function setRigModel(model, liveChar, forceReframe)
+		disconnectLiveCharConns()
+		table.clear(syncPairs)
+		table.clear(syncBonePairs)
+		pendingModelRebuild = false
 		if previewModel and previewModel.Parent then
 			previewModel:Destroy()
 		end
 		previewModel = model
+		trackedLiveChar = liveChar
+		srcRoot = nil
+		lastValidBaseCF = nil
+
+		local partLookup = {}
+		if liveChar and liveChar.Parent then
+			srcRoot = liveChar:FindFirstChild("HumanoidRootPart")
+				or liveChar.PrimaryPart
+				or liveChar:FindFirstChild("Torso")
+				or liveChar:FindFirstChild("UpperTorso")
+			collectLivePairs(liveChar, model, partLookup)
+
+			local function queueRebuild()
+				if not pendingModelRebuild then
+					pendingModelRebuild = true
+					pendingRebuildAt = os.clock()
+				end
+			end
+			table.insert(liveCharConns, liveChar.DescendantAdded:Connect(function(desc)
+				if isStructuralDescendant(desc, liveChar) then
+					queueRebuild()
+				end
+			end))
+			table.insert(liveCharConns, liveChar.DescendantRemoving:Connect(function(desc)
+				if isStructuralDescendant(desc, liveChar) then
+					queueRebuild()
+				end
+			end))
+		end
+
+		local needFraming = (liveChar == nil) or (liveChar ~= framedChar) or (forceReframe == true)
+		local hrp = model:FindFirstChild("HumanoidRootPart") or model:FindFirstChild("Torso") or model:FindFirstChild("UpperTorso")
+		if needFraming then
+			local joints = {}
+			for _, desc in ipairs(model:GetDescendants()) do
+				if desc:IsA("JointInstance") then
+					if desc:IsA("Motor6D") then
+						desc.Transform = CFrame.identity
+					end
+					if desc.Part0 and desc.Part1 then
+						table.insert(joints, { desc.Part0, desc.Part1, desc.C0 * desc.C1:Inverse() })
+					end
+				elseif desc:IsA("WeldConstraint") and desc.Part0 and desc.Part1 then
+					table.insert(joints, { desc.Part0, desc.Part1, desc.Part0.CFrame:ToObjectSpace(desc.Part1.CFrame) })
+				end
+			end
+			if hrp and hrp:IsA("BasePart") then
+				model.PrimaryPart = hrp
+				hrp.CFrame = CFrame.new(0, 0, 0)
+			end
+			if hrp then
+				local placed = { [hrp] = true }
+				local function solve()
+					local progressed = true
+					while progressed do
+						progressed = false
+						for _, j in ipairs(joints) do
+							local p0, p1, offset = j[1], j[2], j[3]
+							if placed[p0] and not placed[p1] then
+								p1.CFrame = p0.CFrame * offset
+								placed[p1] = true
+								progressed = true
+							elseif placed[p1] and not placed[p0] then
+								p0.CFrame = p1.CFrame * offset:Inverse()
+								placed[p0] = true
+								progressed = true
+							end
+						end
+					end
+				end
+				solve()
+				for _, acc in ipairs(model:GetChildren()) do
+					local handle = acc:IsA("Accessory") and acc:FindFirstChild("Handle")
+					local att = handle and not placed[handle] and handle:FindFirstChildOfClass("Attachment")
+					if att then
+						for _, limb in ipairs(model:GetChildren()) do
+							local target = limb:IsA("BasePart") and placed[limb] and limb:FindFirstChild(att.Name)
+							if target and target:IsA("Attachment") then
+								handle.CFrame = limb.CFrame * target.CFrame * att.CFrame:Inverse()
+								placed[handle] = true
+								break
+							end
+						end
+					end
+				end
+				solve()
+			end
+		elseif hrp and hrp:IsA("BasePart") then
+			model.PrimaryPart = hrp
+		end
+
 		for _, desc in ipairs(model:GetDescendants()) do
 			if desc:IsA("Humanoid") then
 				desc.DisplayDistanceType = Enum.HumanoidDisplayDistanceType.None
 				desc.HealthDisplayType = Enum.HumanoidHealthDisplayType.AlwaysOff
-			elseif desc:IsA("Script") or desc:IsA("LocalScript") or desc:IsA("ModuleScript") or desc:IsA("ForceField") or desc:IsA("Sound") or desc:IsA("ParticleEmitter") or desc:IsA("Trail") or desc:IsA("Beam") or desc:IsA("BillboardGui") or desc:IsA("SurfaceGui") or desc:IsA("Highlight") or desc:IsA("Animator") then
+				desc.PlatformStand = true
+				desc.AutoRotate = false
+				pcall(function()
+					desc.EvaluateStateMachine = false
+				end)
+			elseif isIgnoredPreviewClass(desc) then
 				desc:Destroy()
-			end
-		end
-		local hrp = model:FindFirstChild("HumanoidRootPart") or model:FindFirstChild("Torso") or model:FindFirstChild("UpperTorso")
-		local joints = {}
-		for _, desc in ipairs(model:GetDescendants()) do
-			if desc:IsA("JointInstance") then
-				if desc:IsA("Motor6D") then
-					desc.Transform = CFrame.identity
-				end
-				if desc.Part0 and desc.Part1 then
-					table.insert(joints, { desc.Part0, desc.Part1, desc.C0 * desc.C1:Inverse() })
-				end
-			elseif desc:IsA("WeldConstraint") and desc.Part0 and desc.Part1 then
-				table.insert(joints, { desc.Part0, desc.Part1, desc.Part0.CFrame:ToObjectSpace(desc.Part1.CFrame) })
-			end
-		end
-		if hrp and hrp:IsA("BasePart") then
-			model.PrimaryPart = hrp
-			hrp.CFrame = CFrame.new(0, 0, 0)
-		end
-		if hrp then
-			local placed = { [hrp] = true }
-			local function solve()
-				local progressed = true
-				while progressed do
-					progressed = false
-					for _, j in ipairs(joints) do
-						local p0, p1, offset = j[1], j[2], j[3]
-						if placed[p0] and not placed[p1] then
-							p1.CFrame = p0.CFrame * offset
-							placed[p1] = true
-							progressed = true
-						elseif placed[p1] and not placed[p0] then
-							p0.CFrame = p1.CFrame * offset:Inverse()
-							placed[p0] = true
-							progressed = true
-						end
-					end
-				end
-			end
-			solve()
-			-- accessories with no joint at all: snap by matching attachment names
-			for _, acc in ipairs(model:GetChildren()) do
-				local handle = acc:IsA("Accessory") and acc:FindFirstChild("Handle")
-				local att = handle and not placed[handle] and handle:FindFirstChildOfClass("Attachment")
-				if att then
-					for _, limb in ipairs(model:GetChildren()) do
-						local target = limb:IsA("BasePart") and placed[limb] and limb:FindFirstChild(att.Name)
-						if target and target:IsA("Attachment") then
-							handle.CFrame = limb.CFrame * target.CFrame * att.CFrame:Inverse()
-							placed[handle] = true
-							break
-						end
-					end
-				end
-			end
-			solve()
-		end
-		for _, desc in ipairs(model:GetDescendants()) do
-			if desc:IsA("BasePart") then
+			elseif desc:IsA("JointInstance") or desc:IsA("WeldConstraint") or desc:IsA("Constraint") then
+				pcall(function()
+					desc.Enabled = false
+				end)
+			elseif desc:IsA("BasePart") then
 				desc.Anchored = true
 				desc.CanCollide = false
 				desc.CanTouch = false
 				desc.CanQuery = false
+				desc.CastShadow = false
+				desc.LocalTransparencyModifier = 0
+				if isExcludedPreviewPartName(desc.Name) then
+					desc.Transparency = 1
+				end
 			end
 		end
+
 		model.Parent = worldModel
 		buildBonePairs(model)
 		if adornFolder and adornFolder.Parent then
@@ -8487,20 +8697,17 @@ function Library:CreateEspPreview()
 		adornFolder.Name = "PreviewAdorn"
 		local bodyLimbs = {}
 		for _, ch in ipairs(model:GetChildren()) do
-			if ch:IsA("BasePart") and ch.Transparency < 0.98 then
-				local ln = string.lower(ch.Name)
-				if ch.Name ~= "HumanoidRootPart" and not string.find(ln, "hitbox", 1, true) and not string.find(ln, "collider", 1, true) then
-					table.insert(bodyLimbs, ch)
-				end
+			if ch:IsA("BasePart") and ch.Transparency < 0.98 and not isExcludedPreviewPartName(ch.Name) then
+				table.insert(bodyLimbs, ch)
 			end
 		end
 		if #bodyLimbs == 0 then
 			for _, desc in ipairs(model:GetDescendants()) do
-				if desc:IsA("BasePart") and desc.Transparency < 0.98 then
-					local ln = string.lower(desc.Name)
-					if desc.Name ~= "HumanoidRootPart" and not string.find(ln, "hitbox", 1, true) and not string.find(ln, "collider", 1, true) and not desc:FindFirstAncestorOfClass("Accessory") then
-						table.insert(bodyLimbs, desc)
-					end
+				if desc:IsA("BasePart") and desc.Transparency < 0.98 and not isExcludedPreviewPartName(desc.Name)
+					and not desc:FindFirstAncestorOfClass("Accessory")
+					and not desc:FindFirstAncestorOfClass("Accoutrement")
+					and not desc:FindFirstAncestorOfClass("Tool") then
+					table.insert(bodyLimbs, desc)
 				end
 			end
 		end
@@ -8526,11 +8733,14 @@ function Library:CreateEspPreview()
 			local pad = (limb.Name == "Head") and 0.14 or 0.10
 			local bsz = sz + Vector3.new(pad, pad, pad)
 			local hx, hy, hz = bsz.X * 0.5, bsz.Y * 0.5, bsz.Z * 0.5
+			local edgeParts = {}
+			local edgeOffsets = {}
 			local function addEdge(edgeSize, offsetVec)
+				local offCF = CFrame.new(offsetVec)
 				local ep = Instance.new("Part")
 				ep.Name = "AdornEdge"
 				ep.Size = edgeSize
-				ep.CFrame = cf * CFrame.new(offsetVec)
+				ep.CFrame = cf * offCF
 				ep.Material = Enum.Material.Neon
 				ep.TopSurface = Enum.SurfaceType.Smooth
 				ep.BottomSurface = Enum.SurfaceType.Smooth
@@ -8541,6 +8751,8 @@ function Library:CreateEspPreview()
 				ep.CastShadow = false
 				ep.Parent = adornFolder
 				table.insert(adornEdges, ep)
+				table.insert(edgeParts, ep)
+				table.insert(edgeOffsets, offCF)
 			end
 			local exSize = Vector3.new(bsz.X + edgeThick, edgeThick, edgeThick)
 			local eySize = Vector3.new(edgeThick, bsz.Y + edgeThick, edgeThick)
@@ -8560,17 +8772,26 @@ function Library:CreateEspPreview()
 					addEdge(ezSize, Vector3.new(sx, sy, 0))
 				end
 			end
+
+			local pairEntry = partLookup[limb]
+			if pairEntry then
+				pairEntry.AdornInline = inl
+				pairEntry.EdgeParts = edgeParts
+				pairEntry.EdgeOffsets = edgeOffsets
+			end
 		end
-		local minX, minY, minZ = math.huge, math.huge, math.huge
-		local maxX, maxY, maxZ = -math.huge, -math.huge, -math.huge
-		local bMinX, bMinY, bMinZ = math.huge, math.huge, math.huge
-		local bMaxX, bMaxY, bMaxZ = -math.huge, -math.huge, -math.huge
-		local hasVis, hasBodyVis = false, false
-		for _, desc in ipairs(model:GetDescendants()) do
-			if desc:IsA("BasePart") and desc.Transparency < 0.98 then
-				local ln = string.lower(desc.Name)
-				if ln ~= "humanoidrootpart" and not string.find(ln, "hitbox", 1, true) and not string.find(ln, "collider", 1, true) and not string.find(ln, "kickbox", 1, true) then
+
+		if needFraming then
+			framedChar = liveChar
+			local minX, minY, minZ = math.huge, math.huge, math.huge
+			local maxX, maxY, maxZ = -math.huge, -math.huge, -math.huge
+			local bMinX, bMinY, bMinZ = math.huge, math.huge, math.huge
+			local bMaxX, bMaxY, bMaxZ = -math.huge, -math.huge, -math.huge
+			local hasVis, hasBodyVis = false, false
+			for _, desc in ipairs(model:GetDescendants()) do
+				if desc:IsA("BasePart") and desc.Transparency < 0.98 and not isExcludedPreviewPartName(desc.Name) then
 					hasVis = true
+					local ln = string.lower(desc.Name)
 					local cf = desc.CFrame
 					local p = cf.Position
 					local rX, rY, rZ = cf.RightVector * (desc.Size.X * 0.5), cf.UpVector * (desc.Size.Y * 0.5), cf.LookVector * (desc.Size.Z * 0.5)
@@ -8596,21 +8817,25 @@ function Library:CreateEspPreview()
 					end
 				end
 			end
+			if hasBodyVis then
+				rigCenter = Vector3.new((bMinX + bMaxX) * 0.5, (bMinY + bMaxY) * 0.5, (bMinZ + bMaxZ) * 0.5)
+				local vy = math.max(2, bMaxY - bMinY)
+				local vx = math.max(1.5, bMaxX - bMinX)
+				rigDist = math.clamp(math.max(vy * 2.45, vx * 3.0), 9.5, 19.0)
+			elseif hasVis then
+				rigCenter = Vector3.new((minX + maxX) * 0.5, (minY + maxY) * 0.5, (minZ + maxZ) * 0.5)
+				local vy = math.max(2, maxY - minY)
+				local vx = math.max(1.5, maxX - minX)
+				rigDist = math.clamp(math.max(vy * 2.45, vx * 3.0), 9.5, 19.0)
+			else
+				local cf, sz = model:GetBoundingBox()
+				rigCenter = cf.Position
+				rigDist = math.clamp(math.max(sz.Y * 2.45, sz.X * 3.0, 12.0), 9.5, 19.0)
+			end
 		end
-		if hasBodyVis then
-			rigCenter = Vector3.new((bMinX + bMaxX) * 0.5, (bMinY + bMaxY) * 0.5, (bMinZ + bMaxZ) * 0.5)
-			local vy = math.max(2, bMaxY - bMinY)
-			local vx = math.max(1.5, bMaxX - bMinX)
-			rigDist = math.clamp(math.max(vy * 2.45, vx * 3.0), 9.5, 19.0)
-		elseif hasVis then
-			rigCenter = Vector3.new((minX + maxX) * 0.5, (minY + maxY) * 0.5, (minZ + maxZ) * 0.5)
-			local vy = math.max(2, maxY - minY)
-			local vx = math.max(1.5, maxX - minX)
-			rigDist = math.clamp(math.max(vy * 2.45, vx * 3.0), 9.5, 19.0)
-		else
-			local cf, sz = model:GetBoundingBox()
-			rigCenter = cf.Position
-			rigDist = math.clamp(math.max(sz.Y * 2.45, sz.X * 3.0, 12.0), 9.5, 19.0)
+
+		if stepLivePose then
+			stepLivePose(true)
 		end
 		updatePreviewCam()
 		if shell and shell.RefreshEspOverlay then
@@ -8618,7 +8843,7 @@ function Library:CreateEspPreview()
 		end
 	end
 
-	local function resolveSourceCharacter()
+	resolveSourceCharacter = function()
 		if type(Library.GetEspPreviewModel) == "function" then
 			local ok, custom = pcall(Library.GetEspPreviewModel)
 			if ok and typeof(custom) == "Instance" and custom:IsA("Model") then
@@ -8643,32 +8868,48 @@ function Library:CreateEspPreview()
 
 	local function cloneCurrentCharacter()
 		local liveChar = resolveSourceCharacter()
-		if liveChar then
-			local prevArch = liveChar.Archivable
+		if not liveChar then
+			return nil, nil
+		end
+		local flipped = {}
+		if not liveChar.Archivable then
+			table.insert(flipped, liveChar)
 			liveChar.Archivable = true
-			local ok, cloned = pcall(function()
-				return liveChar:Clone()
-			end)
-			liveChar.Archivable = prevArch
-			if ok and cloned then
-				local hrp = cloned:FindFirstChild("HumanoidRootPart") or cloned:FindFirstChild("Torso") or cloned:FindFirstChild("UpperTorso")
-				if hrp and hrp:IsA("BasePart") then
-					cloned.PrimaryPart = hrp
-				end
-				pcall(function()
-					cloned:PivotTo(CFrame.new(0, 0, 0))
-				end)
-				return cloned
+		end
+		for _, desc in ipairs(liveChar:GetDescendants()) do
+			if not desc.Archivable and not isIgnoredPreviewClass(desc) then
+				table.insert(flipped, desc)
+				desc.Archivable = true
 			end
 		end
-		return nil
+		local ok, cloned = pcall(function()
+			return liveChar:Clone()
+		end)
+		for i = #flipped, 1, -1 do
+			pcall(function()
+				flipped[i].Archivable = false
+			end)
+		end
+		if ok and cloned then
+			local hrp = cloned:FindFirstChild("HumanoidRootPart") or cloned:FindFirstChild("Torso") or cloned:FindFirstChild("UpperTorso")
+			if hrp and hrp:IsA("BasePart") then
+				cloned.PrimaryPart = hrp
+			end
+			return cloned, liveChar
+		end
+		return nil, nil
 	end
 
 	local lastModelRefreshAt = 0
 	local modelRefreshQueued = false
 	self._EspModelDirty = false
 
-	function shell:RefreshRigModel(forceImmediate)
+	function shell:NeedsCharacterRefresh()
+		local liveChar = resolveSourceCharacter()
+		return liveChar ~= nil and liveChar ~= trackedLiveChar
+	end
+
+	function shell:RefreshRigModel(forceImmediate, forceReframe)
 		if not viewport or not viewport.Parent then
 			return false
 		end
@@ -8683,38 +8924,158 @@ function Library:CreateEspPreview()
 				task.delay(0.28, function()
 					modelRefreshQueued = false
 					if viewport and viewport.Parent and (shell.IsOpen or Library._EspModelDirty) then
-						shell:RefreshRigModel(true)
+						shell:RefreshRigModel(true, forceReframe)
 					end
 				end)
 			end
 			return false
 		end
 		lastModelRefreshAt = now
-		local c = cloneCurrentCharacter()
+		local c, liveChar = cloneCurrentCharacter()
 		if c then
 			Library._EspModelDirty = false
-			setRigModel(c)
+			setRigModel(c, liveChar, forceReframe)
 			return true
 		end
 		return false
 	end
 
-	local initialLive = cloneCurrentCharacter()
+	stepLivePose = LPH_NO_VIRTUALIZE(function(force)
+		if not viewport or not viewport.Parent then
+			return
+		end
+		if not shell.IsOpen and not force then
+			return
+		end
+		local liveChar = trackedLiveChar
+		if not liveChar or not liveChar.Parent then
+			local cand = resolveSourceCharacter()
+			if cand and cand ~= trackedLiveChar then
+				shell:RefreshRigModel(true, true)
+			end
+			return
+		end
+		if not force then
+			local now = os.clock()
+			if pendingModelRebuild and (now - pendingRebuildAt) >= 0.08 then
+				pendingModelRebuild = false
+				shell:RefreshRigModel(true, false)
+				return
+			end
+			if (now - lastCharCheckAt) >= 0.25 then
+				lastCharCheckAt = now
+				local cand = resolveSourceCharacter()
+				if cand and cand ~= liveChar then
+					shell:RefreshRigModel(true, true)
+					return
+				end
+			end
+		end
+
+		local root = srcRoot
+		if not root or not root.Parent then
+			root = liveChar:FindFirstChild("HumanoidRootPart")
+				or liveChar.PrimaryPart
+				or liveChar:FindFirstChild("Torso")
+				or liveChar:FindFirstChild("UpperTorso")
+			srcRoot = root
+			if not root or not root.Parent then
+				return
+			end
+		end
+
+		local rootCF = root.CFrame
+		local p = rootCF.Position
+		local lv = rootCF.LookVector
+		local fx, fz = lv.X, lv.Z
+		local magSq = fx * fx + fz * fz
+		local baseCF
+		if magSq > 1e-4 then
+			local invMag = 1 / math.sqrt(magSq)
+			baseCF = CFrame.lookAt(p, p + Vector3.new(fx * invMag, 0, fz * invMag))
+			lastValidBaseCF = baseCF
+		elseif lastValidBaseCF then
+			baseCF = lastValidBaseCF.Rotation + p
+		else
+			baseCF = CFrame.new(p)
+		end
+		local invBase = baseCF:Inverse()
+
+		local st = Library.EspPreviewState
+		local chamsActive = (st.Chams == true) and (adornFolder ~= nil) and (adornFolder.Parent == worldModel)
+		local pairsArr = syncPairs
+		for i = 1, #pairsArr do
+			local entry = pairsArr[i]
+			local sp = entry.Src
+			local dp = entry.Dst
+			if sp.Parent and dp.Parent then
+				local relCF = invBase * sp.CFrame
+				dp.CFrame = relCF
+
+				local tr = sp.Transparency
+				if tr ~= entry.LastTrans then
+					entry.LastTrans = tr
+					dp.Transparency = tr
+				end
+
+				if chamsActive and entry.AdornInline then
+					local inl = entry.AdornInline
+					if inl.Parent then
+						inl.CFrame = relCF
+					end
+					local eParts = entry.EdgeParts
+					local eOffs = entry.EdgeOffsets
+					if eParts and eOffs then
+						for j = 1, #eParts do
+							local ep = eParts[j]
+							if ep.Parent then
+								ep.CFrame = relCF * eOffs[j]
+							end
+						end
+					end
+				end
+			elseif not pendingModelRebuild then
+				pendingModelRebuild = true
+				pendingRebuildAt = os.clock()
+			end
+		end
+
+		local bArr = syncBonePairs
+		for i = 1, #bArr do
+			local b = bArr[i]
+			if b.Src.Parent and b.Dst.Parent then
+				b.Dst.Transform = b.Src.Transform
+			end
+		end
+
+		if st.Skeleton and #activeBonePairs > 0 then
+			updateSkeletonProjection()
+		end
+	end)
+	shell.StepLivePose = stepLivePose
+
+	self:AddConnection(RunService.Heartbeat, LPH_NO_VIRTUALIZE(function()
+		if not self.Unloaded and shell.IsOpen then
+			stepLivePose(false)
+		end
+	end))
+
+	local initialLive, initialSource = cloneCurrentCharacter()
 	if initialLive then
-		setRigModel(initialLive)
+		setRigModel(initialLive, initialSource, true)
 	else
 		self._EspModelDirty = true
-		setRigModel(buildFallbackRig())
+		setRigModel(buildFallbackRig(), nil, true)
 		task.spawn(function()
 			for _ = 1, 16 do
 				task.wait(0.45)
 				if not viewport or not viewport.Parent then
 					return
 				end
-				local c = cloneCurrentCharacter()
+				local c, src = cloneCurrentCharacter()
 				if c then
-					self._EspModelDirty = false
-					setRigModel(c)
+					Library._EspModelDirty = false
+					setRigModel(c, src, true)
 					return
 				end
 			end
@@ -8723,9 +9084,9 @@ function Library:CreateEspPreview()
 
 	self:AddConnection(LocalPlayer.CharacterAdded, function()
 		self._EspModelDirty = true
-		task.delay(0.75, function()
+		task.delay(0.35, function()
 			if viewport and viewport.Parent and shell.IsOpen then
-				shell:RefreshRigModel(true)
+				shell:RefreshRigModel(true, true)
 			end
 		end)
 	end)
@@ -8736,9 +9097,9 @@ function Library:CreateEspPreview()
 		self:AddConnection(wePlayers.ChildAdded, function(child)
 			if child.Name == LocalPlayer.Name then
 				self._EspModelDirty = true
-				task.delay(0.75, function()
+				task.delay(0.35, function()
 					if viewport and viewport.Parent and shell.IsOpen then
-						shell:RefreshRigModel(true)
+						shell:RefreshRigModel(true, true)
 					end
 				end)
 			end
@@ -8845,8 +9206,8 @@ function Library:CreateEspPreview()
 		local startPitch = pitch
 		local targetYaw = 0
 		local targetPitch = 0.06
-		if not shell:RefreshRigModel(true) and (not previewModel or not previewModel.Parent) then
-			setRigModel(buildFallbackRig())
+		if not shell:RefreshRigModel(true, true) and (not previewModel or not previewModel.Parent) then
+			setRigModel(buildFallbackRig(), nil, true)
 		end
 		if type(self.OnEspPreviewShown) == "function" then
 			pcall(self.OnEspPreviewShown)
@@ -9208,8 +9569,12 @@ function Library:CreateEspPreview()
 			local oTr = math.clamp(st.ChamsOutlineTransparency ~= nil and st.ChamsOutlineTransparency or 0, 0, 0.96)
 			if isAdorn or isWire then
 				viewport.ImageColor3 = Color3.new(1, 1, 1)
+				local wasAdornVisible = adornFolder and adornFolder.Parent == worldModel
 				if adornFolder then
 					adornFolder.Parent = worldModel
+				end
+				if not wasAdornVisible and stepLivePose then
+					stepLivePose(true)
 				end
 				local inlTr = isWire and 1 or math.clamp(cTr * 0.85, 0.16, 0.85)
 				for _, inl in ipairs(adornInlines) do
