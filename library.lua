@@ -1,4 +1,4 @@
---57
+--58
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
@@ -8307,11 +8307,13 @@ function Library:CreateEspPreview()
 
 	local previewModel = nil
 	local trackedLiveChar = nil
+	local poseSourceChar = nil
 	local framedChar = nil
 	local srcRoot = nil
 	local lastValidBaseCF = nil
 	local syncPairs = {}
 	local syncBonePairs = {}
+	local attachedFollows = {}
 	local liveCharConns = {}
 	local pendingModelRebuild = false
 	local pendingRebuildAt = 0
@@ -8649,6 +8651,105 @@ function Library:CreateEspPreview()
 		RightLowerLeg = true,
 	}
 
+	local MIRROR_LIMB_NAMES = {
+		"Head",
+		"Torso", "UpperTorso", "LowerTorso",
+		"Left Arm", "Right Arm", "Left Leg", "Right Leg",
+		"LeftUpperArm", "LeftLowerArm", "LeftHand",
+		"RightUpperArm", "RightLowerArm", "RightHand",
+		"LeftUpperLeg", "LeftLowerLeg", "LeftFoot",
+		"RightUpperLeg", "RightLowerLeg", "RightFoot",
+	}
+
+	local function resolveBodyRoot(charModel)
+		if not charModel then
+			return nil
+		end
+		return charModel:FindFirstChild("HumanoidRootPart")
+			or charModel.PrimaryPart
+			or charModel:FindFirstChild("Torso")
+			or charModel:FindFirstChild("UpperTorso")
+	end
+
+	local function findPoseSourceLimb(poseChar, limbName)
+		if not poseChar then
+			return nil
+		end
+		local direct = poseChar:FindFirstChild(limbName)
+		if direct and direct:IsA("BasePart") then
+			return direct
+		end
+		local rec = poseChar:FindFirstChild(limbName, true)
+		if rec and rec:IsA("BasePart") and not rec:FindFirstAncestorOfClass("Tool") then
+			return rec
+		end
+		return nil
+	end
+
+	local function buildCrossRigSync(poseChar, model, partLookup, preAttachedByLimb)
+		table.clear(syncPairs)
+		table.clear(syncBonePairs)
+		table.clear(attachedFollows)
+		poseSourceChar = poseChar
+		srcRoot = resolveBodyRoot(poseChar)
+
+		local attachedByLimb = preAttachedByLimb
+		if not attachedByLimb then
+			attachedByLimb = {}
+			-- Reuse already-computed relative offsets stored on model attribute/table if restoring
+		end
+		for limb, list in pairs(attachedByLimb) do
+			attachedFollows[limb] = list
+		end
+
+		local dstByName = {}
+		for i = 1, #MIRROR_LIMB_NAMES do
+			local ln = MIRROR_LIMB_NAMES[i]
+			local dp = model:FindFirstChild(ln)
+			if not dp then
+				local rec = model:FindFirstChild(ln, true)
+				if rec and rec:IsA("BasePart") and not rec:FindFirstAncestorOfClass("Tool") then
+					dp = rec
+				end
+			end
+			if dp and dp:IsA("BasePart") and not isExcludedPreviewPartName(ln) then
+				dstByName[ln] = dp
+			end
+		end
+
+		for ln, dp in pairs(dstByName) do
+			local sp = poseChar and findPoseSourceLimb(poseChar, ln) or nil
+			local entry = {
+				LimbName = ln,
+				Src = sp,
+				Dst = dp,
+				SyncTrans = false,
+				LastTrans = dp.Transparency,
+				Attached = attachedByLimb[dp],
+				AdornInline = nil,
+				EdgeParts = nil,
+				EdgeOffsets = nil,
+			}
+			table.insert(syncPairs, entry)
+			if partLookup then
+				partLookup[dp] = entry
+			end
+		end
+	end
+
+	local function rebindCrossRigPose(poseChar)
+		poseSourceChar = poseChar
+		srcRoot = resolveBodyRoot(poseChar)
+		for i = 1, #syncPairs do
+			local entry = syncPairs[i]
+			local ln = entry.LimbName or (entry.Dst and entry.Dst.Name)
+			entry.Src = (poseChar and ln) and findPoseSourceLimb(poseChar, ln) or nil
+			entry.LastPos = nil
+			entry.LastLook = nil
+			entry.LastUp = nil
+		end
+	end
+
 	local function saveActiveRigSlot(modeKey)
 		if not previewModel then
 			return
@@ -8657,6 +8758,8 @@ function Library:CreateEspPreview()
 		for i = 1, #syncPairs do pairsCopy[i] = syncPairs[i] end
 		local boneSyncCopy = {}
 		for i = 1, #syncBonePairs do boneSyncCopy[i] = syncBonePairs[i] end
+		local attachedCopy = {}
+		for k, v in pairs(attachedFollows) do attachedCopy[k] = v end
 		local bonesCopy = {}
 		for i = 1, #activeBonePairs do bonesCopy[i] = activeBonePairs[i] end
 		local inlinesCopy = {}
@@ -8674,11 +8777,13 @@ function Library:CreateEspPreview()
 		rigSlots[modeKey] = {
 			Model = previewModel,
 			LiveChar = trackedLiveChar,
+			PoseSourceChar = poseSourceChar,
 			FramedChar = framedChar,
 			SrcRoot = srcRoot,
 			LastValidBaseCF = lastValidBaseCF,
 			SyncPairs = pairsCopy,
 			SyncBonePairs = boneSyncCopy,
+			AttachedFollows = attachedCopy,
 			ActiveBonePairs = bonesCopy,
 			AdornFolder = adornFolder,
 			AdornInlines = inlinesCopy,
@@ -8702,11 +8807,13 @@ function Library:CreateEspPreview()
 		activeRigMode = modeKey
 		previewModel = slot.Model
 		trackedLiveChar = slot.LiveChar
+		poseSourceChar = slot.PoseSourceChar
 		framedChar = slot.FramedChar
 		srcRoot = slot.SrcRoot
 		lastValidBaseCF = slot.LastValidBaseCF
 		syncPairs = slot.SyncPairs
 		syncBonePairs = slot.SyncBonePairs
+		attachedFollows = slot.AttachedFollows or {}
 		activeBonePairs = slot.ActiveBonePairs
 		adornFolder = slot.AdornFolder
 		adornInlines = slot.AdornInlines
@@ -8717,6 +8824,12 @@ function Library:CreateEspPreview()
 		rigCenter = slot.RigCenter
 		rigDist = slot.RigDist
 		pendingModelRebuild = false
+		if modeKey == "zombie" then
+			local curPose = resolveSourceCharacter("player")
+			if curPose ~= poseSourceChar then
+				rebindCrossRigPose(curPose)
+			end
+		end
 		if previewModel then
 			previewModel.Parent = worldModel
 		end
@@ -8818,6 +8931,7 @@ function Library:CreateEspPreview()
 		disconnectLiveCharConns()
 		syncPairs = {}
 		syncBonePairs = {}
+		attachedFollows = {}
 		activeBonePairs = {}
 		adornInlines = {}
 		adornEdges = {}
@@ -8842,6 +8956,7 @@ function Library:CreateEspPreview()
 		adornFolder = nil
 		previewModel = model
 		trackedLiveChar = liveChar
+		poseSourceChar = nil
 		srcRoot = nil
 		lastValidBaseCF = nil
 
@@ -8873,20 +8988,20 @@ function Library:CreateEspPreview()
 
 		local needFraming = (liveChar == nil) or (liveChar ~= framedChar) or (forceReframe == true)
 		local hrp = model:FindFirstChild("HumanoidRootPart") or model:FindFirstChild("Torso") or model:FindFirstChild("UpperTorso")
-		if needFraming then
-			local joints = {}
-			for _, desc in ipairs(model:GetDescendants()) do
-				if desc:IsA("JointInstance") then
-					if desc:IsA("Motor6D") then
-						desc.Transform = CFrame.identity
-					end
-					if desc.Part0 and desc.Part1 then
-						table.insert(joints, { desc.Part0, desc.Part1, desc.C0 * desc.C1:Inverse() })
-					end
-				elseif desc:IsA("WeldConstraint") and desc.Part0 and desc.Part1 then
-					table.insert(joints, { desc.Part0, desc.Part1, desc.Part0.CFrame:ToObjectSpace(desc.Part1.CFrame) })
+		local jointPairs = {}
+		for _, desc in ipairs(model:GetDescendants()) do
+			if desc:IsA("JointInstance") then
+				if desc:IsA("Motor6D") and needFraming then
+					desc.Transform = CFrame.identity
 				end
+				if desc.Part0 and desc.Part1 then
+					table.insert(jointPairs, { desc.Part0, desc.Part1, desc.C0 * desc.C1:Inverse() })
+				end
+			elseif desc:IsA("WeldConstraint") and desc.Part0 and desc.Part1 then
+				table.insert(jointPairs, { desc.Part0, desc.Part1, desc.Part0.CFrame:ToObjectSpace(desc.Part1.CFrame) })
 			end
+		end
+		if needFraming then
 			if hrp and hrp:IsA("BasePart") then
 				model.PrimaryPart = hrp
 				hrp.CFrame = CFrame.new(0, 0, 0)
@@ -8897,7 +9012,7 @@ function Library:CreateEspPreview()
 					local progressed = true
 					while progressed do
 						progressed = false
-						for _, j in ipairs(joints) do
+						for _, j in ipairs(jointPairs) do
 							local p0, p1, offset = j[1], j[2], j[3]
 							if placed[p0] and not placed[p1] then
 								p1.CFrame = p0.CFrame * offset
@@ -8930,6 +9045,88 @@ function Library:CreateEspPreview()
 			end
 		elseif hrp and hrp:IsA("BasePart") then
 			model.PrimaryPart = hrp
+		end
+
+		if activeRigMode == "zombie" then
+			-- Map every cosmetic zombie overlay part (hair/clothes/vest/stain/etc.) to its driving body limb
+			local coreSet = {}
+			local limbList = {}
+			for i = 1, #MIRROR_LIMB_NAMES do
+				local ln = MIRROR_LIMB_NAMES[i]
+				local lp = model:FindFirstChild(ln)
+				if not lp then
+					local rec = model:FindFirstChild(ln, true)
+					if rec and rec:IsA("BasePart") and not rec:FindFirstAncestorOfClass("Tool") then
+						lp = rec
+					end
+				end
+				if lp and lp:IsA("BasePart") and not isExcludedPreviewPartName(ln) then
+					coreSet[lp] = lp
+					table.insert(limbList, lp)
+				end
+			end
+			-- Propagate limb ownership across joints/welds (up to 6 hops) so multi-part accessories follow smoothly
+			for _ = 1, 6 do
+				local changed = false
+				for _, j in ipairs(jointPairs) do
+					local p0, p1 = j[1], j[2]
+					if coreSet[p0] and not coreSet[p1] then
+						coreSet[p1] = coreSet[p0]
+						changed = true
+					elseif coreSet[p1] and not coreSet[p0] then
+						coreSet[p0] = coreSet[p1]
+						changed = true
+					end
+				end
+				if not changed then
+					break
+				end
+			end
+			-- Accessory Handle attachment fallback
+			for _, acc in ipairs(model:GetChildren()) do
+				local handle = acc:IsA("Accessory") and acc:FindFirstChild("Handle")
+				local att = handle and not coreSet[handle] and handle:FindFirstChildOfClass("Attachment")
+				if att then
+					for _, lp in ipairs(limbList) do
+						if lp:FindFirstChild(att.Name) then
+							coreSet[handle] = lp
+							break
+						end
+					end
+				end
+			end
+
+			local preAttached = {}
+			local defaultParent = model:FindFirstChild("UpperTorso") or model:FindFirstChild("Torso") or limbList[1]
+			for _, desc in ipairs(model:GetDescendants()) do
+				if desc:IsA("BasePart") and not coreSet[desc] or (coreSet[desc] and coreSet[desc] ~= desc) then
+					if desc:IsA("BasePart") and desc ~= hrp and not isExcludedPreviewPartName(desc.Name) then
+						local ownerLimb = coreSet[desc]
+						if not ownerLimb and #limbList > 0 then
+							local bestD = math.huge
+							local dp = desc.Position
+							for _, lp in ipairs(limbList) do
+								local d = (lp.Position - dp).Magnitude
+								if d < bestD then
+									bestD = d
+									ownerLimb = lp
+								end
+							end
+						end
+						ownerLimb = ownerLimb or defaultParent
+						if ownerLimb and ownerLimb ~= desc then
+							preAttached[ownerLimb] = preAttached[ownerLimb] or {}
+							table.insert(preAttached[ownerLimb], {
+								Dst = desc,
+								RelCF = ownerLimb.CFrame:ToObjectSpace(desc.CFrame),
+							})
+						end
+					end
+				end
+			end
+
+			local poseSrc = resolveSourceCharacter("player")
+			buildCrossRigSync(poseSrc, model, partLookup, preAttached)
 		end
 
 		for _, desc in ipairs(model:GetDescendants()) do
@@ -9193,53 +9390,72 @@ function Library:CreateEspPreview()
 		if not shell.IsOpen and not force then
 			return
 		end
-		-- Static / pre-cached modes like "zombie" use cached idle rig pose -> 0 ViewportFrame dirty redraws
-		if activeRigMode ~= "player" and not force then
+		local isZombieMirror = (activeRigMode == "zombie")
+		if activeRigMode ~= "player" and not isZombieMirror and not force then
 			return
 		end
 		local now = os.clock()
 		if not force then
-			-- Cap live pose sync at 60Hz max to avoid burning 120-240Hz GPU ViewportFrame re-rasterizations
+			-- Cap live pose sync at 60Hz max and delta-gate stationary limbs so idle GPU redraws stay 0
 			if (now - lastPoseStepAt) < 0.016 then
 				return
 			end
 			lastPoseStepAt = now
 		end
-		local liveChar = trackedLiveChar
-		if not liveChar or not liveChar.Parent then
-			if activeRigMode == "player" then
+
+		local liveChar
+		if isZombieMirror then
+			liveChar = poseSourceChar
+			if not liveChar or not liveChar.Parent then
 				local cand = resolveSourceCharacter("player")
-				if cand and cand ~= trackedLiveChar then
-					shell:RefreshRigModel(true, true)
+				if cand and cand.Parent then
+					rebindCrossRigPose(cand)
+					liveChar = cand
+				else
+					return
 				end
-			end
-			return
-		end
-		if activeRigMode ~= "player" then
-			return
-		end
-		if not force then
-			if pendingModelRebuild and (now - pendingRebuildAt) >= 0.12 then
-				pendingModelRebuild = false
-				shell:RefreshRigModel(true, false)
-				return
-			end
-			if (now - lastCharCheckAt) >= 0.35 then
+			elseif not force and (now - lastCharCheckAt) >= 0.35 then
 				lastCharCheckAt = now
 				local cand = resolveSourceCharacter("player")
 				if cand and cand ~= liveChar then
-					shell:RefreshRigModel(true, true)
+					rebindCrossRigPose(cand)
+					liveChar = cand
+				end
+			end
+		else
+			liveChar = trackedLiveChar
+			if not liveChar or not liveChar.Parent then
+				if activeRigMode == "player" then
+					local cand = resolveSourceCharacter("player")
+					if cand and cand ~= trackedLiveChar then
+						shell:RefreshRigModel(true, true)
+					end
+				end
+				return
+			end
+			if activeRigMode ~= "player" then
+				return
+			end
+			if not force then
+				if pendingModelRebuild and (now - pendingRebuildAt) >= 0.12 then
+					pendingModelRebuild = false
+					shell:RefreshRigModel(true, false)
 					return
+				end
+				if (now - lastCharCheckAt) >= 0.35 then
+					lastCharCheckAt = now
+					local cand = resolveSourceCharacter("player")
+					if cand and cand ~= liveChar then
+						shell:RefreshRigModel(true, true)
+						return
+					end
 				end
 			end
 		end
 
 		local root = srcRoot
 		if not root or not root.Parent then
-			root = liveChar:FindFirstChild("HumanoidRootPart")
-				or liveChar.PrimaryPart
-				or liveChar:FindFirstChild("Torso")
-				or liveChar:FindFirstChild("UpperTorso")
+			root = resolveBodyRoot(liveChar)
 			srcRoot = root
 			if not root or not root.Parent then
 				return
@@ -9271,7 +9487,7 @@ function Library:CreateEspPreview()
 			local entry = pairsArr[i]
 			local sp = entry.Src
 			local dp = entry.Dst
-			if sp.Parent and dp.Parent then
+			if sp and sp.Parent and dp and dp.Parent then
 				local relCF = invBase * sp.CFrame
 				local lp = entry.LastPos
 				local rp = relCF.Position
@@ -9293,6 +9509,17 @@ function Library:CreateEspPreview()
 					entry.LastUp = ru
 					dp.CFrame = relCF
 
+					local attList = entry.Attached
+					if attList then
+						for j = 1, #attList do
+							local att = attList[j]
+							local adst = att.Dst
+							if adst and adst.Parent then
+								adst.CFrame = relCF * att.RelCF
+							end
+						end
+					end
+
 					if chamsActive and entry.AdornInline then
 						local inl = entry.AdornInline
 						if inl.Parent then
@@ -9311,12 +9538,14 @@ function Library:CreateEspPreview()
 					end
 				end
 
-				local tr = sp.Transparency
-				if tr ~= entry.LastTrans then
-					entry.LastTrans = tr
-					dp.Transparency = tr
+				if entry.SyncTrans ~= false then
+					local tr = sp.Transparency
+					if tr ~= entry.LastTrans then
+						entry.LastTrans = tr
+						dp.Transparency = tr
+					end
 				end
-			elseif not pendingModelRebuild then
+			elseif (not isZombieMirror) and not pendingModelRebuild then
 				pendingModelRebuild = true
 				pendingRebuildAt = os.clock()
 			end
@@ -9359,7 +9588,7 @@ function Library:CreateEspPreview()
 		activeRigMode = modeKey
 		previewModel = nil
 		adornFolder = nil
-		setRigModel(cloned, liveSrc, true, true, false)
+		setRigModel(cloned, (modeKey == "player") and liveSrc or nil, true, true, false)
 		saveActiveRigSlot(modeKey)
 		local prevSlot = rigSlots[prevMode]
 		if prevSlot then
@@ -9398,9 +9627,12 @@ function Library:CreateEspPreview()
 				restoreRigSlot(cached, modeKey)
 			else
 				local src = resolveSourceCharacter(modeKey)
-				local cloned, liveSrc = src and cloneModelSanitized(src) or nil, nil
+				local cloned, liveSrc
+				if src then
+					cloned, liveSrc = cloneModelSanitized(src)
+				end
 				if cloned then
-					setRigModel(cloned, liveSrc, true, true)
+					setRigModel(cloned, (modeKey == "player") and liveSrc or nil, true, true)
 				else
 					setRigModel(buildFallbackRig(), nil, true, true)
 				end
