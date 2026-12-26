@@ -1,4 +1,4 @@
---59
+--60
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
@@ -8147,7 +8147,7 @@ Library.EspPreviewState = {
 	PlayerName = LocalPlayer.Name,
 	WeaponName = "revolver",
 	DistanceText = "42s",
-	TextSize = 11,
+	TextSize = 12,
 	HealthPercent = 0.88,
 }
 
@@ -9997,7 +9997,7 @@ function Library:CreateEspPreview()
 		Size = UDim2.fromOffset(180, 14),
 		BackgroundTransparency = 1,
 		Text = self.EspPreviewState.PlayerName,
-		TextSize = 11,
+		TextSize = 12,
 		TextStrokeTransparency = 0.25,
 		TextStrokeColor3 = Color3.new(0, 0, 0),
 		ZIndex = 18,
@@ -10012,7 +10012,7 @@ function Library:CreateEspPreview()
 		Text = self.EspPreviewState.BountyText,
 		TextXAlignment = Enum.TextXAlignment.Left,
 		TextYAlignment = Enum.TextYAlignment.Top,
-		TextSize = 10,
+		TextSize = 12,
 		TextStrokeTransparency = 0.25,
 		TextStrokeColor3 = Color3.new(0, 0, 0),
 		Visible = false,
@@ -10028,7 +10028,7 @@ function Library:CreateEspPreview()
 		Text = self.EspPreviewState.FlagsText,
 		TextXAlignment = Enum.TextXAlignment.Left,
 		TextYAlignment = Enum.TextYAlignment.Top,
-		TextSize = 10,
+		TextSize = 12,
 		TextStrokeTransparency = 0.25,
 		TextStrokeColor3 = Color3.new(0, 0, 0),
 		Visible = false,
@@ -10042,7 +10042,7 @@ function Library:CreateEspPreview()
 		Size = UDim2.fromOffset(160, 13),
 		BackgroundTransparency = 1,
 		Text = self.EspPreviewState.WeaponName,
-		TextSize = 10,
+		TextSize = 12,
 		TextStrokeTransparency = 0.25,
 		TextStrokeColor3 = Color3.new(0, 0, 0),
 		ZIndex = 18,
@@ -10055,7 +10055,7 @@ function Library:CreateEspPreview()
 		Size = UDim2.fromOffset(160, 13),
 		BackgroundTransparency = 1,
 		Text = self.EspPreviewState.DistanceText,
-		TextSize = 10,
+		TextSize = 12,
 		TextStrokeTransparency = 0.25,
 		TextStrokeColor3 = Color3.new(0, 0, 0),
 		ZIndex = 18,
@@ -10127,9 +10127,9 @@ function Library:CreateEspPreview()
 		end
 		hpFill.Size = UDim2.new(1, -2, pct, -2)
 
-		local ts = math.clamp(math.floor(st.TextSize or 11), 9, 14)
+		local ts = math.clamp(math.floor(st.TextSize or 12), 8, 20)
 		local txtX = st.HealthBar and -(hOff + thick + 5) or -4
-		hpTextLbl.TextSize = math.clamp(math.floor(st.TextSize or 13) - 1, 12, 15)
+		hpTextLbl.TextSize = ts
 		hpTextLbl.Visible = st.HealthText == true
 		hpTextLbl.TextColor3 = st.HealthTextColor or Color3.new(1, 1, 1)
 		hpTextLbl.Position = UDim2.new(0, txtX, 1 - pct, 0)
@@ -10138,28 +10138,28 @@ function Library:CreateEspPreview()
 		nameLbl.Text = st.PlayerName
 		nameLbl.TextColor3 = st.NameColor
 
-		bountyLbl.TextSize = math.max(9, ts - 1)
+		bountyLbl.TextSize = ts
 		bountyLbl.Visible = st.Bounty == true
 		bountyLbl.Text = st.BountyText or "$2,500"
 		bountyLbl.TextColor3 = st.BountyColor or Color3.new(1, 1, 1)
 
-		flagsLbl.TextSize = math.max(9, ts - 1)
+		flagsLbl.TextSize = ts
 		flagsLbl.Visible = st.Flags == true
 		flagsLbl.Text = st.FlagsText or "visible"
 		flagsLbl.TextColor3 = st.FlagsColor or Color3.fromRGB(0, 255, 0)
-		flagsLbl.Position = UDim2.new(1, 5, 0, st.Bounty and (math.max(9, ts - 1) + 1) or -1)
+		flagsLbl.Position = UDim2.new(1, 5, 0, st.Bounty and (ts + 1) or -1)
 
-		toolLbl.TextSize = math.max(9, ts - 1)
+		toolLbl.TextSize = ts
 		toolLbl.Visible = st.Tool
 		toolLbl.Text = st.WeaponName
 		toolLbl.TextColor3 = st.ToolColor
 		toolLbl.Position = UDim2.new(0.5, 0, 1, 2)
 
-		distLbl.TextSize = math.max(9, ts - 1)
+		distLbl.TextSize = ts
 		distLbl.Visible = st.Distance
 		distLbl.Text = st.DistanceText
 		distLbl.TextColor3 = st.DistanceColor
-		distLbl.Position = UDim2.new(0.5, 0, 1, st.Tool and (math.max(9, ts - 1) + 3) or 2)
+		distLbl.Position = UDim2.new(0.5, 0, 1, st.Tool and (ts + 3) or 2)
 
 		local tgOn = st.TextGradient == true
 		local tgC1 = st.TextGradColor1 or Color3.fromRGB(255, 255, 255)
@@ -10172,8 +10172,12 @@ function Library:CreateEspPreview()
 		}) or nil
 		for _, item in ipairs(shell._TextGrads) do
 			local fName = st.FontName
-			if fName == "proggyclean" and ProggyCleanFont then
-				item.Label.FontFace = ProggyCleanFont
+			if (not fName or fName == "proggyclean") then
+				if ProggyCleanFont then
+					item.Label.FontFace = ProggyCleanFont
+				else
+					item.Label.Font = Enum.Font.Code
+				end
 			elseif fName == "ui" then
 				item.Label.Font = Enum.Font.Gotham
 			elseif fName == "system" then
