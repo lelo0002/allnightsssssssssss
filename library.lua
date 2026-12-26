@@ -1,4 +1,4 @@
---58
+--59
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
@@ -571,6 +571,10 @@ function Library:ApplyFont(inst)
 	else
 		inst.Font = self.ThemeSettings.Font
 	end
+end
+
+function Library:GetProggyCleanFont()
+	return ProggyCleanFont
 end
 
 -- drop entries whose instances were destroyed (otherwise they pile up until a theme change)
@@ -8137,6 +8141,7 @@ Library.EspPreviewState = {
 	TextGradColor3 = Color3.fromRGB(255, 255, 255),
 	TextGradRot = false,
 	TextGradRotSpeed = 1,
+	FontName = "proggyclean",
 	PreviewMode = "player",
 	PreviewTitle = "player",
 	PlayerName = LocalPlayer.Name,
@@ -8961,7 +8966,7 @@ function Library:CreateEspPreview()
 		lastValidBaseCF = nil
 
 		local partLookup = adornPartLookup
-		if liveChar and liveChar.Parent and activeRigMode == "player" then
+		if liveChar and liveChar.Parent and (activeRigMode == "player" or activeRigMode == "local") then
 			srcRoot = liveChar:FindFirstChild("HumanoidRootPart")
 				or liveChar.PrimaryPart
 				or liveChar:FindFirstChild("Torso")
@@ -9292,7 +9297,7 @@ function Library:CreateEspPreview()
 		return nil
 	end
 
-	local function cloneModelSanitized(liveChar)
+	local function cloneModelSanitized(liveChar, modeKey)
 		if not liveChar then
 			return nil, nil
 		end
@@ -9316,6 +9321,9 @@ function Library:CreateEspPreview()
 			end)
 		end
 		if ok and cloned then
+			if (modeKey or activeRigMode) ~= "local" and type(Library.SanitizePreviewClone) == "function" then
+				pcall(Library.SanitizePreviewClone, cloned, liveChar, modeKey or activeRigMode)
+			end
 			local hrp = cloned:FindFirstChild("HumanoidRootPart") or cloned:FindFirstChild("Torso") or cloned:FindFirstChild("UpperTorso")
 			if hrp and hrp:IsA("BasePart") then
 				cloned.PrimaryPart = hrp
@@ -9326,7 +9334,7 @@ function Library:CreateEspPreview()
 	end
 
 	local function cloneCurrentCharacter()
-		return cloneModelSanitized(resolveSourceCharacter("player"))
+		return cloneModelSanitized(resolveSourceCharacter("player"), "player")
 	end
 
 	local lastModelRefreshAt = 0
@@ -9334,9 +9342,10 @@ function Library:CreateEspPreview()
 	self._EspModelDirty = false
 
 	function shell:NeedsCharacterRefresh()
-		local liveChar = resolveSourceCharacter("player")
-		if activeRigMode ~= "player" then
-			local slot = rigSlots["player"]
+		local modeKey = (activeRigMode == "local") and "local" or "player"
+		local liveChar = resolveSourceCharacter(modeKey)
+		if activeRigMode ~= modeKey then
+			local slot = rigSlots[modeKey]
 			return liveChar ~= nil and (not slot or slot.LiveChar ~= liveChar)
 		end
 		return liveChar ~= nil and liveChar ~= trackedLiveChar
@@ -9346,12 +9355,18 @@ function Library:CreateEspPreview()
 		if not viewport or not viewport.Parent then
 			return false
 		end
-		if activeRigMode ~= "player" then
+		if activeRigMode ~= "player" and activeRigMode ~= "local" then
 			local oldPlayerSlot = rigSlots["player"]
 			if oldPlayerSlot then
 				if oldPlayerSlot.Model then pcall(function() oldPlayerSlot.Model:Destroy() end) end
 				if oldPlayerSlot.AdornFolder then pcall(function() oldPlayerSlot.AdornFolder:Destroy() end) end
 				rigSlots["player"] = nil
+			end
+			local oldLocalSlot = rigSlots["local"]
+			if oldLocalSlot then
+				if oldLocalSlot.Model then pcall(function() oldLocalSlot.Model:Destroy() end) end
+				if oldLocalSlot.AdornFolder then pcall(function() oldLocalSlot.AdornFolder:Destroy() end) end
+				rigSlots["local"] = nil
 			end
 			Library._EspModelDirty = true
 			return false
@@ -9374,7 +9389,8 @@ function Library:CreateEspPreview()
 			return false
 		end
 		lastModelRefreshAt = now
-		local c, liveChar = cloneCurrentCharacter()
+		local modeKey = activeRigMode
+		local c, liveChar = cloneModelSanitized(resolveSourceCharacter(modeKey), modeKey)
 		if c then
 			Library._EspModelDirty = false
 			setRigModel(c, liveChar, forceReframe, true, true)
@@ -9391,7 +9407,8 @@ function Library:CreateEspPreview()
 			return
 		end
 		local isZombieMirror = (activeRigMode == "zombie")
-		if activeRigMode ~= "player" and not isZombieMirror and not force then
+		local isLocalMirror = (activeRigMode == "local")
+		if activeRigMode ~= "player" and not isLocalMirror and not isZombieMirror and not force then
 			return
 		end
 		local now = os.clock()
@@ -9425,15 +9442,15 @@ function Library:CreateEspPreview()
 		else
 			liveChar = trackedLiveChar
 			if not liveChar or not liveChar.Parent then
-				if activeRigMode == "player" then
-					local cand = resolveSourceCharacter("player")
+				if activeRigMode == "player" or isLocalMirror then
+					local cand = resolveSourceCharacter(activeRigMode)
 					if cand and cand ~= trackedLiveChar then
 						shell:RefreshRigModel(true, true)
 					end
 				end
 				return
 			end
-			if activeRigMode ~= "player" then
+			if activeRigMode ~= "player" and not isLocalMirror then
 				return
 			end
 			if not force then
@@ -9444,7 +9461,7 @@ function Library:CreateEspPreview()
 				end
 				if (now - lastCharCheckAt) >= 0.35 then
 					lastCharCheckAt = now
-					local cand = resolveSourceCharacter("player")
+					local cand = resolveSourceCharacter(activeRigMode)
 					if cand and cand ~= liveChar then
 						shell:RefreshRigModel(true, true)
 						return
@@ -9539,7 +9556,8 @@ function Library:CreateEspPreview()
 				end
 
 				if entry.SyncTrans ~= false then
-					local tr = sp.Transparency
+					local ovMap = (activeRigMode ~= "local") and Library.PreviewOrigTransMap or nil
+					local tr = (ovMap and ovMap[sp]) or sp.Transparency
 					if tr ~= entry.LastTrans then
 						entry.LastTrans = tr
 						dp.Transparency = tr
@@ -9579,7 +9597,7 @@ function Library:CreateEspPreview()
 		if not src then
 			return false
 		end
-		local cloned, liveSrc = cloneModelSanitized(src)
+		local cloned, liveSrc = cloneModelSanitized(src, modeKey)
 		if not cloned then
 			return false
 		end
@@ -9588,7 +9606,7 @@ function Library:CreateEspPreview()
 		activeRigMode = modeKey
 		previewModel = nil
 		adornFolder = nil
-		setRigModel(cloned, (modeKey == "player") and liveSrc or nil, true, true, false)
+		setRigModel(cloned, ((modeKey == "player" or modeKey == "local") and liveSrc or nil), true, true, false)
 		saveActiveRigSlot(modeKey)
 		local prevSlot = rigSlots[prevMode]
 		if prevSlot then
@@ -9629,10 +9647,10 @@ function Library:CreateEspPreview()
 				local src = resolveSourceCharacter(modeKey)
 				local cloned, liveSrc
 				if src then
-					cloned, liveSrc = cloneModelSanitized(src)
+					cloned, liveSrc = cloneModelSanitized(src, modeKey)
 				end
 				if cloned then
-					setRigModel(cloned, (modeKey == "player") and liveSrc or nil, true, true)
+					setRigModel(cloned, ((modeKey == "player" or modeKey == "local") and liveSrc or nil), true, true)
 				else
 					setRigModel(buildFallbackRig(), nil, true, true)
 				end
@@ -10153,6 +10171,20 @@ function Library:CreateEspPreview()
 			ColorSequenceKeypoint.new(1, tgC3),
 		}) or nil
 		for _, item in ipairs(shell._TextGrads) do
+			local fName = st.FontName
+			if fName == "proggyclean" and ProggyCleanFont then
+				item.Label.FontFace = ProggyCleanFont
+			elseif fName == "ui" then
+				item.Label.Font = Enum.Font.Gotham
+			elseif fName == "system" then
+				item.Label.Font = Enum.Font.SourceSansBold
+			elseif fName == "plex" then
+				item.Label.Font = Enum.Font.Code
+			elseif fName == "monospace" then
+				item.Label.Font = Enum.Font.RobotoMono
+			elseif fName == "arcade" then
+				item.Label.Font = Enum.Font.Arcade
+			end
 			if tgOn then
 				item.Grad.Enabled = true
 				if not st.TextGradRot then
