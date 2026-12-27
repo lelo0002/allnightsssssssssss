@@ -1,4 +1,4 @@
---62
+--63
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
@@ -15232,6 +15232,492 @@ function Library:UpdateLegendaryFinderStats(data)
 			if data.HasTarget ~= nil and c.hasTarget ~= data.HasTarget then
 				c.hasTarget = data.HasTarget
 				p.Target.TextColor3 = data.HasTarget and self.Theme["accent"] or self.Theme["separator"]
+			end
+		end
+	end
+end
+
+function Library:BuildRagebotHudCard(parent, shell, zBase)
+	zBase = zBase or 17
+	local root = self:Create("Frame", {
+		Name = "RbHudCard",
+		Size = UDim2.fromScale(1, 1),
+		BackgroundTransparency = 1,
+		ZIndex = zBase,
+	}, parent)
+
+	local vpOuter, vpInner, vpFill = self:CreateBox(root, {
+		Name = "RbPreviewWell",
+		Position = UDim2.fromOffset(0, 0),
+		Size = UDim2.fromOffset(92, 124),
+		TopKey = "child top",
+		BottomKey = "child bottom",
+		ZIndex = zBase + 1,
+	})
+	self:RegisterFade(shell, vpOuter, "well")
+	self:RegisterFade(shell, vpInner, "well")
+	self:RegisterFade(shell, vpFill, "well")
+
+	local vpTopLine = self:Create("Frame", {
+		Position = UDim2.fromOffset(0, 0),
+		Size = UDim2.new(1, 0, 0, 1),
+		BackgroundColor3 = Color3.new(1, 1, 1),
+		BorderSizePixel = 0,
+		ZIndex = zBase + 3,
+	}, vpFill)
+	local vpTopGrad = self:Create("UIGradient", { Rotation = 0 }, vpTopLine)
+	self:RegisterGradient(vpTopGrad, "accent", function(t)
+		return t["inner border"]:Lerp(t["accent"], 0.45)
+	end)
+	self:RegisterFade(shell, vpTopLine, "content")
+
+	local vpFrame = self:Create("ViewportFrame", {
+		Name = "TargetModelViewport",
+		Size = UDim2.fromScale(1, 1),
+		BackgroundTransparency = 1,
+		Ambient = Color3.fromRGB(220, 224, 234),
+		LightColor = Color3.fromRGB(255, 255, 255),
+		LightDirection = Vector3.new(-0.35, -0.75, -0.55),
+		ZIndex = zBase + 2,
+	}, vpFill)
+	local worldModel = self:Create("WorldModel", { Name = "TargetWorld" }, vpFrame)
+	local cam = self:Create("Camera", { FieldOfView = 42 }, vpFrame)
+	vpFrame.CurrentCamera = cam
+
+	local emptyLbl = self:Create("TextLabel", {
+		Size = UDim2.fromScale(1, 1),
+		BackgroundTransparency = 1,
+		Text = "no target",
+		TextSize = math.max(10, self.ThemeSettings.TextSize - 1),
+		ZIndex = zBase + 4,
+	}, vpFill)
+	self:RegisterTheme(emptyLbl, "TextColor3", "separator")
+	self:RegisterFontTarget(emptyLbl)
+	self:RegisterFade(shell, emptyLbl, "content")
+
+	local rightCol = self:Create("Frame", {
+		Name = "RbTelemetryCol",
+		Position = UDim2.fromOffset(98, 0),
+		Size = UDim2.new(1, -98, 1, 0),
+		BackgroundTransparency = 1,
+		ZIndex = zBase,
+	}, root)
+
+	local idOuter, idInner, idFill = self:CreateBox(rightCol, {
+		Name = "IdentityWell",
+		Position = UDim2.fromOffset(0, 0),
+		Size = UDim2.new(1, 0, 0, 38),
+		TopKey = "tab top",
+		BottomKey = "tab bottom",
+		ZIndex = zBase + 1,
+	})
+	self:RegisterFade(shell, idOuter, "well")
+	self:RegisterFade(shell, idInner, "well")
+	self:RegisterFade(shell, idFill, "well")
+
+	local idStripe = self:Create("Frame", {
+		Position = UDim2.fromOffset(0, 0),
+		Size = UDim2.new(0, 2, 1, 0),
+		BorderSizePixel = 0,
+		ZIndex = zBase + 2,
+	}, idFill)
+	self:RegisterTheme(idStripe, "BackgroundColor3", "accent")
+	self:RegisterFade(shell, idStripe, "content")
+
+	local nameLbl = self:Create("TextLabel", {
+		Position = UDim2.fromOffset(7, 3),
+		Size = UDim2.new(1, -56, 0, 14),
+		BackgroundTransparency = 1,
+		Text = "scanning...",
+		TextXAlignment = Enum.TextXAlignment.Left,
+		TextYAlignment = Enum.TextYAlignment.Center,
+		TextTruncate = Enum.TextTruncate.AtEnd,
+		TextSize = self.ThemeSettings.TextSize,
+		ZIndex = zBase + 2,
+	}, idFill)
+	self:RegisterTheme(nameLbl, "TextColor3", "active text")
+	self:RegisterFontTarget(nameLbl)
+	self:RegisterFade(shell, nameLbl, "content")
+
+	local distLbl = self:Create("TextLabel", {
+		AnchorPoint = Vector2.new(1, 0),
+		Position = UDim2.new(1, -6, 0, 3),
+		Size = UDim2.fromOffset(44, 14),
+		BackgroundTransparency = 1,
+		Text = "--",
+		TextXAlignment = Enum.TextXAlignment.Right,
+		TextYAlignment = Enum.TextYAlignment.Center,
+		TextSize = math.max(10, self.ThemeSettings.TextSize - 1),
+		ZIndex = zBase + 2,
+	}, idFill)
+	self:RegisterTheme(distLbl, "TextColor3", "body text")
+	self:RegisterFontTarget(distLbl)
+	self:RegisterFade(shell, distLbl, "content")
+
+	local hpTextLbl = self:Create("TextLabel", {
+		Position = UDim2.fromOffset(7, 17),
+		Size = UDim2.new(1, -13, 0, 12),
+		BackgroundTransparency = 1,
+		Text = "hp -- / --",
+		TextXAlignment = Enum.TextXAlignment.Left,
+		TextYAlignment = Enum.TextYAlignment.Center,
+		TextSize = math.max(10, self.ThemeSettings.TextSize - 1),
+		ZIndex = zBase + 2,
+	}, idFill)
+	self:RegisterTheme(hpTextLbl, "TextColor3", "body text")
+	self:RegisterFontTarget(hpTextLbl)
+	self:RegisterFade(shell, hpTextLbl, "content")
+
+	local hpBarBg = self:Create("Frame", {
+		Position = UDim2.fromOffset(7, 31),
+		Size = UDim2.new(1, -13, 0, 3),
+		BorderSizePixel = 0,
+		ZIndex = zBase + 2,
+	}, idFill)
+	self:RegisterTheme(hpBarBg, "BackgroundColor3", "inner border")
+	self:RegisterFade(shell, hpBarBg, "content")
+
+	local hpBarFill = self:Create("Frame", {
+		Size = UDim2.fromScale(0, 1),
+		BackgroundColor3 = Color3.fromRGB(98, 222, 136),
+		BorderSizePixel = 0,
+		ZIndex = zBase + 3,
+	}, hpBarBg)
+	self:RegisterFade(shell, hpBarFill, "content")
+
+	local detOuter, detInner, detFill = self:CreateBox(rightCol, {
+		Name = "DetailWell",
+		Position = UDim2.fromOffset(0, 43),
+		Size = UDim2.new(1, 0, 0, 54),
+		TopKey = "child top",
+		BottomKey = "child bottom",
+		ZIndex = zBase + 1,
+	})
+	self:RegisterFade(shell, detOuter, "well")
+	self:RegisterFade(shell, detInner, "well")
+	self:RegisterFade(shell, detFill, "well")
+
+	local function makeRow(yOff, keyTxt, initVal)
+		local kLbl = self:Create("TextLabel", {
+			Position = UDim2.fromOffset(7, yOff),
+			Size = UDim2.fromOffset(48, 15),
+			BackgroundTransparency = 1,
+			Text = keyTxt,
+			TextXAlignment = Enum.TextXAlignment.Left,
+			TextYAlignment = Enum.TextYAlignment.Center,
+			TextSize = math.max(10, self.ThemeSettings.TextSize - 1),
+			ZIndex = zBase + 2,
+		}, detFill)
+		self:RegisterTheme(kLbl, "TextColor3", "body text")
+		self:RegisterFontTarget(kLbl)
+		self:RegisterFade(shell, kLbl, "content")
+
+		local vLbl = self:Create("TextLabel", {
+			AnchorPoint = Vector2.new(1, 0),
+			Position = UDim2.new(1, -6, 0, yOff),
+			Size = UDim2.new(1, -60, 0, 15),
+			BackgroundTransparency = 1,
+			Text = initVal,
+			TextXAlignment = Enum.TextXAlignment.Right,
+			TextYAlignment = Enum.TextYAlignment.Center,
+			TextTruncate = Enum.TextTruncate.AtEnd,
+			TextSize = math.max(10, self.ThemeSettings.TextSize - 1),
+			ZIndex = zBase + 2,
+		}, detFill)
+		self:RegisterTheme(vLbl, "TextColor3", "active text")
+		self:RegisterFontTarget(vLbl)
+		self:RegisterFade(shell, vLbl, "content")
+		return vLbl
+	end
+
+	local wepValLbl = makeRow(3, "weapon", "none")
+	local hitboxValLbl = makeRow(19, "hitbox", "none")
+	local originValLbl = makeRow(35, "origin", "idle")
+
+	local stOuter, stInner, stFill = self:CreateBox(rightCol, {
+		Name = "StatusWell",
+		Position = UDim2.fromOffset(0, 102),
+		Size = UDim2.new(1, 0, 0, 22),
+		TopKey = "tab top",
+		BottomKey = "tab bottom",
+		ZIndex = zBase + 1,
+	})
+	self:RegisterFade(shell, stOuter, "well")
+	self:RegisterFade(shell, stInner, "well")
+	self:RegisterFade(shell, stFill, "well")
+
+	local stKeyLbl = self:Create("TextLabel", {
+		Position = UDim2.fromOffset(7, 0),
+		Size = UDim2.fromOffset(44, 22),
+		BackgroundTransparency = 1,
+		Text = "thinking",
+		TextXAlignment = Enum.TextXAlignment.Left,
+		TextYAlignment = Enum.TextYAlignment.Center,
+		TextSize = math.max(10, self.ThemeSettings.TextSize - 1),
+		ZIndex = zBase + 2,
+	}, stFill)
+	self:RegisterTheme(stKeyLbl, "TextColor3", "body text")
+	self:RegisterFontTarget(stKeyLbl)
+	self:RegisterFade(shell, stKeyLbl, "content")
+
+	local stValLbl = self:Create("TextLabel", {
+		AnchorPoint = Vector2.new(1, 0),
+		Position = UDim2.new(1, -6, 0, 0),
+		Size = UDim2.new(1, -56, 0, 22),
+		BackgroundTransparency = 1,
+		Text = "idle",
+		TextXAlignment = Enum.TextXAlignment.Right,
+		TextYAlignment = Enum.TextYAlignment.Center,
+		TextTruncate = Enum.TextTruncate.AtEnd,
+		TextSize = math.max(10, self.ThemeSettings.TextSize - 1),
+		ZIndex = zBase + 2,
+	}, stFill)
+	self:RegisterTheme(stValLbl, "TextColor3", "accent")
+	self:RegisterFontTarget(stValLbl)
+	self:RegisterFade(shell, stValLbl, "content")
+
+	return {
+		Viewport = vpFrame,
+		WorldModel = worldModel,
+		Camera = cam,
+		EmptyLabel = emptyLbl,
+		Name = nameLbl,
+		Distance = distLbl,
+		HealthText = hpTextLbl,
+		HealthFill = hpBarFill,
+		Weapon = wepValLbl,
+		Hitbox = hitboxValLbl,
+		Origin = originValLbl,
+		Status = stValLbl,
+		_ModelRef = nil,
+		_EquipSig = nil,
+		_CamDist = 6.5,
+		_SpinYaw = 0.45,
+		_HasModel = false,
+		Cache = {},
+	}
+end
+
+function Library:CreateRagebotHudWindow(opts)
+	opts = opts or {}
+	self:InitRoot()
+
+	local width, height = 276, 162
+	local vp = self:GetViewportSize()
+	local minY = math.max(52, GuiInset + 48)
+	local startPos = opts.Position
+	if typeof(startPos) == "Vector2" then
+		startPos = Vector2.new(
+			math.clamp(math.floor(startPos.X + 0.5), 6, math.max(6, vp.X - width - 6)),
+			math.clamp(math.floor(startPos.Y + 0.5), 6, math.max(6, vp.Y - height - 6))
+		)
+	else
+		local defaultX = math.clamp(vp.X - width - 20, 12, math.max(12, vp.X - width - 12))
+		local defaultY = math.clamp(math.floor((vp.Y - height) * 0.5) - 40, minY, math.max(minY, vp.Y - height - 16))
+		startPos = Vector2.new(defaultX, defaultY)
+	end
+
+	if self.RagebotHudWindow and self.RagebotHudWindow.Frame and self.RagebotHudWindow.Frame.Parent then
+		local existing = self.RagebotHudWindow
+		if opts.OnMoved then existing._UserOnMoved = opts.OnMoved end
+		if opts.OnStateChanged then existing._UserOnStateChanged = opts.OnStateChanged end
+		if typeof(opts.Position) == "Vector2" then
+			existing._BasePos = startPos
+			existing.Frame.Position = UDim2.fromOffset(startPos.X, startPos.Y)
+		end
+		return existing
+	end
+
+	local shell
+	shell = self:CreateWindowShell({
+		Name = "RagebotHudWindow",
+		Title = "ragebot target",
+		RightText = "idle",
+		Size = Vector2.new(width, height),
+		Position = startPos,
+		DefaultOpen = opts.DefaultOpen ~= false,
+		SlideOffset = 6,
+		ZIndex = 16,
+		OnMoved = function(pos)
+			if shell and shell._UserOnMoved then
+				pcall(shell._UserOnMoved, pos)
+			end
+		end,
+		OnStateChanged = function(open)
+			if self.DeckSyncState then
+				self.DeckSyncState("rbot_hud", open)
+			end
+			if shell and shell._UserOnStateChanged then
+				pcall(shell._UserOnStateChanged, open)
+			end
+		end,
+	})
+	shell._UserOnMoved = opts.OnMoved
+	shell._UserOnStateChanged = opts.OnStateChanged
+
+	local holder = self:Create("Frame", {
+		Name = "RbHudBodyMargin",
+		Position = UDim2.fromOffset(7, 7),
+		Size = UDim2.new(1, -14, 1, -14),
+		BackgroundTransparency = 1,
+		ZIndex = 17,
+	}, shell.Content)
+
+	local parts = self:BuildRagebotHudCard(holder, shell, 17)
+	local hdrFrame = shell.Fill and shell.Fill:FindFirstChild("Header")
+	parts.RightTitle = hdrFrame and hdrFrame:FindFirstChild("RightTitle")
+	parts.Title = hdrFrame and hdrFrame:FindFirstChild("Title")
+	shell._RbHudParts = parts
+
+	self:AddConnection(RunService.RenderStepped, function(dt)
+		if self.Unloaded or not shell.IsOpen or not parts._HasModel or not parts.Camera or not parts.Camera.Parent then
+			return
+		end
+		parts._SpinYaw = (parts._SpinYaw + math.min(dt, 0.05) * 0.72) % (math.pi * 2)
+		local pitch = 0.22
+		local cosP = math.cos(pitch)
+		local dir = Vector3.new(math.sin(parts._SpinYaw) * cosP, math.sin(pitch), math.cos(parts._SpinYaw) * cosP)
+		parts.Camera.CFrame = CFrame.lookAt(dir * (parts._CamDist or 6.5), Vector3.zero)
+	end)
+
+	self.RagebotHudWindow = shell
+	if self._LastRagebotHudData then
+		self:UpdateRagebotHud(self._LastRagebotHudData)
+	end
+	if self.DeckSyncState then
+		self.DeckSyncState("rbot_hud", shell.IsOpen)
+	end
+	return shell
+end
+
+function Library:SetRagebotHudActive(active, opts)
+	local want = not not active
+	opts = opts or {}
+	if want then
+		local shell = self:CreateRagebotHudWindow({
+			Position = opts.Position,
+			DefaultOpen = false,
+			OnMoved = opts.OnMoved,
+			OnStateChanged = opts.OnStateChanged,
+		})
+		if self.SetDeckDynamicButton then
+			self.SetDeckDynamicButton("rbot_hud", true, {
+				Label = "target",
+				LayoutOrder = 22,
+				OnClick = function()
+					if self.RagebotHudWindow then
+						self.RagebotHudWindow:Toggle()
+					end
+				end,
+			})
+		end
+		local wantOpen = (opts.Open ~= false)
+		if shell then
+			shell:SetVisible(wantOpen)
+		end
+		if self.DeckSyncState then
+			self.DeckSyncState("rbot_hud", wantOpen)
+		end
+	else
+		if self.RagebotHudWindow then
+			self.RagebotHudWindow:SetVisible(false)
+		end
+		if self.SetDeckDynamicButton then
+			self.SetDeckDynamicButton("rbot_hud", false)
+		elseif self._DeckDynamicPending then
+			self._DeckDynamicPending["rbot_hud"] = nil
+		end
+	end
+end
+
+function Library:UpdateRagebotHud(data)
+	if type(data) ~= "table" then
+		return
+	end
+	self._LastRagebotHudData = data
+	local shell = self.RagebotHudWindow
+	local p = shell and shell._RbHudParts
+	if not (p and p.Name and p.Name.Parent) then
+		return
+	end
+	local c = p.Cache
+	local function setText(lbl, key, val)
+		if not lbl or val == nil then return end
+		local s = tostring(val)
+		if c[key] ~= s then
+			c[key] = s
+			lbl.Text = s
+		end
+	end
+
+	setText(p.Name, "name", data.Name or "none")
+	setText(p.Distance, "dist", data.Distance or "--")
+	setText(p.HealthText, "hpText", data.HealthText or "hp -- / --")
+	setText(p.Weapon, "weapon", data.Weapon or "none")
+	setText(p.Hitbox, "hitbox", data.Hitbox or "none")
+	setText(p.Origin, "origin", data.Origin or "idle")
+	setText(p.Status, "status", data.Status or "idle")
+	setText(p.RightTitle, "badge", data.Badge or data.Status or "idle")
+
+	local statusCol = data.StatusColor
+	if statusCol == nil then
+		local sk = string.lower(tostring(data.Status or "idle"))
+		if sk:find("fire", 1, true) or sk:find("lock", 1, true) or sk:find("direct", 1, true) or sk:find("peek", 1, true) or sk:find("wall", 1, true) then
+			statusCol = Color3.fromRGB(115, 240, 145)
+		elseif sk:find("block", 1, true) or sk:find("out", 1, true) or sk:find("no ", 1, true) then
+			statusCol = Color3.fromRGB(240, 96, 96)
+		elseif sk:find("wait", 1, true) or sk:find("reload", 1, true) or sk:find("chance", 1, true) then
+			statusCol = Color3.fromRGB(240, 196, 86)
+		else
+			statusCol = self.Theme["body text"]
+		end
+	end
+	if c.stCol ~= statusCol then
+		c.stCol = statusCol
+		p.Status.TextColor3 = statusCol
+	end
+
+	if data.HealthFrac ~= nil then
+		local frac = math.clamp(tonumber(data.HealthFrac) or 0, 0, 1)
+		if c.hpFrac == nil or math.abs(c.hpFrac - frac) > 0.005 then
+			c.hpFrac = frac
+			self:Tween(p.HealthFill, TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+				Size = UDim2.fromScale(frac, 1),
+			})
+			local barCol
+			if frac > 0.5 then
+				barCol = Color3.fromRGB(242, 196, 72):Lerp(Color3.fromRGB(92, 224, 134), (frac - 0.5) * 2)
+			else
+				barCol = Color3.fromRGB(235, 78, 78):Lerp(Color3.fromRGB(242, 196, 72), frac * 2)
+			end
+			p.HealthFill.BackgroundColor3 = barCol
+		end
+	end
+
+	local wantModel = data.Model
+	local equipSig = tostring(data.EquipSig or data.Weapon or "")
+	if typeof(wantModel) ~= "Instance" or not wantModel.Parent then
+		if p._HasModel or p._ModelRef ~= nil then
+			p._HasModel = false
+			p._ModelRef = nil
+			p._EquipSig = nil
+			for _, ch in ipairs(p.WorldModel:GetChildren()) do
+				ch:Destroy()
+			end
+			p.EmptyLabel.Visible = true
+		end
+	elseif p._ModelRef ~= wantModel or p._EquipSig ~= equipSig then
+		p._ModelRef = wantModel
+		p._EquipSig = equipSig
+		if p.WorldModel and p.Camera then
+			local clone, dist = self:MountPreviewModel(p.WorldModel, p.Camera, wantModel)
+			if clone then
+				p._CamDist = math.max(dist or 6.5, 2.5)
+				p._HasModel = true
+				p.EmptyLabel.Visible = false
+			else
+				p._HasModel = false
+				p.EmptyLabel.Visible = true
 			end
 		end
 	end
