@@ -1,4 +1,4 @@
---61
+--62
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
@@ -13545,6 +13545,22 @@ function Library:CreateConfigWindow()
 				target = cfgNameBox:Get()
 			end
 			self:LoadConfig(target)
+		end,
+	})
+
+	sec:Button({
+		Name = "Overwrite Selected",
+		Confirm = true,
+		Callback = function()
+			local target = configList:Get()
+			if type(target) ~= "string" or target == "" then
+				self:Notify({ Title = self.Name, Description = "select a config to overwrite", Duration = 2.5 })
+				return
+			end
+			if self:SaveConfig(target) then
+				configList:SetOptions(listConfigNames())
+				configList:Set(target, true)
+			end
 		end,
 	})
 
