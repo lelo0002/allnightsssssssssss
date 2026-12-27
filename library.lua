@@ -1,4 +1,4 @@
---63
+--64
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
@@ -15249,9 +15249,10 @@ function Library:BuildRagebotHudCard(parent, shell, zBase)
 	local vpOuter, vpInner, vpFill = self:CreateBox(root, {
 		Name = "RbPreviewWell",
 		Position = UDim2.fromOffset(0, 0),
-		Size = UDim2.fromOffset(92, 124),
+		Size = UDim2.fromOffset(94, 128),
 		TopKey = "child top",
 		BottomKey = "child bottom",
+		ClipsDescendants = true,
 		ZIndex = zBase + 1,
 	})
 	self:RegisterFade(shell, vpOuter, "well")
@@ -15273,7 +15274,9 @@ function Library:BuildRagebotHudCard(parent, shell, zBase)
 
 	local vpFrame = self:Create("ViewportFrame", {
 		Name = "TargetModelViewport",
-		Size = UDim2.fromScale(1, 1),
+		Position = UDim2.fromOffset(0, 1),
+		Size = UDim2.new(1, 0, 1, -1),
+		ClipsDescendants = true,
 		BackgroundTransparency = 1,
 		Ambient = Color3.fromRGB(220, 224, 234),
 		LightColor = Color3.fromRGB(255, 255, 255),
@@ -15297,8 +15300,8 @@ function Library:BuildRagebotHudCard(parent, shell, zBase)
 
 	local rightCol = self:Create("Frame", {
 		Name = "RbTelemetryCol",
-		Position = UDim2.fromOffset(98, 0),
-		Size = UDim2.new(1, -98, 1, 0),
+		Position = UDim2.fromOffset(100, 0),
+		Size = UDim2.new(1, -100, 1, 0),
 		BackgroundTransparency = 1,
 		ZIndex = zBase,
 	}, root)
@@ -15306,9 +15309,10 @@ function Library:BuildRagebotHudCard(parent, shell, zBase)
 	local idOuter, idInner, idFill = self:CreateBox(rightCol, {
 		Name = "IdentityWell",
 		Position = UDim2.fromOffset(0, 0),
-		Size = UDim2.new(1, 0, 0, 38),
+		Size = UDim2.new(1, 0, 0, 40),
 		TopKey = "tab top",
 		BottomKey = "tab bottom",
+		ClipsDescendants = true,
 		ZIndex = zBase + 1,
 	})
 	self:RegisterFade(shell, idOuter, "well")
@@ -15326,7 +15330,7 @@ function Library:BuildRagebotHudCard(parent, shell, zBase)
 
 	local nameLbl = self:Create("TextLabel", {
 		Position = UDim2.fromOffset(7, 3),
-		Size = UDim2.new(1, -56, 0, 14),
+		Size = UDim2.new(1, -58, 0, 14),
 		BackgroundTransparency = 1,
 		Text = "scanning...",
 		TextXAlignment = Enum.TextXAlignment.Left,
@@ -15342,7 +15346,7 @@ function Library:BuildRagebotHudCard(parent, shell, zBase)
 	local distLbl = self:Create("TextLabel", {
 		AnchorPoint = Vector2.new(1, 0),
 		Position = UDim2.new(1, -6, 0, 3),
-		Size = UDim2.fromOffset(44, 14),
+		Size = UDim2.fromOffset(46, 14),
 		BackgroundTransparency = 1,
 		Text = "--",
 		TextXAlignment = Enum.TextXAlignment.Right,
@@ -15356,7 +15360,7 @@ function Library:BuildRagebotHudCard(parent, shell, zBase)
 
 	local hpTextLbl = self:Create("TextLabel", {
 		Position = UDim2.fromOffset(7, 17),
-		Size = UDim2.new(1, -13, 0, 12),
+		Size = UDim2.new(1, -13, 0, 11),
 		BackgroundTransparency = 1,
 		Text = "hp -- / --",
 		TextXAlignment = Enum.TextXAlignment.Left,
@@ -15369,7 +15373,7 @@ function Library:BuildRagebotHudCard(parent, shell, zBase)
 	self:RegisterFade(shell, hpTextLbl, "content")
 
 	local hpBarBg = self:Create("Frame", {
-		Position = UDim2.fromOffset(7, 31),
+		Position = UDim2.fromOffset(7, 30),
 		Size = UDim2.new(1, -13, 0, 3),
 		BorderSizePixel = 0,
 		ZIndex = zBase + 2,
@@ -15387,10 +15391,11 @@ function Library:BuildRagebotHudCard(parent, shell, zBase)
 
 	local detOuter, detInner, detFill = self:CreateBox(rightCol, {
 		Name = "DetailWell",
-		Position = UDim2.fromOffset(0, 43),
-		Size = UDim2.new(1, 0, 0, 54),
+		Position = UDim2.fromOffset(0, 45),
+		Size = UDim2.new(1, 0, 0, 56),
 		TopKey = "child top",
 		BottomKey = "child bottom",
+		ClipsDescendants = true,
 		ZIndex = zBase + 1,
 	})
 	self:RegisterFade(shell, detOuter, "well")
@@ -15415,7 +15420,7 @@ function Library:BuildRagebotHudCard(parent, shell, zBase)
 		local vLbl = self:Create("TextLabel", {
 			AnchorPoint = Vector2.new(1, 0),
 			Position = UDim2.new(1, -6, 0, yOff),
-			Size = UDim2.new(1, -60, 0, 15),
+			Size = UDim2.new(1, -62, 0, 15),
 			BackgroundTransparency = 1,
 			Text = initVal,
 			TextXAlignment = Enum.TextXAlignment.Right,
@@ -15430,16 +15435,17 @@ function Library:BuildRagebotHudCard(parent, shell, zBase)
 		return vLbl
 	end
 
-	local wepValLbl = makeRow(3, "weapon", "none")
-	local hitboxValLbl = makeRow(19, "hitbox", "none")
-	local originValLbl = makeRow(35, "origin", "idle")
+	local wepValLbl = makeRow(2, "weapon", "none")
+	local hitboxValLbl = makeRow(18, "hitbox", "none")
+	local originValLbl = makeRow(34, "origin", "idle")
 
 	local stOuter, stInner, stFill = self:CreateBox(rightCol, {
 		Name = "StatusWell",
-		Position = UDim2.fromOffset(0, 102),
+		Position = UDim2.fromOffset(0, 106),
 		Size = UDim2.new(1, 0, 0, 22),
 		TopKey = "tab top",
 		BottomKey = "tab bottom",
+		ClipsDescendants = true,
 		ZIndex = zBase + 1,
 	})
 	self:RegisterFade(shell, stOuter, "well")
@@ -15448,7 +15454,7 @@ function Library:BuildRagebotHudCard(parent, shell, zBase)
 
 	local stKeyLbl = self:Create("TextLabel", {
 		Position = UDim2.fromOffset(7, 0),
-		Size = UDim2.fromOffset(44, 22),
+		Size = UDim2.new(0, 52, 1, 0),
 		BackgroundTransparency = 1,
 		Text = "thinking",
 		TextXAlignment = Enum.TextXAlignment.Left,
@@ -15463,7 +15469,7 @@ function Library:BuildRagebotHudCard(parent, shell, zBase)
 	local stValLbl = self:Create("TextLabel", {
 		AnchorPoint = Vector2.new(1, 0),
 		Position = UDim2.new(1, -6, 0, 0),
-		Size = UDim2.new(1, -56, 0, 22),
+		Size = UDim2.new(1, -66, 1, 0),
 		BackgroundTransparency = 1,
 		Text = "idle",
 		TextXAlignment = Enum.TextXAlignment.Right,
@@ -15502,7 +15508,7 @@ function Library:CreateRagebotHudWindow(opts)
 	opts = opts or {}
 	self:InitRoot()
 
-	local width, height = 276, 162
+	local width, height = 294, 189
 	local vp = self:GetViewportSize()
 	local minY = math.max(52, GuiInset + 48)
 	local startPos = opts.Position
@@ -15560,6 +15566,7 @@ function Library:CreateRagebotHudWindow(opts)
 		Position = UDim2.fromOffset(7, 7),
 		Size = UDim2.new(1, -14, 1, -14),
 		BackgroundTransparency = 1,
+		ClipsDescendants = true,
 		ZIndex = 17,
 	}, shell.Content)
 
@@ -15662,11 +15669,11 @@ function Library:UpdateRagebotHud(data)
 	local statusCol = data.StatusColor
 	if statusCol == nil then
 		local sk = string.lower(tostring(data.Status or "idle"))
-		if sk:find("fire", 1, true) or sk:find("lock", 1, true) or sk:find("direct", 1, true) or sk:find("peek", 1, true) or sk:find("wall", 1, true) then
-			statusCol = Color3.fromRGB(115, 240, 145)
-		elseif sk:find("block", 1, true) or sk:find("out", 1, true) or sk:find("no ", 1, true) then
+		if sk:find("no ", 1, true) or sk:find("dead", 1, true) or sk:find("block", 1, true) or sk:find("occlud", 1, true) or sk:find("out", 1, true) or sk:find("disable", 1, true) then
 			statusCol = Color3.fromRGB(240, 96, 96)
-		elseif sk:find("wait", 1, true) or sk:find("reload", 1, true) or sk:find("chance", 1, true) then
+		elseif sk:find("fire", 1, true) or sk:find("lock", 1, true) or sk:find("direct", 1, true) or sk:find("peek", 1, true) or sk:find("wall", 1, true) then
+			statusCol = Color3.fromRGB(115, 240, 145)
+		elseif sk:find("wait", 1, true) or sk:find("reload", 1, true) or sk:find("chance", 1, true) or sk:find("busy", 1, true) then
 			statusCol = Color3.fromRGB(240, 196, 86)
 		else
 			statusCol = self.Theme["body text"]
