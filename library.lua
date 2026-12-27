@@ -1,4 +1,4 @@
---64
+--65
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
@@ -3805,8 +3805,14 @@ function Library:AttachSectionMethods(section, shell)
 			if self.Mode == "always" then
 				return true
 			elseif self.Mode == "hold" then
+				if self.SyncToggle and self.ParentToggle and not self.Value then
+					return self.ParentToggle.Value == true
+				end
 				return heldState
 			else
+				if self.SyncToggle and self.ParentToggle then
+					return self.ParentToggle.Value == true
+				end
 				return self.State == true
 			end
 		end
@@ -3847,8 +3853,14 @@ function Library:AttachSectionMethods(section, shell)
 						toggleObj:Set(heldState)
 					end
 				else
+					if self.SyncToggle and toggleObj then
+						toggledState = not not toggleObj.Value
+					end
 					self.State = toggledState
 				end
+			elseif self.SyncToggle and toggleObj and self.Mode == "toggle" then
+				toggledState = not not toggleObj.Value
+				self.State = toggledState
 			end
 			listening = false
 			Library._BindingKey = false
