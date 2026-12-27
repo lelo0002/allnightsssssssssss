@@ -1,4 +1,4 @@
---60
+--61
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
@@ -11,7 +11,10 @@ local Lighting = game:GetService("Lighting")
 
 local LocalPlayer = Players.LocalPlayer
 if not LPH_OBFUSCATED then
-	loadstring("function LPH_NO_VIRTUALIZE(f) return f end function LPH_JIT(f) return f end function LPH_JIT_MAX(f) return f end function LPH_NO_UPVALUES(f) return f end")()
+	LPH_JIT = function(...) return ... end
+	LPH_JIT_MAX = function(...) return ... end
+	LPH_NO_VIRTUALIZE = function(...) return ... end
+	LPH_NO_UPVALUES = function(f) return f end
 end
 
 while not LocalPlayer do
@@ -578,27 +581,28 @@ function Library:GetProggyCleanFont()
 end
 
 -- drop entries whose instances were destroyed (otherwise they pile up until a theme change)
-Library.PruneRegistries = LPH_NO_VIRTUALIZE(function(self)
-	local function sweep(list, field)
-		local count, kept = #list, 0
-		for i = 1, count do
-			local entry = list[i]
-			local obj = entry
-			if field then
-				obj = entry[field]
-			end
-			if obj and obj.Parent then
-				kept += 1
-				list[kept] = entry
-			end
+local _sweepRegistry = LPH_NO_VIRTUALIZE(function(list, field)
+	local count, kept = #list, 0
+	for i = 1, count do
+		local entry = list[i]
+		local obj = entry
+		if field then
+			obj = entry[field]
 		end
-		for i = count, kept + 1, -1 do
-			list[i] = nil
+		if obj and obj.Parent then
+			kept += 1
+			list[kept] = entry
 		end
 	end
-	sweep(self.ThemeRegistry, "Object")
-	sweep(self.GradientRegistry, "Gradient")
-	sweep(self.FontTargets)
+	for i = count, kept + 1, -1 do
+		list[i] = nil
+	end
+end)
+
+Library.PruneRegistries = LPH_NO_VIRTUALIZE(function(self)
+	_sweepRegistry(self.ThemeRegistry, "Object")
+	_sweepRegistry(self.GradientRegistry, "Gradient")
+	_sweepRegistry(self.FontTargets)
 end)
 
 function Library:RegisterFontTarget(inst)
@@ -2022,26 +2026,26 @@ function Library:InitRoot()
 	return gui
 end
 
-function Library:GetViewportSize()
+Library.GetViewportSize = LPH_NO_VIRTUALIZE(function(self)
 	local cam = workspace.CurrentCamera
 	local size = cam and cam.ViewportSize or Vector2.new(1920, 1080)
 	local scale = (self.ScaleObj and self.ScaleObj.Scale) or 1
 	return size / scale
-end
+end)
 
-function Library:GetMouseLocation()
+Library.GetMouseLocation = LPH_NO_VIRTUALIZE(function(self)
 	local loc = UserInputService:GetMouseLocation()
 	local scale = (self.ScaleObj and self.ScaleObj.Scale) or 1
 	return loc / scale
-end
+end)
 
-function Library:GetScreenPos(guiObj)
+Library.GetScreenPos = LPH_NO_VIRTUALIZE(function(self, guiObj)
 	local scale = (self.ScaleObj and self.ScaleObj.Scale) or 1
 	if self.PopupLayer and self.PopupLayer.Parent then
 		return (guiObj.AbsolutePosition - self.PopupLayer.AbsolutePosition) / scale
 	end
 	return (guiObj.AbsolutePosition + GuiService:GetGuiInset()) / scale
-end
+end)
 
 function Library:SyncPopupCatcher()
 	if self.PopupClickCatcher then
@@ -6033,6 +6037,19 @@ function Library:AttachSectionMethods(section, shell)
 			})
 
 			local popup = { IsOpen = true }
+			local posConn
+			local function syncPopupPos()
+				if not pOuter or not pOuter.Parent or not outer or not outer.Parent then return end
+				local sVal = (Library.ScaleObj and Library.ScaleObj.Scale) or 1
+				local curAp = Library:GetScreenPos(outer)
+				local curSz = outer.AbsoluteSize / sVal
+				local curVp = Library:GetViewportSize()
+				local curUp = (curAp.Y + curSz.Y + 2 + popH > curVp.Y - 6)
+				local curPy = curUp and math.max(popH + 6, curAp.Y - 2) or (curAp.Y + curSz.Y + 2)
+				pOuter.AnchorPoint = curUp and Vector2.new(0, 1) or Vector2.new(0, 0)
+				pOuter.Position = UDim2.fromOffset(curAp.X, curPy)
+			end
+			posConn = outer:GetPropertyChangedSignal("AbsolutePosition"):Connect(syncPopupPos)
 			function popup.RefreshRows()
 				for _, rw in ipairs(rowWidgets) do
 					rw.Sync()
@@ -6054,6 +6071,10 @@ function Library:AttachSectionMethods(section, shell)
 				end
 				self.IsOpen = false
 				activePopup = nil
+				if posConn then
+					pcall(function() posConn:Disconnect() end)
+					posConn = nil
+				end
 				arrowV.Visible = true
 				Library:UnregisterPopup(self)
 				Library:Tween(inner, TweenInfo.new(0.14, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
@@ -8162,6 +8183,8 @@ function Library:CreateEspPreview()
 	local prevSize = Vector2.new(258, 344)
 	local lastCharCheckAt = 0
 	local shell
+	local hbPoseConn = nil
+	local syncPreviewHeartbeat
 	shell = self:CreateWindowShell({
 		Name = "EspPreviewWindow",
 		Title = "preview",
@@ -8173,6 +8196,9 @@ function Library:CreateEspPreview()
 		OnStateChanged = function(open)
 			if self.DeckSyncState then
 				self.DeckSyncState("esp preview", open)
+			end
+			if syncPreviewHeartbeat then
+				syncPreviewHeartbeat(open)
 			end
 			if open then
 				if self._EspModelDirty or (shell.NeedsCharacterRefresh and shell:NeedsCharacterRefresh()) then
@@ -8359,6 +8385,10 @@ function Library:CreateEspPreview()
 		end
 	end
 	self:OnUnload(function()
+		if hbPoseConn then
+			pcall(function() hbPoseConn:Disconnect() end)
+			hbPoseConn = nil
+		end
 		disconnectLiveCharConns()
 		for k, slot in pairs(rigSlots) do
 			if slot.Model and slot.Model.Parent then
@@ -8472,7 +8502,7 @@ function Library:CreateEspPreview()
 		end
 	end
 
-	local function updateSkeletonProjection()
+	local updateSkeletonProjection = LPH_NO_VIRTUALIZE(function()
 		local st = Library.EspPreviewState
 		if not st.Skeleton or #activeBonePairs == 0 or not viewport or not viewport.Parent then
 			if skelWasVisible then
@@ -8556,9 +8586,9 @@ function Library:CreateEspPreview()
 				skelLines[i].Fill.Visible = false
 			end
 		end
-	end
+	end)
 
-	local function updatePreviewCam()
+	local updatePreviewCam = LPH_NO_VIRTUALIZE(function()
 		if not cam or not cam.Parent then
 			return
 		end
@@ -8568,7 +8598,7 @@ function Library:CreateEspPreview()
 		if #skelLines > 0 then
 			updateSkeletonProjection()
 		end
-	end
+	end)
 
 	local function collectLivePairs(srcNode, dstNode, partLookup)
 		local srcChildren = srcNode:GetChildren()
@@ -9678,11 +9708,27 @@ function Library:CreateEspPreview()
 		return true
 	end
 
-	self:AddConnection(RunService.Heartbeat, LPH_NO_VIRTUALIZE(function()
+	local hbPoseStep = LPH_NO_VIRTUALIZE(function()
 		if not self.Unloaded and shell.IsOpen then
 			stepLivePose(false)
+		elseif hbPoseConn then
+			hbPoseConn:Disconnect()
+			hbPoseConn = nil
 		end
-	end))
+	end)
+	syncPreviewHeartbeat = function(want)
+		if want and not self.Unloaded then
+			if not hbPoseConn then
+				hbPoseConn = self:AddConnection(RunService.Heartbeat, hbPoseStep)
+			end
+		elseif hbPoseConn then
+			pcall(function() hbPoseConn:Disconnect() end)
+			hbPoseConn = nil
+		end
+	end
+	if shell.IsOpen then
+		syncPreviewHeartbeat(true)
+	end
 
 	local initialLive, initialSource = cloneCurrentCharacter()
 	if initialLive then
@@ -11629,22 +11675,21 @@ function Library:CreateDeck()
 	end)
 
 	local lastSec = ""
-	local nextClockCheck = 0
-	self:AddConnection(RunService.RenderStepped, LPH_NO_VIRTUALIZE(function()
-		if not outer or not outer.Parent or not deckGui.Enabled then
-			return
-		end
-		local now = os.clock()
-		if now >= nextClockCheck then
-			nextClockCheck = now + 0.25
-			local sec = os.date("%H:%M:%S")
-			if sec ~= lastSec then
-				lastSec = sec
-				timeLbl.Text = sec
-				dateLbl.Text = os.date("%m/%d/%Y")
+	task.spawn(function()
+		while not self.Unloaded and outer and outer.Parent and deckGui and deckGui.Parent do
+			if not deckGui.Enabled then
+				deckGui:GetPropertyChangedSignal("Enabled"):Wait()
+			else
+				local sec = os.date("%H:%M:%S")
+				if sec ~= lastSec then
+					lastSec = sec
+					timeLbl.Text = sec
+					dateLbl.Text = os.date("%m/%d/%Y")
+				end
+				task.wait(0.25)
 			end
 		end
-	end))
+	end)
 
 	if self.MainWindow then
 		self.DeckSyncState("main", self.MainWindow.IsOpen)
@@ -16034,26 +16079,30 @@ local IsLineVisible = LPH_NO_VIRTUALIZE(function(inst)
 end)
 
 local PreviewGradFns = {
-	orbit = function(x, a) return (x - a * 0.2) % 1 end,
-	helix = function(x, a) return math.clamp(x + math.sin(a * 1.5) * 0.15, 0, 1) end,
-	stream = function(x, a) return math.sin(x * math.pi + a * 0.5) * 0.5 + 0.5 end,
-	flux = function(x, a) return math.clamp(x + math.sin(x * 3 + a) * 0.1, 0, 1) end,
-	nova = function(x, a) return math.clamp(x + math.cos(a * 0.8) * 0.2, 0, 1) end,
-	drift = function(x, a) return (x + a * 0.05) % 1 end,
-	pulse = function(x, a) return math.clamp(x + math.sin(a * 3) * 0.3, 0, 1) end,
-	wave = function(x, a) return (math.sin(x * math.pi * 2 + a * 2) + 1) * 0.5 end,
-	aurora = function(x, a) return math.sin(x * math.pi + math.sin(a * 0.5) * math.pi) * 0.5 + 0.5 end,
-	breathe = function(x, a) return math.clamp(x + math.sin(a * 2) * 0.5, 0, 1) end,
-	flash = function(_, a) return (math.floor(a * 4) % 2 == 0) and 1 or 0 end,
-	rainbow = function(_, a) return (a * 0.5) % 1 end,
+	orbit = LPH_NO_VIRTUALIZE(function(x, a) return (x - a * 0.2) % 1 end),
+	helix = LPH_NO_VIRTUALIZE(function(x, a) return math.clamp(x + math.sin(a * 1.5) * 0.15, 0, 1) end),
+	stream = LPH_NO_VIRTUALIZE(function(x, a) return math.sin(x * math.pi + a * 0.5) * 0.5 + 0.5 end),
+	flux = LPH_NO_VIRTUALIZE(function(x, a) return math.clamp(x + math.sin(x * 3 + a) * 0.1, 0, 1) end),
+	nova = LPH_NO_VIRTUALIZE(function(x, a) return math.clamp(x + math.cos(a * 0.8) * 0.2, 0, 1) end),
+	drift = LPH_NO_VIRTUALIZE(function(x, a) return (x + a * 0.05) % 1 end),
+	pulse = LPH_NO_VIRTUALIZE(function(x, a) return math.clamp(x + math.sin(a * 3) * 0.3, 0, 1) end),
+	wave = LPH_NO_VIRTUALIZE(function(x, a) return (math.sin(x * math.pi * 2 + a * 2) + 1) * 0.5 end),
+	aurora = LPH_NO_VIRTUALIZE(function(x, a) return math.sin(x * math.pi + math.sin(a * 0.5) * math.pi) * 0.5 + 0.5 end),
+	breathe = LPH_NO_VIRTUALIZE(function(x, a) return math.clamp(x + math.sin(a * 2) * 0.5, 0, 1) end),
+	flash = LPH_NO_VIRTUALIZE(function(_, a) return (math.floor(a * 4) % 2 == 0) and 1 or 0 end),
+	rainbow = LPH_NO_VIRTUALIZE(function(_, a) return (a * 0.5) % 1 end),
 }
 
-local function BlendPreview3(lowC, midC, highC, x)
+local BlendPreview3 = LPH_NO_VIRTUALIZE(function(lowC, midC, highC, x)
 	if x < 0.5 then
 		return lowC:Lerp(midC, x * 2)
 	end
 	return midC:Lerp(highC, (x - 0.5) * 2)
-end
+end)
+
+local VEC2_PARK = Vector2.new(-1.5, 0)
+local COL_WHITE = Color3.new(1, 1, 1)
+local COL_PREVIEW_C2 = Color3.fromHex("8b93a4")
 
 local PreviewGradStops = {
 	ColorSequenceKeypoint.new(0, Color3.new(1, 0, 0)),
@@ -16084,6 +16133,7 @@ function Library:StartLoop()
 
 	local titleAccum = 1
 	local shineWasParked = false
+	local wasIdleParked = false
 	self:AddConnection(RunService.RenderStepped, LPH_NO_VIRTUALIZE(function(dt)
 		if self.Unloaded then
 			return
@@ -16115,9 +16165,19 @@ function Library:StartLoop()
 			end
 		end
 
-		for _, win in ipairs(self.Windows) do
-			if win and win._Animating and win.StepAnimation then
-				win:StepAnimation(dt)
+		local anyWinAnim = false
+		local anyWinOpen = false
+		local wins = self.Windows
+		for wi = 1, #wins do
+			local win = wins[wi]
+			if win then
+				if win.IsOpen or (win._BgAlpha or 0) > 0.01 then
+					anyWinOpen = true
+				end
+				if win._Animating and win.StepAnimation then
+					anyWinAnim = true
+					win:StepAnimation(dt)
+				end
 			end
 		end
 
@@ -16179,16 +16239,41 @@ function Library:StartLoop()
 			end
 		end
 
+		local mainWin = self.MainWindow
+		local mainAlpha = mainWin and mainWin._BgAlpha or 0
+		local deckOpen = (self.DeckGui and self.DeckGui.Enabled) == true
+		local notifs = self.Notifications
+		local TS = self.ThemeSettings
+		if not anyWinOpen and not deckOpen and not anyWinAnim and #notifs == 0 and not TS.RainbowAccent and not self._TooltipOwner and (self._TooltipAlpha or 0) <= 0.01 then
+			if not wasIdleParked then
+				wasIdleParked = true
+				if self.BackdropDimFrame and self.BackdropDimFrame.Visible then
+					self.BackdropDimFrame.Visible = false
+				end
+				if self._BlurEffect and self._BlurEffect.Enabled then
+					self._BlurEffect.Size = 0
+					self._BlurEffect.Enabled = false
+				end
+				if self.CustomCursorFrame and self.CustomCursorFrame.Visible then
+					self.CustomCursorFrame.Visible = false
+				end
+				if self.TooltipFrame and self.TooltipFrame.Visible then
+					self.TooltipFrame.Visible = false
+				end
+			end
+			return
+		end
+		wasIdleParked = false
+
 		wavePhaseTime += dt
 		local t = os.clock()
-		local wavy = self.ThemeSettings.WavyWatermark
-		local wSpeed = self.ThemeSettings.WaveSpeed
-		local wAmp = self.ThemeSettings.WaveAmplitude
+		local wavy = TS.WavyWatermark
+		local wSpeed = TS.WaveSpeed
+		local wAmp = TS.WaveAmplitude
 		local acc = self.Theme["accent"]
 		local act = self.Theme["active text"]
 
 		-- title gradient: applies on any theme, including custom ones
-		local TS = self.ThemeSettings
 		local titleGradOn = TS.TitleGradient == true
 		local gradA, gradB = TS.TitleGradColorA, TS.TitleGradColorB
 		local gradStyle = TS.TitleGradStyle
@@ -16204,20 +16289,23 @@ function Library:StartLoop()
 		if stepTitles then
 			titleAccum = 0
 		end
-		for i = stepTitles and #self.AnimatedTitles or 0, 1, -1 do
-			local entry = self.AnimatedTitles[i]
+		local titles = self.AnimatedTitles
+		for i = stepTitles and #titles or 0, 1, -1 do
+			local entry = titles[i]
 			local alive = entry.Box and entry.Box.Parent
 			if entry.Shell and (not entry.Shell.Frame or not entry.Shell.Frame.Parent) then
 				alive = false
 			end
 			if not alive then
-				table.remove(self.AnimatedTitles, i)
+				table.remove(titles, i)
 			else
 				local vis = entry.IsVisible and entry.IsVisible() or (entry.Shell and entry.Shell.Frame and entry.Shell.Frame.Visible)
 				if vis and (wavy or titleGradOn or not entry._IdleSynced) then
 					entry._IdleSynced = (not wavy and not titleGradOn)
-					local count = #entry.Chars
-					for _, item in ipairs(entry.Chars) do
+					local chars = entry.Chars
+					local count = #chars
+					for ci = 1, count do
+						local item = chars[ci]
 						local color = act
 						local yOff = 0
 						if wavy then
@@ -16253,8 +16341,8 @@ function Library:StartLoop()
 			end
 		end
 
-		if self.ThemeSettings.AccentShine then
-			local rate = math.max(1, self.ThemeSettings.ShineRate or 4)
+		if TS.AccentShine then
+			local rate = math.max(1, TS.ShineRate or 4)
 			local period = 60 / rate
 			if not shineActive and (t - lastSweep) >= period then
 				shineActive = true
@@ -16265,10 +16353,11 @@ function Library:StartLoop()
 			if shineActive or not shineWasParked then
 				table.clear(visibleLines)
 				local minX, maxX = math.huge, -math.huge
-				for i = #self.AccentLines, 1, -1 do
-					local line = self.AccentLines[i]
+				local aLines = self.AccentLines
+				for i = #aLines, 1, -1 do
+					local line = aLines[i]
 					if not line or not line.Bar or not line.Bar.Parent or not line.Gradient or not line.Gradient.Parent then
-						table.remove(self.AccentLines, i)
+						table.remove(aLines, i)
 					elseif IsLineVisible(line.Bar) then
 						local x0 = line.Bar.AbsolutePosition.X
 						local w = line.Bar.AbsoluteSize.X
@@ -16279,10 +16368,10 @@ function Library:StartLoop()
 							if x0 + w > maxX then
 								maxX = x0 + w
 							end
-							table.insert(visibleLines, line)
+							visibleLines[#visibleLines + 1] = line
 						end
 					elseif line.Gradient.Offset.X > -1.45 then
-						line.Gradient.Offset = Vector2.new(-1.5, 0)
+						line.Gradient.Offset = VEC2_PARK
 					end
 				end
 
@@ -16294,7 +16383,7 @@ function Library:StartLoop()
 							beamX = startEdge
 						end
 						local stepDt = math.min(dt, 0.05)
-						beamX += stepDt * (self.ThemeSettings.ShineSpeed or 0.9) * 680
+						beamX += stepDt * (TS.ShineSpeed or 0.9) * 680
 						if beamX >= endEdge then
 							shineActive = false
 							beamX = startEdge
@@ -16302,14 +16391,15 @@ function Library:StartLoop()
 					else
 						beamX = startEdge
 					end
-					for _, line in ipairs(visibleLines) do
+					for li = 1, #visibleLines do
+						local line = visibleLines[li]
 						local x0 = line.Bar.AbsolutePosition.X
 						local w = math.max(1, line.Bar.AbsoluteSize.X)
 						if shineActive then
 							local offsetX = (beamX - x0) / w - 0.5
 							line.Gradient.Offset = Vector2.new(math.clamp(offsetX, -1.6, 1.6), 0)
 						else
-							line.Gradient.Offset = Vector2.new(-1.5, 0)
+							line.Gradient.Offset = VEC2_PARK
 						end
 					end
 					shineWasParked = not shineActive
@@ -16324,33 +16414,33 @@ function Library:StartLoop()
 			beamX = nil
 			if not shineWasParked then
 				shineWasParked = true
-				for i = #self.AccentLines, 1, -1 do
-					local line = self.AccentLines[i]
+				local aLines = self.AccentLines
+				for i = #aLines, 1, -1 do
+					local line = aLines[i]
 					if not line or not line.Bar or not line.Bar.Parent or not line.Gradient or not line.Gradient.Parent then
-						table.remove(self.AccentLines, i)
+						table.remove(aLines, i)
 					else
-						line.Gradient.Offset = Vector2.new(-1.5, 0)
+						line.Gradient.Offset = VEC2_PARK
 					end
 				end
 			end
 		end
 
-		if self.ThemeSettings.RainbowAccent then
-			rainbowHue = (rainbowHue + dt * (self.ThemeSettings.RainbowSpeed or 0.2)) % 1
+		if TS.RainbowAccent then
+			rainbowHue = (rainbowHue + dt * (TS.RainbowSpeed or 0.2)) % 1
 			self:SetColor("accent", Color3.fromHSV(rainbowHue, 0.72, 0.95))
 		end
 
-		local mainAlpha = self.MainWindow and self.MainWindow._BgAlpha or 0
 		if self.BackdropDimFrame then
-			if self.ThemeSettings.BackdropDim and mainAlpha > 0.01 then
+			if TS.BackdropDim and mainAlpha > 0.01 then
 				self.BackdropDimFrame.Visible = true
-				self.BackdropDimFrame.BackgroundTransparency = 1 - (self.ThemeSettings.DimOpacity * mainAlpha)
+				self.BackdropDimFrame.BackgroundTransparency = 1 - (TS.DimOpacity * mainAlpha)
 			elseif self.BackdropDimFrame.Visible then
 				self.BackdropDimFrame.Visible = false
 			end
 		end
 
-		if self.ThemeSettings.MenuBlur and mainAlpha > 0.01 then
+		if TS.MenuBlur and mainAlpha > 0.01 then
 			if not self._BlurEffect or not self._BlurEffect.Parent then
 				self._BlurEffect = self:Create("BlurEffect", {
 					Name = "ColumbaBlur",
@@ -16358,7 +16448,7 @@ function Library:StartLoop()
 				}, Lighting)
 			end
 			self._BlurEffect.Enabled = true
-			self._BlurEffect.Size = self.ThemeSettings.BlurSize * mainAlpha
+			self._BlurEffect.Size = TS.BlurSize * mainAlpha
 		elseif self._BlurEffect and self._BlurEffect.Enabled then
 			self._BlurEffect.Size = 0
 			self._BlurEffect.Enabled = false
@@ -16366,53 +16456,57 @@ function Library:StartLoop()
 
 		if self.TooltipFrame and self._TooltipParts then
 			local owner = self._TooltipOwner
-			if owner then
-				if not owner.Parent or not IsLineVisible(owner) or #self.ActiveDropdowns > 0 or self._BindingKey or self.ThemeSettings.Tooltips == false then
-					self._TooltipOwner = nil
-					owner = nil
-				else
-					local mCheck = self:GetMouseLocation()
-					local op = self:GetScreenPos(owner)
-					local sc = (self.ScaleObj and self.ScaleObj.Scale) or 1
-					local osz = owner.AbsoluteSize / sc
-					if mCheck.X < op.X - 2 or mCheck.X > op.X + osz.X + 2 or mCheck.Y < op.Y - 2 or mCheck.Y > op.Y + osz.Y + 2 then
+			if owner or (self._TooltipAlpha or 0) > 0.01 then
+				if owner then
+					if not owner.Parent or not IsLineVisible(owner) or #self.ActiveDropdowns > 0 or self._BindingKey or TS.Tooltips == false then
 						self._TooltipOwner = nil
 						owner = nil
+					else
+						local mCheck = self:GetMouseLocation()
+						local op = self:GetScreenPos(owner)
+						local sc = (self.ScaleObj and self.ScaleObj.Scale) or 1
+						local osz = owner.AbsoluteSize / sc
+						if mCheck.X < op.X - 2 or mCheck.X > op.X + osz.X + 2 or mCheck.Y < op.Y - 2 or mCheck.Y > op.Y + osz.Y + 2 then
+							self._TooltipOwner = nil
+							owner = nil
+						end
 					end
 				end
-			end
-			local wantShow = (owner ~= nil) and (os.clock() - (self._TooltipEnterTime or 0) >= 0.07)
-			local rate = wantShow and (dt / 0.10) or -(dt / 0.08)
-			self._TooltipAlpha = math.clamp((self._TooltipAlpha or 0) + rate, 0, 1)
-			local a = self._TooltipAlpha
-			local parts = self._TooltipParts
-			if a <= 0.01 then
-				if self.TooltipFrame.Visible then
-					self.TooltipFrame.Visible = false
+				local wantShow = (owner ~= nil) and (t - (self._TooltipEnterTime or 0) >= 0.07)
+				local rate = wantShow and (dt / 0.10) or -(dt / 0.08)
+				self._TooltipAlpha = math.clamp((self._TooltipAlpha or 0) + rate, 0, 1)
+				local a = self._TooltipAlpha
+				local parts = self._TooltipParts
+				if a <= 0.01 then
+					if self.TooltipFrame.Visible then
+						self.TooltipFrame.Visible = false
+					end
+				else
+					if not self.TooltipFrame.Visible then
+						self.TooltipFrame.Visible = true
+					end
+					local mPos = self:GetMouseLocation()
+					local vp = self:GetViewportSize()
+					local sz = self._TooltipSize or Vector2.new(90, 16)
+					local px = mPos.X + 12
+					local py = mPos.Y + 14
+					if px + sz.X > vp.X - 6 then
+						px = math.max(6, mPos.X - sz.X - 8)
+					end
+					if py + sz.Y > vp.Y - 6 then
+						py = math.max(6, mPos.Y - sz.Y - 8)
+					end
+					self.TooltipFrame.Position = UDim2.fromOffset(math.floor(px), math.floor(py))
+					parts.Outer.BackgroundTransparency = 1 - a
+					parts.Inner.BackgroundTransparency = 1 - a
+					parts.Fill.BackgroundTransparency = 1 - a
+					parts.TopLine.BackgroundTransparency = 1 - a
+					parts.Label.TextTransparency = 1 - a
+					local glowBase = TS.GlowEnabled and math.clamp(1 - (TS.GlowAmount * 0.55), 0.72, 0.94) or 1
+					parts.Glow.ImageTransparency = 1 - (1 - glowBase) * a
 				end
-			else
-				if not self.TooltipFrame.Visible then
-					self.TooltipFrame.Visible = true
-				end
-				local mPos = self:GetMouseLocation()
-				local vp = self:GetViewportSize()
-				local sz = self._TooltipSize or Vector2.new(90, 16)
-				local px = mPos.X + 12
-				local py = mPos.Y + 14
-				if px + sz.X > vp.X - 6 then
-					px = math.max(6, mPos.X - sz.X - 8)
-				end
-				if py + sz.Y > vp.Y - 6 then
-					py = math.max(6, mPos.Y - sz.Y - 8)
-				end
-				self.TooltipFrame.Position = UDim2.fromOffset(math.floor(px), math.floor(py))
-				parts.Outer.BackgroundTransparency = 1 - a
-				parts.Inner.BackgroundTransparency = 1 - a
-				parts.Fill.BackgroundTransparency = 1 - a
-				parts.TopLine.BackgroundTransparency = 1 - a
-				parts.Label.TextTransparency = 1 - a
-				local glowBase = self.ThemeSettings.GlowEnabled and math.clamp(1 - (self.ThemeSettings.GlowAmount * 0.55), 0.72, 0.94) or 1
-				parts.Glow.ImageTransparency = 1 - (1 - glowBase) * a
+			elseif self.TooltipFrame.Visible then
+				self.TooltipFrame.Visible = false
 			end
 		end
 
@@ -16426,17 +16520,19 @@ function Library:StartLoop()
 					espWin._BoxFillGrad.Rotation = ((espWin._BoxFillGrad.Rotation + (st.BoxFillSpinSpeed or 150) * 0.033 * 0.26) % 360)
 				end
 				if st.TextGradient and st.TextGradRot and espWin._TextGrads then
-					local c1 = st.TextGradColor1 or Color3.fromRGB(255, 255, 255)
-					local c2 = st.TextGradColor2 or Color3.fromHex("8b93a4")
-					local c3 = st.TextGradColor3 or Color3.fromRGB(255, 255, 255)
+					local c1 = st.TextGradColor1 or COL_WHITE
+					local c2 = st.TextGradColor2 or COL_PREVIEW_C2
+					local c3 = st.TextGradColor3 or COL_WHITE
 					local phase = (espPhaseTime * (st.TextGradRotSpeed or 1) * 0.35) % 1
 					for k = 1, 4 do
 						local u = PreviewStopU[k]
-						local t = (u + phase) % 1
-						PreviewTextStops[k] = ColorSequenceKeypoint.new(u, BlendPreview3(c1, c2, c3, t))
+						local tk = (u + phase) % 1
+						PreviewTextStops[k] = ColorSequenceKeypoint.new(u, BlendPreview3(c1, c2, c3, tk))
 					end
 					local seq = ColorSequence.new(PreviewTextStops)
-					for _, item in ipairs(espWin._TextGrads) do
+					local tGrads = espWin._TextGrads
+					for gi = 1, #tGrads do
+						local item = tGrads[gi]
 						if item.Label.Visible then
 							item.Grad.Color = seq
 						end
@@ -16479,8 +16575,8 @@ function Library:StartLoop()
 							espWin._LastTxtOff = hOff + thick
 							espWin._HpTextLbl.Position = UDim2.new(0, st.HealthBar and -(hOff + thick + 5) or -4, 1 - pctQ, 0)
 						end
-						if espWin._HpTextLbl.TextColor3 ~= (st.HealthTextColor or Color3.new(1, 1, 1)) then
-							espWin._HpTextLbl.TextColor3 = st.HealthTextColor or Color3.new(1, 1, 1)
+						if espWin._HpTextLbl.TextColor3 ~= (st.HealthTextColor or COL_WHITE) then
+							espWin._HpTextLbl.TextColor3 = st.HealthTextColor or COL_WHITE
 						end
 						local hpInt = math.floor(pctQ * 100 + 0.5)
 						if espWin._LastHpInt ~= hpInt then
@@ -16492,8 +16588,9 @@ function Library:StartLoop()
 			end
 		end
 
-		for _, notif in ipairs(self.Notifications) do
-			if notif.Active and notif._SpinCam and notif._SpinCam.Parent then
+		for ni = 1, #notifs do
+			local notif = notifs[ni]
+			if notif and notif.Active and notif._SpinCam and notif._SpinCam.Parent then
 				notif._SpinYaw = (notif._SpinYaw or 0.65) + dt * 1.55
 				local pitch = notif._SpinPitch or 0.24
 				local cosP = math.cos(pitch)
@@ -16503,11 +16600,11 @@ function Library:StartLoop()
 		end
 
 		if self.CustomCursorFrame then
-			if (self.ThemeSettings.CustomCursor or self.ShowCustomCursor) and self.MainWindow and self.MainWindow.IsOpen then
+			if (TS.CustomCursor or self.ShowCustomCursor) and mainWin and mainWin.IsOpen then
 				local mPos = self:GetMouseLocation()
 				self.CustomCursorFrame.Visible = true
 				self.CustomCursorFrame.Position = UDim2.fromOffset(mPos.X, mPos.Y)
-			else
+			elseif self.CustomCursorFrame.Visible then
 				self.CustomCursorFrame.Visible = false
 			end
 		end
