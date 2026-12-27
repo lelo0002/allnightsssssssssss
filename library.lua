@@ -1,4 +1,4 @@
---65
+--66
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
@@ -3848,9 +3848,17 @@ function Library:AttachSectionMethods(section, shell)
 						toggleObj:Set(true)
 					end
 				elseif self.Mode == "hold" then
-					self.State = heldState
-					if self.SyncToggle and toggleObj then
-						toggleObj:Set(heldState)
+					if self.Value ~= nil then
+						self.State = heldState
+						if self.SyncToggle and toggleObj then
+							toggleObj:Set(heldState)
+						end
+					else
+						if self.SyncToggle and toggleObj then
+							self.State = not not toggleObj.Value
+						else
+							self.State = false
+						end
 					end
 				else
 					if self.SyncToggle and toggleObj then
@@ -10480,6 +10488,8 @@ function Library:_PreparePreviewClone(sourceModel)
 	local fallbackMin, fallbackMax
 	local visCount = 0
 	local parts = {}
+	local anchorPart = clone:FindFirstChild("HumanoidRootPart") or clone.PrimaryPart or clone:FindFirstChild("Torso") or clone:FindFirstChild("UpperTorso")
+	local anchorPos = (anchorPart and anchorPart:IsA("BasePart")) and anchorPart.Position or nil
 	for _, desc in ipairs(clone:GetDescendants()) do
 		if desc:IsA("BasePart") then
 			desc.Anchored = true
@@ -10491,7 +10501,9 @@ function Library:_PreparePreviewClone(sourceModel)
 			parts[#parts + 1] = desc
 			local ln = string.lower(desc.Name)
 			local isUtil = (desc.Name == "HumanoidRootPart") or (string.find(ln, "hitbox", 1, true) ~= nil) or (string.find(ln, "collider", 1, true) ~= nil) or (string.find(ln, "kickbox", 1, true) ~= nil)
-			if not isUtil then
+			local pSz = desc.Size
+			local isOutlier = (pSz.X > 18 or pSz.Y > 18 or pSz.Z > 18) or (anchorPos ~= nil and (desc.Position - anchorPos).Magnitude > 14)
+			if not isUtil and not isOutlier then
 				local cf = desc.CFrame
 				local px, py, pz, r00, r01, r02, r10, r11, r12, r20, r21, r22 = cf:GetComponents()
 				local sz = desc.Size * 0.5
@@ -13343,12 +13355,15 @@ function Library:DeserializeFlags(jsonStr)
 		return false
 	end
 	if type(data.objects) == "table" then
+		local pendingKeybinds = {}
 		for _, entry in ipairs(data.objects) do
 			if type(entry) == "table" and type(entry.idx) == "string" then
 				local obj = self.FlagObjects[entry.idx]
 				if obj and not self.IgnoreFlags[entry.idx] then
 					local t = entry.type
-					if t == "ColorPicker" then
+					if t == "KeyPicker" or t == "Keybind" then
+						pendingKeybinds[#pendingKeybinds + 1] = { obj = obj, entry = entry }
+					elseif t == "ColorPicker" then
 						local hex = entry.color or entry.value or entry.Hex
 						if type(hex) == "string" then
 							local cOk, col = pcall(Color3.fromHex, hex:gsub("#", ""))
@@ -13357,8 +13372,6 @@ function Library:DeserializeFlags(jsonStr)
 								obj:Set(col, trans)
 							end
 						end
-					elseif t == "KeyPicker" or t == "Keybind" then
-						obj:Set(entry.key or "None", entry.mode or "Toggle")
 					elseif t == "Input" then
 						obj:Set(entry.text ~= nil and entry.text or (entry.value or ""))
 					elseif t == "Dropdown" then
@@ -13371,24 +13384,33 @@ function Library:DeserializeFlags(jsonStr)
 				end
 			end
 		end
+		for _, kb in ipairs(pendingKeybinds) do
+			local entry = kb.entry
+			kb.obj:Set(entry.key or "None", entry.mode or "Toggle")
+		end
 		self:RefreshAllDependencies()
 		return true
 	end
+	local pendingLegacyKeys = {}
 	for flag, entry in pairs(data) do
 		local obj = self.FlagObjects[flag]
 		if obj and type(entry) == "table" and not self.IgnoreFlags[flag] then
-			if entry.Type == "ColorPicker" and (entry.Hex or entry.color) then
+			if entry.Type == "Keybind" or entry.Type == "KeyPicker" then
+				pendingLegacyKeys[#pendingLegacyKeys + 1] = { obj = obj, entry = entry }
+			elseif entry.Type == "ColorPicker" and (entry.Hex or entry.color) then
 				local hex = entry.Hex or entry.color
 				local cOk, col = pcall(Color3.fromHex, tostring(hex):gsub("#", ""))
 				if cOk and col then
 					obj:Set(col, entry.Alpha or entry.transparency or 0)
 				end
-			elseif entry.Type == "Keybind" or entry.Type == "KeyPicker" then
-				obj:Set(entry.Key or entry.key or "None", entry.Mode or entry.mode)
 			elseif entry.Value ~= nil then
 				obj:Set(entry.Value)
 			end
 		end
+	end
+	for _, kb in ipairs(pendingLegacyKeys) do
+		local entry = kb.entry
+		kb.obj:Set(entry.Key or entry.key or "None", entry.Mode or entry.mode)
 	end
 	self:RefreshAllDependencies()
 	return true
@@ -15715,19 +15737,22 @@ function Library:UpdateRagebotHud(data)
 
 	local wantModel = data.Model
 	local equipSig = tostring(data.EquipSig or data.Weapon or "")
+	local nowClone = os.clock()
 	if typeof(wantModel) ~= "Instance" or not wantModel.Parent then
 		if p._HasModel or p._ModelRef ~= nil then
 			p._HasModel = false
 			p._ModelRef = nil
 			p._EquipSig = nil
+			p._LastModelCloneAt = 0
 			for _, ch in ipairs(p.WorldModel:GetChildren()) do
 				ch:Destroy()
 			end
 			p.EmptyLabel.Visible = true
 		end
-	elseif p._ModelRef ~= wantModel or p._EquipSig ~= equipSig then
+	elseif p._ModelRef ~= wantModel or (p._EquipSig ~= equipSig and (nowClone - (p._LastModelCloneAt or 0)) >= 0.45) then
 		p._ModelRef = wantModel
 		p._EquipSig = equipSig
+		p._LastModelCloneAt = nowClone
 		if p.WorldModel and p.Camera then
 			local clone, dist = self:MountPreviewModel(p.WorldModel, p.Camera, wantModel)
 			if clone then
