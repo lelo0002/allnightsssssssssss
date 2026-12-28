@@ -1,4 +1,4 @@
---68
+--69
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
@@ -8,6 +8,7 @@ local TextService = game:GetService("TextService")
 local CoreGui = game:GetService("CoreGui")
 local GuiService = game:GetService("GuiService")
 local Lighting = game:GetService("Lighting")
+local ContentProvider = game:GetService("ContentProvider")
 
 local LocalPlayer = Players.LocalPlayer
 if not LPH_OBFUSCATED then
@@ -1692,6 +1693,63 @@ function Library:ReadThemeExtras(name, decoded)
 	end
 end
 
+function Library:RefreshSantaHatVisual(hatImg, shell)
+	if not hatImg or not hatImg.Parent then
+		return
+	end
+	if self.ThemeSettings.SantaHat ~= true or hatImg.Image == "" then
+		hatImg.Visible = false
+		return
+	end
+	hatImg.Visible = true
+	if hatImg.IsLoaded then
+		if shell and shell.IsOpen and not shell._Animating and (shell._BgAlpha or 0) >= 0.99 then
+			if hatImg.ImageTransparency > 0.01 then
+				hatImg.ImageTransparency = 0
+				local rec = shell._FadeMap and shell._FadeMap[hatImg]
+				if rec and rec._AL then
+					rec._AL[1] = 0
+				end
+			end
+			if not hatImg:GetAttribute("_HatComposited") then
+				hatImg:SetAttribute("_HatComposited", true)
+				hatImg.Visible = false
+				hatImg.Visible = true
+			end
+		end
+		return
+	end
+	if hatImg:GetAttribute("_HatLoadWait") then
+		return
+	end
+	hatImg:SetAttribute("_HatLoadWait", true)
+	task.spawn(function()
+		pcall(ContentProvider.PreloadAsync, ContentProvider, { hatImg })
+		local deadline = os.clock() + 3
+		while hatImg.Parent and not self.Unloaded and not hatImg.IsLoaded and os.clock() < deadline do
+			task.wait(0.05)
+		end
+		if hatImg.Parent then
+			hatImg:SetAttribute("_HatLoadWait", nil)
+		end
+		if not hatImg.Parent or self.Unloaded or self.ThemeSettings.SantaHat ~= true or hatImg.Image == "" then
+			return
+		end
+		if hatImg.IsLoaded then
+			hatImg:SetAttribute("_HatComposited", true)
+			hatImg.Visible = false
+			hatImg.Visible = true
+			if shell and shell.IsOpen and not shell._Animating and (shell._BgAlpha or 0) >= 0.99 then
+				hatImg.ImageTransparency = 0
+				local rec = shell._FadeMap and shell._FadeMap[hatImg]
+				if rec and rec._AL then
+					rec._AL[1] = 0
+				end
+			end
+		end
+	end)
+end
+
 function Library:SyncHolidayDecor()
 	local s = self.ThemeSettings
 	local snowOn = s.SnowEffect == true
@@ -1705,10 +1763,25 @@ function Library:SyncHolidayDecor()
 			w._FrostRim.Visible = snowOn
 		end
 		if w._SantaHat then
-			if hatAsset and w._SantaHat.Image == "" then
+			if hatAsset and w._SantaHat.Image ~= hatAsset then
 				w._SantaHat.Image = hatAsset
+				w._SantaHat:SetAttribute("_HatComposited", nil)
 			end
-			w._SantaHat.Visible = hatOn and (w._SantaHat.Image ~= "")
+			local hasImg = hatOn and (w._SantaHat.Image ~= "")
+			if w._SantaHat.Visible ~= hasImg then
+				w._SantaHat.Visible = hasImg
+				w._FadeDirty = true
+			end
+			if hasImg then
+				if w.IsOpen and not w._Animating and (w._BgAlpha or 0) >= 0.99 then
+					w._SantaHat.ImageTransparency = 0
+					local rec = w._FadeMap and w._FadeMap[w._SantaHat]
+					if rec and rec._AL then
+						rec._AL[1] = 0
+					end
+				end
+				self:RefreshSantaHatVisual(w._SantaHat, w)
+			end
 		end
 		if w._HatTitleX and w.TitleLabel then
 			local targetX = (hatOn and w._SantaHat and w._SantaHat.Image ~= "") and w._HatTitleX or (w._DefaultTitleX or 8)
@@ -1717,10 +1790,15 @@ function Library:SyncHolidayDecor()
 		end
 	end
 	if self._DeckSantaHat then
-		if hatAsset and self._DeckSantaHat.Image == "" then
+		if hatAsset and self._DeckSantaHat.Image ~= hatAsset then
 			self._DeckSantaHat.Image = hatAsset
+			self._DeckSantaHat:SetAttribute("_HatComposited", nil)
 		end
-		self._DeckSantaHat.Visible = hatOn and (self._DeckSantaHat.Image ~= "")
+		local hasImg = hatOn and (self._DeckSantaHat.Image ~= "")
+		self._DeckSantaHat.Visible = hasImg
+		if hasImg then
+			self:RefreshSantaHatVisual(self._DeckSantaHat, nil)
+		end
 	end
 end
 
@@ -1867,6 +1945,9 @@ end
 function Library:InitRoot()
 	if self.ScreenGui and self.ScreenGui.Parent then
 		return self.ScreenGui
+	end
+	if self.ThemeSettings.SantaHat == true then
+		self:ResolveSantaHatAsset()
 	end
 	local gui = self:Create("ScreenGui", {
 		Name = "ColumbaUI",
@@ -2391,6 +2472,32 @@ local StepWindowAnimation = LPH_NO_VIRTUALIZE(function(self, dt)
 
 	if finished then
 		self._Animating = false
+		if self.IsOpen and self._SantaHat and Library.ThemeSettings.SantaHat == true then
+			local hat = self._SantaHat
+			if hat.Image == "" then
+				local hatAsset = Library:ResolveSantaHatAsset()
+				if hatAsset then
+					hat.Image = hatAsset
+				end
+			end
+			if hat.Image ~= "" then
+				hat.Visible = true
+				hat.ImageTransparency = 0
+				local rec = self._FadeMap and self._FadeMap[hat]
+				if rec and rec._AL then
+					rec._AL[1] = 0
+				end
+				if hat.IsLoaded then
+					if not hat:GetAttribute("_HatComposited") then
+						hat:SetAttribute("_HatComposited", true)
+						hat.Visible = false
+						hat.Visible = true
+					end
+				else
+					Library:RefreshSantaHatVisual(hat, self)
+				end
+			end
+		end
 		if not self.IsOpen then
 			self.Frame.Visible = false
 			if self.OnHidden then
@@ -2753,7 +2860,7 @@ function Library:CreateWindowShell(opts)
 		}, fill)
 		snowLayer:SetAttribute("NoAutoFade", true)
 		local flakes = {}
-		local flakeCount = (opts.Name == "MainWindow") and 42 or 18
+		local flakeCount = (opts.Name == "MainWindow") and 30 or 12
 		local rng = Random.new(opts.Name == "MainWindow" and 1225 or (opts.Name == "ThemeManagerWindow" and 1226 or 1227))
 		for fi = 1, flakeCount do
 			local tier = (fi <= math.floor(flakeCount * 0.38)) and 1 or ((fi <= math.floor(flakeCount * 0.80)) and 2 or 3)
@@ -2859,6 +2966,8 @@ function Library:CreateWindowShell(opts)
 		shell._HatTitleX = 28
 		if not hatAsset and titleLabel then
 			titleLabel.Position = UDim2.fromOffset(8, titleLabel.Position.Y.Offset)
+		elseif self.ThemeSettings.SantaHat == true then
+			self:RefreshSantaHatVisual(hatImg, shell)
 		end
 	end
 
@@ -3057,6 +3166,18 @@ function Library:CreateWindowShell(opts)
 		self.IsOpen = state
 		if state then
 			self.Frame.Visible = true
+			if self._SantaHat and Library.ThemeSettings.SantaHat == true then
+				if self._SantaHat.Image == "" then
+					local hatAsset = Library:ResolveSantaHatAsset()
+					if hatAsset then
+						self._SantaHat.Image = hatAsset
+					end
+				end
+				if self._SantaHat.Image ~= "" then
+					self._SantaHat.Visible = true
+					Library:RefreshSantaHatVisual(self._SantaHat, self)
+				end
+			end
 		else
 			Library:CloseAllPopups()
 		end
@@ -11372,6 +11493,9 @@ function Library:CreateDeck()
 		ZIndex = 12,
 	}, inner)
 	self._DeckSantaHat = deckHat
+	if self.ThemeSettings.SantaHat == true and deckHatAsset then
+		self:RefreshSantaHatVisual(deckHat, nil)
+	end
 
 	self:CreateLogoGlyph(fill, {
 		Name = "LogoSlot",
@@ -12649,6 +12773,12 @@ function Library:ResolveSantaHatAsset()
 	local ok, asset = pcall(getAsset, path)
 	if ok and type(asset) == "string" and asset ~= "" then
 		self._SantaHatAsset = asset
+		if not self._SantaHatPreloaded then
+			self._SantaHatPreloaded = true
+			task.spawn(function()
+				pcall(ContentProvider.PreloadAsync, ContentProvider, { asset })
+			end)
+		end
 		return asset
 	end
 	return nil
@@ -17008,6 +17138,7 @@ function Library:StartLoop()
 	local visibleLines = {}
 
 	local titleAccum = 1
+	local snowAccum = 1
 	local shineWasParked = false
 	local wasIdleParked = false
 	self:AddConnection(RunService.RenderStepped, LPH_NO_VIRTUALIZE(function(dt)
@@ -17387,45 +17518,60 @@ function Library:StartLoop()
 		end
 
 		if TS.SnowEffect == true then
-			local snowStepDt = math.min(dt, 0.05)
-			for wi = 1, #wins do
-				local w = wins[wi]
-				local flakes = w and w._SnowFlakes
-				local layer = w and w._SnowLayer
-				local a = w and (w._BgAlpha or 0) or 0
-				local winShown = w and w.Frame and w.Frame.Visible and a > 0.01
-				if w and w._FrostRim then
-					w._FrostRim.Visible = winShown
-					if winShown then
-						w._FrostRim.BackgroundTransparency = 1 - (0.65 * a)
+			snowAccum += dt
+			if snowAccum >= 1 / 60 then
+				local snowStepDt = math.min(snowAccum, 0.05)
+				snowAccum = 0
+				for wi = 1, #wins do
+					local w = wins[wi]
+					local flakes = w and w._SnowFlakes
+					local layer = w and w._SnowLayer
+					local a = w and (w._BgAlpha or 0) or 0
+					local winShown = w and w.Frame and w.Frame.Visible and a > 0.01
+					if w and w._FrostRim then
+						if w._FrostRim.Visible ~= winShown then
+							w._FrostRim.Visible = winShown
+						end
+						if winShown then
+							local rimA = math.floor(0.65 * a * 200 + 0.5) / 200
+							if w._LastRimAlpha ~= rimA then
+								w._LastRimAlpha = rimA
+								w._FrostRim.BackgroundTransparency = 1 - rimA
+							end
+						elseif w._LastRimAlpha ~= nil then
+							w._LastRimAlpha = nil
+						end
 					end
-				end
-				if layer and flakes then
-					if not winShown then
-						if layer.Visible then
-							layer.Visible = false
-						end
-					else
-						if not layer.Visible then
-							layer.Visible = true
-						end
-						for fi = 1, #flakes do
-							local f = flakes[fi]
-							f.Y += f.SpeedY * snowStepDt
-							f.X += f.WindX * snowStepDt
-							if f.X > 1.04 then
-								f.X = -0.04
+					if layer and flakes then
+						if not winShown then
+							if layer.Visible then
+								layer.Visible = false
 							end
-							if f.Y > 1.04 then
-								f.Y = -0.04
-								f.X = (f.X * 0.43 + 0.17 + (fi * 0.067) + math.sin(wavePhaseTime + fi) * 0.28) % 0.98 + 0.01
+						else
+							if not layer.Visible then
+								layer.Visible = true
 							end
-							local px = math.clamp(f.X + math.sin(wavePhaseTime * f.SwayFreq + f.Phase) * f.SwayAmp, -0.02, 1.02)
-							f.Obj.Position = UDim2.fromScale(px, f.Y)
-							local eff = f.BaseAlpha * a
-							f.Obj.BackgroundTransparency = 1 - eff
-							if f.Halo then
-								f.Halo.BackgroundTransparency = 1 - (eff * 0.28)
+							for fi = 1, #flakes do
+								local f = flakes[fi]
+								f.Y += f.SpeedY * snowStepDt
+								f.X += f.WindX * snowStepDt
+								if f.X > 1.04 then
+									f.X = -0.04
+								end
+								if f.Y > 1.04 then
+									f.Y = -0.04
+									f.X = (f.X * 0.43 + 0.17 + (fi * 0.067) + math.sin(wavePhaseTime + fi) * 0.28) % 0.98 + 0.01
+								end
+								local px = math.clamp(f.X + math.sin(wavePhaseTime * f.SwayFreq + f.Phase) * f.SwayAmp, -0.02, 1.02)
+								f.Obj.Position = UDim2.fromScale(px, f.Y)
+								local eff = math.floor(f.BaseAlpha * a * 200 + 0.5) / 200
+								if f._LastAlpha ~= eff then
+									f._LastAlpha = eff
+									f.Obj.BackgroundTransparency = 1 - eff
+									if f.Halo then
+										f.Halo.BackgroundTransparency = 1 - (eff * 0.28)
+									end
+								end
 							end
 						end
 					end
