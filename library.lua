@@ -1,4 +1,4 @@
---66
+--67
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
@@ -84,14 +84,14 @@ local Library = {
 	GlowAmount = 0.25,
 	NotifySide = "bottom",
 	WatermarkText = "",
-	AccentColor = Color3.fromHex("8b93a4"),
-	AccentColorDark = Color3.fromHex("5a606b"),
-	FontColor = Color3.fromHex("F2F2F2"),
-	MainColor = Color3.fromHex("202020"),
-	OutlineColor = Color3.fromHex("2B2B2B"),
-	BackgroundColor = Color3.fromHex("101010"),
-	DisabledAccentColor = Color3.fromHex("5E5E5E"),
-	DisabledOutlineColor = Color3.fromHex("2B2B2B"),
+	AccentColor = Color3.fromHex("E64553"),
+	AccentColorDark = Color3.fromHex("9A2633"),
+	FontColor = Color3.fromHex("F6F9FC"),
+	MainColor = Color3.fromHex("1E1619"),
+	OutlineColor = Color3.fromHex("36262C"),
+	BackgroundColor = Color3.fromHex("0E0C0E"),
+	DisabledAccentColor = Color3.fromHex("5A4248"),
+	DisabledOutlineColor = Color3.fromHex("36262C"),
 	Font = Enum.Font.Code,
 }
 
@@ -122,6 +122,24 @@ Library.ColorKeys = {
 }
 
 Library.Presets = {
+	["christmas"] = {
+		["accent"] = Color3.fromHex("E64553"),
+		["active text"] = Color3.fromHex("F6F9FC"),
+		["body text"] = Color3.fromHex("9AA6B2"),
+		["hover text"] = Color3.fromHex("DCE6F0"),
+		["separator"] = Color3.fromHex("5A4248"),
+		["outer border"] = Color3.fromHex("05070A"),
+		["inner border"] = Color3.fromHex("36262C"),
+		["container top"] = Color3.fromHex("1E1619"),
+		["container bottom"] = Color3.fromHex("131013"),
+		["child top"] = Color3.fromHex("171316"),
+		["child bottom"] = Color3.fromHex("0E0C0E"),
+		["tab top"] = Color3.fromHex("1A1417"),
+		["tab bottom"] = Color3.fromHex("0F0C0E"),
+		["active tab top"] = Color3.fromHex("2E1E24"),
+		["active tab bottom"] = Color3.fromHex("181216"),
+		["shine"] = Color3.fromHex("FFF5F6"),
+	},
 	["columba (default)"] = {
 		["accent"] = Color3.fromHex("8b93a4"),
 		["active text"] = Color3.fromHex("F2F2F2"),
@@ -269,6 +287,7 @@ Library.Presets = {
 }
 
 Library.PresetOrder = {
+	"christmas",
 	"columba (default)",
 	"alpine",
 	"dracula",
@@ -350,12 +369,12 @@ do
 end
 
 Library.Theme = {}
-for k, v in pairs(Library.Presets["columba (default)"]) do
+for k, v in pairs(Library.Presets["christmas"]) do
 	Library.Theme[k] = v
 end
 
 Library.ThemeSettings = {
-	CurrentPreset = "columba (default)",
+	CurrentPreset = "christmas",
 	FontMode = "ProggyClean",
 	Font = Enum.Font.RobotoMono,
 	TextSize = 12,
@@ -371,13 +390,15 @@ Library.ThemeSettings = {
 	WavyWatermark = true,
 	WaveSpeed = 3.2,
 	WaveAmplitude = 3.5,
+	SnowEffect = true,
+	SantaHat = true,
 	TitleGradient = true,
 	TitleGradStyle = "flow",
 	TitleGradSpeed = 1,
 	TitleGradSpread = 1,
 	TitleGradStrength = 1,
 	TitleGradColorA = Color3.fromHex("FFFFFF"),
-	TitleGradColorB = Color3.fromHex("8B93A4"),
+	TitleGradColorB = Color3.fromHex("FF4D5E"),
 	RainbowAccent = false,
 	RainbowSpeed = 0.2,
 	MenuBlur = false,
@@ -1593,6 +1614,7 @@ Library.PresetExtras = {}
 local GradientEndOverrides = {
 	["void black"] = "6B7280",
 	["ghost white"] = "9CA3AF",
+	["christmas"] = "FF4D5E",
 }
 
 function Library:GetPresetGradient(presetName)
@@ -1621,6 +1643,12 @@ function Library:ReadThemeExtras(name, decoded)
 	local ex = {}
 	if type(decoded.font) == "string" and decoded.font ~= "" then
 		ex.font = decoded.font
+	end
+	if decoded.snow ~= nil then
+		ex.snow = decoded.snow == true
+	end
+	if decoded.santaHat ~= nil then
+		ex.santaHat = decoded.santaHat == true
 	end
 	if type(decoded.titleGradient) == "table" then
 		ex.titleGradient = {
@@ -1664,6 +1692,20 @@ function Library:ReadThemeExtras(name, decoded)
 	end
 end
 
+function Library:SyncHolidayDecor()
+	local s = self.ThemeSettings
+	local snowOn = s.SnowEffect == true
+	local hatOn = s.SantaHat == true
+	for _, w in ipairs(self.Windows) do
+		if w._SnowLayer then
+			w._SnowLayer.Visible = snowOn
+		end
+		if w._SantaHat then
+			w._SantaHat.Visible = hatOn
+		end
+	end
+end
+
 function Library:SetPreset(presetName)
 	local p = self.Presets[presetName]
 	if not p then
@@ -1675,9 +1717,18 @@ function Library:SetPreset(presetName)
 	end
 	local settings = self.ThemeSettings
 	settings.TitleGradColorA, settings.TitleGradColorB = self:GetPresetGradient(presetName)
+	local isXmas = (presetName == "christmas")
+	settings.SnowEffect = isXmas
+	settings.SantaHat = isXmas
 	local extra = self.PresetExtras and self.PresetExtras[presetName]
 	local appliedBg = false
 	if extra then
+		if extra.snow ~= nil then
+			settings.SnowEffect = extra.snow == true
+		end
+		if extra.santaHat ~= nil then
+			settings.SantaHat = extra.santaHat == true
+		end
 		if extra.font then
 			self:ApplyFontName(extra.font)
 		end
@@ -1742,6 +1793,9 @@ function Library:SetPreset(presetName)
 	end
 	if self.SyncTitleGradientPickers then
 		self.SyncTitleGradientPickers()
+	end
+	if self.SyncHolidayDecor then
+		self:SyncHolidayDecor()
 	end
 	self:RefreshTheme()
 	if appliedBg then
@@ -2660,12 +2714,139 @@ function Library:CreateWindowShell(opts)
 		shell._BaseLogoTextSize = logoTextSize
 	end
 
-		shell.Header = header
+	shell.Header = header
 	shell.TitleLabel = titleLabel
 	shell.RightLabel = rightLabel
 	shell.Content = contentHolder
 	shell.WellFill = wellFill
 	shell._HeaderControls = {}
+
+	if opts.Name == "MainWindow" or opts.Name == "ThemeManagerWindow" then
+		local snowLayer = self:Create("Frame", {
+			Name = "ChristmasSnowLayer",
+			Size = UDim2.fromScale(1, 1),
+			BackgroundTransparency = 1,
+			BorderSizePixel = 0,
+			ClipsDescendants = true,
+			Visible = self.ThemeSettings.SnowEffect == true,
+			ZIndex = (opts.ZIndex or 12) + 1,
+		}, fill)
+		snowLayer:SetAttribute("NoAutoFade", true)
+		local flakes = {}
+		local flakeCount = (opts.Name == "MainWindow") and 28 or 14
+		local rng = Random.new(opts.Name == "MainWindow" and 1225 or 1226)
+		for fi = 1, flakeCount do
+			local sz = rng:NextInteger(2, 4)
+			local startX = rng:NextNumber(0.02, 0.98)
+			local startY = rng:NextNumber(-0.05, 0.98)
+			local baseAlpha = rng:NextNumber(0.32, 0.78)
+			local dot = self:Create("Frame", {
+				Name = "Flake" .. fi,
+				Position = UDim2.fromScale(startX, startY),
+				Size = UDim2.fromOffset(sz, sz),
+				BackgroundColor3 = (fi % 3 == 0) and Color3.fromRGB(220, 238, 255) or Color3.fromRGB(255, 255, 255),
+				BackgroundTransparency = 1,
+				BorderSizePixel = 0,
+				ZIndex = (opts.ZIndex or 12) + 1,
+			}, snowLayer)
+			dot:SetAttribute("NoAutoFade", true)
+			self:Create("UICorner", { CornerRadius = UDim.new(1, 0) }, dot)
+			flakes[fi] = {
+				Obj = dot,
+				X = startX,
+				Y = startY,
+				SpeedY = rng:NextNumber(0.055, 0.14),
+				SwayAmp = rng:NextNumber(0.012, 0.032),
+				SwayFreq = rng:NextNumber(0.9, 2.1),
+				Phase = rng:NextNumber(0, math.pi * 2),
+				BaseAlpha = baseAlpha,
+			}
+		end
+		shell._SnowLayer = snowLayer
+		shell._SnowFlakes = flakes
+	end
+
+	if opts.Name == "MainWindow" then
+		local hatZ = (opts.ZIndex or 12) + 8
+		local hatRoot = self:Create("Frame", {
+			Name = "SantaHat",
+			Position = UDim2.fromOffset(-12, -16),
+			Size = UDim2.fromOffset(30, 24),
+			Rotation = -18,
+			BackgroundTransparency = 1,
+			BorderSizePixel = 0,
+			Visible = self.ThemeSettings.SantaHat == true,
+			ZIndex = hatZ,
+		}, fill)
+		local hatStrokeCol = Color3.fromRGB(16, 8, 10)
+
+		local crown = self:Create("Frame", {
+			Name = "Crown",
+			Position = UDim2.fromOffset(6, 3),
+			Size = UDim2.fromOffset(17, 14),
+			Rotation = -6,
+			BackgroundColor3 = Color3.new(1, 1, 1),
+			BorderSizePixel = 0,
+			ZIndex = hatZ,
+		}, hatRoot)
+		self:Create("UICorner", { CornerRadius = UDim.new(0, 5) }, crown)
+		self:Create("UIStroke", { Color = hatStrokeCol, Thickness = 1 }, crown)
+		self:Create("UIGradient", {
+			Rotation = 105,
+			Color = ColorSequence.new(Color3.fromHex("E63946"), Color3.fromHex("8E1422")),
+		}, crown)
+
+		local tip = self:Create("Frame", {
+			Name = "Tip",
+			Position = UDim2.fromOffset(1, 1),
+			Size = UDim2.fromOffset(10, 7),
+			Rotation = -28,
+			BackgroundColor3 = Color3.new(1, 1, 1),
+			BorderSizePixel = 0,
+			ZIndex = hatZ,
+		}, hatRoot)
+		self:Create("UICorner", { CornerRadius = UDim.new(0.5, 0) }, tip)
+		self:Create("UIStroke", { Color = hatStrokeCol, Thickness = 1 }, tip)
+		self:Create("UIGradient", {
+			Rotation = 90,
+			Color = ColorSequence.new(Color3.fromHex("D62839"), Color3.fromHex("7A111D")),
+		}, tip)
+
+		local brim = self:Create("Frame", {
+			Name = "Brim",
+			Position = UDim2.fromOffset(3, 14),
+			Size = UDim2.fromOffset(23, 7),
+			BackgroundColor3 = Color3.new(1, 1, 1),
+			BorderSizePixel = 0,
+			ZIndex = hatZ + 1,
+		}, hatRoot)
+		self:Create("UICorner", { CornerRadius = UDim.new(1, 0) }, brim)
+		self:Create("UIStroke", { Color = hatStrokeCol, Thickness = 1 }, brim)
+		self:Create("UIGradient", {
+			Rotation = 90,
+			Color = ColorSequence.new(Color3.fromHex("FFFFFF"), Color3.fromHex("D8E2EE")),
+		}, brim)
+
+		local pom = self:Create("Frame", {
+			Name = "Pom",
+			Position = UDim2.fromOffset(-3, 2),
+			Size = UDim2.fromOffset(8, 8),
+			BackgroundColor3 = Color3.new(1, 1, 1),
+			BorderSizePixel = 0,
+			ZIndex = hatZ + 2,
+		}, hatRoot)
+		self:Create("UICorner", { CornerRadius = UDim.new(1, 0) }, pom)
+		self:Create("UIStroke", { Color = hatStrokeCol, Thickness = 1 }, pom)
+		self:Create("UIGradient", {
+			Rotation = 90,
+			Color = ColorSequence.new(Color3.fromHex("FFFFFF"), Color3.fromHex("DCE5F0")),
+		}, pom)
+
+		for _, obj in ipairs({ hatRoot, crown, tip, brim, pom }) do
+			self:RegisterFade(shell, obj, "content")
+		end
+		shell._SantaHat = hatRoot
+	end
 
 	self:AddConnection(fill.DescendantAdded, function(desc)
 		if desc == logoHolder or desc == logoMain or desc == logoShadow or desc == outer or desc == inner or desc == fill or desc == glowImg or desc == wellOuter or desc == wellInner or desc == wellFill then
@@ -11850,6 +12031,8 @@ function Library:SaveTheme(name)
 	data["title start"] = S.TitleGradColorA:ToHex()
 	data["title end"] = S.TitleGradColorB:ToHex()
 	data.font = self:GetFontName()
+	data.snow = S.SnowEffect == true
+	data.santaHat = S.SantaHat == true
 	data.titleGradient = {
 		enabled = S.TitleGradient == true,
 		style = S.TitleGradStyle or "flow",
@@ -11920,7 +12103,7 @@ function Library:DeleteTheme(name)
 	end
 	FsDelete(self.Folder .. "/themes/" .. name .. ".json")
 	local idx = table.find(self.PresetOrder, name)
-	if idx and name ~= "columba (default)" then
+	if idx and name ~= "columba (default)" and name ~= "christmas" then
 		table.remove(self.PresetOrder, idx)
 		self.Presets[name] = nil
 		self.PresetGradients[name] = nil
@@ -12723,8 +12906,8 @@ function Library:CreateThemeWindow()
 	})
 
 	function self.ResetDefaultTheme()
-		presetDropdown:Set("columba (default)")
-		self:SetPreset("columba (default)")
+		presetDropdown:Set("christmas")
+		self:SetPreset("christmas")
 	end
 
 	function self.RefreshThemePresetList()
@@ -12980,6 +13163,26 @@ function Library:CreateThemeWindow()
 		Suffix = "x",
 		Callback = function(v)
 			self.ThemeSettings.WaveSpeed = v
+		end,
+	})
+	local snowToggle = effectsSec:Toggle({
+		Name = "christmas snow",
+		Default = self.ThemeSettings.SnowEffect == true,
+		Callback = function(v)
+			self.ThemeSettings.SnowEffect = v
+			if self.SyncHolidayDecor then
+				self:SyncHolidayDecor()
+			end
+		end,
+	})
+	local santaHatToggle = effectsSec:Toggle({
+		Name = "santa hat",
+		Default = self.ThemeSettings.SantaHat == true,
+		Callback = function(v)
+			self.ThemeSettings.SantaHat = v
+			if self.SyncHolidayDecor then
+				self:SyncHolidayDecor()
+			end
 		end,
 	})
 	effectsSec:Slider({
@@ -13246,6 +13449,8 @@ function Library:CreateThemeWindow()
 			bgCtl.darken:Set(math.floor((S.BgDarken ~= nil and S.BgDarken or 0.1) * 100 + 0.5), true)
 			bgCtl.panel:Set(math.floor((1 - (S.BgPanelOpacity ~= nil and S.BgPanelOpacity or 0.3)) * 100 + 0.5), true)
 			bgCtl.control:Set(math.floor((1 - (S.BgControlOpacity ~= nil and S.BgControlOpacity or 0.65)) * 100 + 0.5), true)
+			snowToggle:Set(S.SnowEffect == true, true)
+			santaHatToggle:Set(S.SantaHat == true, true)
 		end)
 	end
 
@@ -17053,6 +17258,38 @@ function Library:StartLoop()
 				end
 			elseif self.TooltipFrame.Visible then
 				self.TooltipFrame.Visible = false
+			end
+		end
+
+		if TS.SnowEffect == true then
+			local snowStepDt = math.min(dt, 0.05)
+			for wi = 1, #wins do
+				local w = wins[wi]
+				local flakes = w and w._SnowFlakes
+				local layer = w and w._SnowLayer
+				if layer and flakes then
+					local a = (w._BgAlpha or 0)
+					if a <= 0.01 or not w.Frame or not w.Frame.Visible then
+						if layer.Visible then
+							layer.Visible = false
+						end
+					else
+						if not layer.Visible then
+							layer.Visible = true
+						end
+						for fi = 1, #flakes do
+							local f = flakes[fi]
+							f.Y += f.SpeedY * snowStepDt
+							if f.Y > 1.04 then
+								f.Y = -0.04
+								f.X = (f.X * 0.37 + 0.19 + (fi * 0.073) + math.sin(wavePhaseTime + fi) * 0.25) % 0.96 + 0.02
+							end
+							local px = math.clamp(f.X + math.sin(wavePhaseTime * f.SwayFreq + f.Phase) * f.SwayAmp, 0.005, 0.995)
+							f.Obj.Position = UDim2.fromScale(px, f.Y)
+							f.Obj.BackgroundTransparency = 1 - (f.BaseAlpha * a)
+						end
+					end
+				end
 			end
 		end
 
