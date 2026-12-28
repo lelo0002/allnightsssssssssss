@@ -1,4 +1,4 @@
---67
+--68
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local UserInputService = game:GetService("UserInputService")
@@ -81,17 +81,17 @@ local Library = {
 	ShowCustomCursor = false,
 	UIBlur = false,
 	UIBlurIntensity = 12,
-	GlowAmount = 0.25,
+	GlowAmount = 0.32,
 	NotifySide = "bottom",
 	WatermarkText = "",
-	AccentColor = Color3.fromHex("E64553"),
-	AccentColorDark = Color3.fromHex("9A2633"),
-	FontColor = Color3.fromHex("F6F9FC"),
-	MainColor = Color3.fromHex("1E1619"),
-	OutlineColor = Color3.fromHex("36262C"),
-	BackgroundColor = Color3.fromHex("0E0C0E"),
-	DisabledAccentColor = Color3.fromHex("5A4248"),
-	DisabledOutlineColor = Color3.fromHex("36262C"),
+	AccentColor = Color3.fromHex("FF384C"),
+	AccentColorDark = Color3.fromHex("A81C2B"),
+	FontColor = Color3.fromHex("F7FBFF"),
+	MainColor = Color3.fromHex("13202E"),
+	OutlineColor = Color3.fromHex("2E4A66"),
+	BackgroundColor = Color3.fromHex("080E16"),
+	DisabledAccentColor = Color3.fromHex("3B5875"),
+	DisabledOutlineColor = Color3.fromHex("2E4A66"),
 	Font = Enum.Font.Code,
 }
 
@@ -123,22 +123,22 @@ Library.ColorKeys = {
 
 Library.Presets = {
 	["christmas"] = {
-		["accent"] = Color3.fromHex("E64553"),
-		["active text"] = Color3.fromHex("F6F9FC"),
-		["body text"] = Color3.fromHex("9AA6B2"),
-		["hover text"] = Color3.fromHex("DCE6F0"),
-		["separator"] = Color3.fromHex("5A4248"),
-		["outer border"] = Color3.fromHex("05070A"),
-		["inner border"] = Color3.fromHex("36262C"),
-		["container top"] = Color3.fromHex("1E1619"),
-		["container bottom"] = Color3.fromHex("131013"),
-		["child top"] = Color3.fromHex("171316"),
-		["child bottom"] = Color3.fromHex("0E0C0E"),
-		["tab top"] = Color3.fromHex("1A1417"),
-		["tab bottom"] = Color3.fromHex("0F0C0E"),
-		["active tab top"] = Color3.fromHex("2E1E24"),
-		["active tab bottom"] = Color3.fromHex("181216"),
-		["shine"] = Color3.fromHex("FFF5F6"),
+		["accent"] = Color3.fromHex("FF384C"),
+		["active text"] = Color3.fromHex("F7FBFF"),
+		["body text"] = Color3.fromHex("8EA9C4"),
+		["hover text"] = Color3.fromHex("D8EBFC"),
+		["separator"] = Color3.fromHex("3B5875"),
+		["outer border"] = Color3.fromHex("05090F"),
+		["inner border"] = Color3.fromHex("2E4A66"),
+		["container top"] = Color3.fromHex("13202E"),
+		["container bottom"] = Color3.fromHex("0B131D"),
+		["child top"] = Color3.fromHex("0F1A26"),
+		["child bottom"] = Color3.fromHex("080E16"),
+		["tab top"] = Color3.fromHex("111C29"),
+		["tab bottom"] = Color3.fromHex("091019"),
+		["active tab top"] = Color3.fromHex("1E3248"),
+		["active tab bottom"] = Color3.fromHex("121E2C"),
+		["shine"] = Color3.fromHex("FFFFFF"),
 	},
 	["columba (default)"] = {
 		["accent"] = Color3.fromHex("8b93a4"),
@@ -380,10 +380,10 @@ Library.ThemeSettings = {
 	TextSize = 12,
 	AccentShine = true,
 	ShineSpeed = 0.9,
-	ShineRate = 4, -- sweeps per minute
+	ShineRate = 6, -- sweeps per minute
 	FadeSpeed = 1.0,
 	GlowEnabled = true,
-	GlowAmount = 0.25,
+	GlowAmount = 0.32,
 	KeybindListVisible = true,
 	ShowUntoggledKeybinds = true,
 	ModListVisible = false,
@@ -394,11 +394,11 @@ Library.ThemeSettings = {
 	SantaHat = true,
 	TitleGradient = true,
 	TitleGradStyle = "flow",
-	TitleGradSpeed = 1,
+	TitleGradSpeed = 1.2,
 	TitleGradSpread = 1,
 	TitleGradStrength = 1,
 	TitleGradColorA = Color3.fromHex("FFFFFF"),
-	TitleGradColorB = Color3.fromHex("FF4D5E"),
+	TitleGradColorB = Color3.fromHex("FF384C"),
 	RainbowAccent = false,
 	RainbowSpeed = 0.2,
 	MenuBlur = false,
@@ -1614,7 +1614,7 @@ Library.PresetExtras = {}
 local GradientEndOverrides = {
 	["void black"] = "6B7280",
 	["ghost white"] = "9CA3AF",
-	["christmas"] = "FF4D5E",
+	["christmas"] = "FF384C",
 }
 
 function Library:GetPresetGradient(presetName)
@@ -1696,13 +1696,31 @@ function Library:SyncHolidayDecor()
 	local s = self.ThemeSettings
 	local snowOn = s.SnowEffect == true
 	local hatOn = s.SantaHat == true
+	local hatAsset = hatOn and self:ResolveSantaHatAsset() or nil
 	for _, w in ipairs(self.Windows) do
 		if w._SnowLayer then
 			w._SnowLayer.Visible = snowOn
 		end
-		if w._SantaHat then
-			w._SantaHat.Visible = hatOn
+		if w._FrostRim then
+			w._FrostRim.Visible = snowOn
 		end
+		if w._SantaHat then
+			if hatAsset and w._SantaHat.Image == "" then
+				w._SantaHat.Image = hatAsset
+			end
+			w._SantaHat.Visible = hatOn and (w._SantaHat.Image ~= "")
+		end
+		if w._HatTitleX and w.TitleLabel then
+			local targetX = (hatOn and w._SantaHat and w._SantaHat.Image ~= "") and w._HatTitleX or (w._DefaultTitleX or 8)
+			local curY = w.TitleLabel.Position.Y.Offset
+			w.TitleLabel.Position = UDim2.fromOffset(targetX, curY)
+		end
+	end
+	if self._DeckSantaHat then
+		if hatAsset and self._DeckSantaHat.Image == "" then
+			self._DeckSantaHat.Image = hatAsset
+		end
+		self._DeckSantaHat.Visible = hatOn and (self._DeckSantaHat.Image ~= "")
 	end
 end
 
@@ -2546,7 +2564,7 @@ function Library:CreateWindowShell(opts)
 		end
 	end
 
-	local titleX = 8
+	local titleX = (opts.Name == "MainWindow" and self.ThemeSettings.SantaHat == true) and 28 or 8
 	local titleStr = opts.Title or "columba.cc"
 	local titleLabel
 	if opts.AnimatedTitle then
@@ -2721,43 +2739,71 @@ function Library:CreateWindowShell(opts)
 	shell.WellFill = wellFill
 	shell._HeaderControls = {}
 
-	if opts.Name == "MainWindow" or opts.Name == "ThemeManagerWindow" then
+	if opts.Name == "MainWindow" or opts.Name == "ThemeManagerWindow" or opts.Name == "EspPreviewWindow" then
+		local snowZ = (opts.ZIndex or 12) + 5
 		local snowLayer = self:Create("Frame", {
 			Name = "ChristmasSnowLayer",
 			Size = UDim2.fromScale(1, 1),
 			BackgroundTransparency = 1,
 			BorderSizePixel = 0,
 			ClipsDescendants = true,
+			Active = false,
 			Visible = self.ThemeSettings.SnowEffect == true,
-			ZIndex = (opts.ZIndex or 12) + 1,
+			ZIndex = snowZ,
 		}, fill)
 		snowLayer:SetAttribute("NoAutoFade", true)
 		local flakes = {}
-		local flakeCount = (opts.Name == "MainWindow") and 28 or 14
-		local rng = Random.new(opts.Name == "MainWindow" and 1225 or 1226)
+		local flakeCount = (opts.Name == "MainWindow") and 42 or 18
+		local rng = Random.new(opts.Name == "MainWindow" and 1225 or (opts.Name == "ThemeManagerWindow" and 1226 or 1227))
 		for fi = 1, flakeCount do
-			local sz = rng:NextInteger(2, 4)
-			local startX = rng:NextNumber(0.02, 0.98)
-			local startY = rng:NextNumber(-0.05, 0.98)
-			local baseAlpha = rng:NextNumber(0.32, 0.78)
+			local tier = (fi <= math.floor(flakeCount * 0.38)) and 1 or ((fi <= math.floor(flakeCount * 0.80)) and 2 or 3)
+			local sz = (tier == 1) and 2 or ((tier == 2) and 3 or 4)
+			local startX = rng:NextNumber(0.01, 0.99)
+			local startY = rng:NextNumber(-0.04, 0.99)
+			local baseAlpha = (tier == 1) and rng:NextNumber(0.20, 0.34)
+				or ((tier == 2) and rng:NextNumber(0.34, 0.52) or rng:NextNumber(0.46, 0.66))
+			local col = (tier == 1) and Color3.fromRGB(196, 226, 255)
+				or ((tier == 2) and Color3.fromRGB(240, 248, 255) or Color3.fromRGB(255, 255, 255))
 			local dot = self:Create("Frame", {
 				Name = "Flake" .. fi,
+				AnchorPoint = Vector2.new(0.5, 0.5),
 				Position = UDim2.fromScale(startX, startY),
 				Size = UDim2.fromOffset(sz, sz),
-				BackgroundColor3 = (fi % 3 == 0) and Color3.fromRGB(220, 238, 255) or Color3.fromRGB(255, 255, 255),
+				BackgroundColor3 = col,
 				BackgroundTransparency = 1,
 				BorderSizePixel = 0,
-				ZIndex = (opts.ZIndex or 12) + 1,
+				Active = false,
+				ZIndex = snowZ,
 			}, snowLayer)
 			dot:SetAttribute("NoAutoFade", true)
 			self:Create("UICorner", { CornerRadius = UDim.new(1, 0) }, dot)
+			local halo = nil
+			if tier == 3 then
+				halo = self:Create("Frame", {
+					Name = "Halo",
+					AnchorPoint = Vector2.new(0.5, 0.5),
+					Position = UDim2.fromScale(0.5, 0.5),
+					Size = UDim2.fromOffset(sz + 5, sz + 5),
+					BackgroundColor3 = Color3.fromRGB(215, 238, 255),
+					BackgroundTransparency = 1,
+					BorderSizePixel = 0,
+					Active = false,
+					ZIndex = snowZ,
+				}, dot)
+				halo:SetAttribute("NoAutoFade", true)
+				self:Create("UICorner", { CornerRadius = UDim.new(1, 0) }, halo)
+			end
 			flakes[fi] = {
 				Obj = dot,
+				Halo = halo,
 				X = startX,
 				Y = startY,
-				SpeedY = rng:NextNumber(0.055, 0.14),
-				SwayAmp = rng:NextNumber(0.012, 0.032),
-				SwayFreq = rng:NextNumber(0.9, 2.1),
+				SpeedY = (tier == 1) and rng:NextNumber(0.032, 0.058)
+					or ((tier == 2) and rng:NextNumber(0.062, 0.102) or rng:NextNumber(0.105, 0.155)),
+				WindX = (tier == 1) and rng:NextNumber(0.004, 0.010)
+					or ((tier == 2) and rng:NextNumber(0.010, 0.020) or rng:NextNumber(0.016, 0.030)),
+				SwayAmp = (tier == 1) and rng:NextNumber(0.008, 0.018) or rng:NextNumber(0.014, 0.032),
+				SwayFreq = rng:NextNumber(0.8, 1.9),
 				Phase = rng:NextNumber(0, math.pi * 2),
 				BaseAlpha = baseAlpha,
 			}
@@ -2767,85 +2813,53 @@ function Library:CreateWindowShell(opts)
 	end
 
 	if opts.Name == "MainWindow" then
-		local hatZ = (opts.ZIndex or 12) + 8
-		local hatRoot = self:Create("Frame", {
+		local frostRim = self:Create("Frame", {
+			Name = "ChristmasFrostRim",
+			Position = UDim2.fromOffset(0, 0),
+			Size = UDim2.new(1, 0, 0, 1),
+			BackgroundColor3 = Color3.fromHex("DCF2FF"),
+			BackgroundTransparency = 0.35,
+			BorderSizePixel = 0,
+			Active = false,
+			Visible = self.ThemeSettings.SnowEffect == true,
+			ZIndex = (opts.ZIndex or 12) + 4,
+		}, fill)
+		frostRim:SetAttribute("NoAutoFade", true)
+		self:Create("UIGradient", {
+			Rotation = 0,
+			Transparency = NumberSequence.new({
+				NumberSequenceKeypoint.new(0, 0.92),
+				NumberSequenceKeypoint.new(0.18, 0.35),
+				NumberSequenceKeypoint.new(0.5, 0.18),
+				NumberSequenceKeypoint.new(0.82, 0.35),
+				NumberSequenceKeypoint.new(1, 0.92),
+			}),
+		}, frostRim)
+		shell._FrostRim = frostRim
+
+		local hatAsset = self:ResolveSantaHatAsset()
+		local hatImg = self:Create("ImageLabel", {
 			Name = "SantaHat",
-			Position = UDim2.fromOffset(-12, -16),
-			Size = UDim2.fromOffset(30, 24),
-			Rotation = -18,
+			Position = UDim2.fromOffset(-22, -25),
+			Size = UDim2.fromOffset(54, 40),
 			BackgroundTransparency = 1,
 			BorderSizePixel = 0,
-			Visible = self.ThemeSettings.SantaHat == true,
-			ZIndex = hatZ,
-		}, fill)
-		local hatStrokeCol = Color3.fromRGB(16, 8, 10)
-
-		local crown = self:Create("Frame", {
-			Name = "Crown",
-			Position = UDim2.fromOffset(6, 3),
-			Size = UDim2.fromOffset(17, 14),
-			Rotation = -6,
-			BackgroundColor3 = Color3.new(1, 1, 1),
-			BorderSizePixel = 0,
-			ZIndex = hatZ,
-		}, hatRoot)
-		self:Create("UICorner", { CornerRadius = UDim.new(0, 5) }, crown)
-		self:Create("UIStroke", { Color = hatStrokeCol, Thickness = 1 }, crown)
-		self:Create("UIGradient", {
-			Rotation = 105,
-			Color = ColorSequence.new(Color3.fromHex("E63946"), Color3.fromHex("8E1422")),
-		}, crown)
-
-		local tip = self:Create("Frame", {
-			Name = "Tip",
-			Position = UDim2.fromOffset(1, 1),
-			Size = UDim2.fromOffset(10, 7),
-			Rotation = -28,
-			BackgroundColor3 = Color3.new(1, 1, 1),
-			BorderSizePixel = 0,
-			ZIndex = hatZ,
-		}, hatRoot)
-		self:Create("UICorner", { CornerRadius = UDim.new(0.5, 0) }, tip)
-		self:Create("UIStroke", { Color = hatStrokeCol, Thickness = 1 }, tip)
-		self:Create("UIGradient", {
-			Rotation = 90,
-			Color = ColorSequence.new(Color3.fromHex("D62839"), Color3.fromHex("7A111D")),
-		}, tip)
-
-		local brim = self:Create("Frame", {
-			Name = "Brim",
-			Position = UDim2.fromOffset(3, 14),
-			Size = UDim2.fromOffset(23, 7),
-			BackgroundColor3 = Color3.new(1, 1, 1),
-			BorderSizePixel = 0,
-			ZIndex = hatZ + 1,
-		}, hatRoot)
-		self:Create("UICorner", { CornerRadius = UDim.new(1, 0) }, brim)
-		self:Create("UIStroke", { Color = hatStrokeCol, Thickness = 1 }, brim)
-		self:Create("UIGradient", {
-			Rotation = 90,
-			Color = ColorSequence.new(Color3.fromHex("FFFFFF"), Color3.fromHex("D8E2EE")),
-		}, brim)
-
-		local pom = self:Create("Frame", {
-			Name = "Pom",
-			Position = UDim2.fromOffset(-3, 2),
-			Size = UDim2.fromOffset(8, 8),
-			BackgroundColor3 = Color3.new(1, 1, 1),
-			BorderSizePixel = 0,
-			ZIndex = hatZ + 2,
-		}, hatRoot)
-		self:Create("UICorner", { CornerRadius = UDim.new(1, 0) }, pom)
-		self:Create("UIStroke", { Color = hatStrokeCol, Thickness = 1 }, pom)
-		self:Create("UIGradient", {
-			Rotation = 90,
-			Color = ColorSequence.new(Color3.fromHex("FFFFFF"), Color3.fromHex("DCE5F0")),
-		}, pom)
-
-		for _, obj in ipairs({ hatRoot, crown, tip, brim, pom }) do
-			self:RegisterFade(shell, obj, "content")
+			Image = hatAsset or "",
+			ImageColor3 = Color3.new(1, 1, 1),
+			ImageTransparency = 0,
+			ScaleType = Enum.ScaleType.Fit,
+			Active = false,
+			Visible = (self.ThemeSettings.SantaHat == true) and (hatAsset ~= nil),
+			ZIndex = (opts.ZIndex or 12) + 12,
+		}, outer)
+		hatImg:SetAttribute("NoAutoFade", true)
+		self:RegisterFade(shell, hatImg, "bg")
+		shell._SantaHat = hatImg
+		shell._DefaultTitleX = 8
+		shell._HatTitleX = 28
+		if not hatAsset and titleLabel then
+			titleLabel.Position = UDim2.fromOffset(8, titleLabel.Position.Y.Offset)
 		end
-		shell._SantaHat = hatRoot
 	end
 
 	self:AddConnection(fill.DescendantAdded, function(desc)
@@ -11342,6 +11356,23 @@ function Library:CreateDeck()
 
 	local deckButtonBoxes = {}
 
+	local deckHatAsset = self:ResolveSantaHatAsset()
+	local deckHat = self:Create("ImageLabel", {
+		Name = "DeckSantaHat",
+		Position = UDim2.fromOffset(-10, -10),
+		Size = UDim2.fromOffset(26, 19),
+		BackgroundTransparency = 1,
+		BorderSizePixel = 0,
+		Image = deckHatAsset or "",
+		ImageColor3 = Color3.new(1, 1, 1),
+		ImageTransparency = 0,
+		ScaleType = Enum.ScaleType.Fit,
+		Active = false,
+		Visible = (self.ThemeSettings.SantaHat == true) and (deckHatAsset ~= nil),
+		ZIndex = 12,
+	}, inner)
+	self._DeckSantaHat = deckHat
+
 	self:CreateLogoGlyph(fill, {
 		Name = "LogoSlot",
 		Width = 20,
@@ -12527,6 +12558,100 @@ function Library._Base64Decode(data)
 		end
 	end
 	return table.concat(out)
+end
+
+Library._SantaHatB64 = table.concat({
+	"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",
+})
+
+function Library:ResolveSantaHatAsset()
+	if self._SantaHatAsset then
+		return self._SantaHatAsset
+	end
+	local getAsset = getcustomasset or getsynasset
+	if type(getAsset) ~= "function" or type(writefile) ~= "function" then
+		return nil
+	end
+	local rootFolder = self.Folder or "columba.cc"
+	local assetsDir = rootFolder .. "/assets"
+	FsMakeDir(rootFolder)
+	FsMakeDir(assetsDir)
+	local path = assetsDir .. "/santa_hat_v2.png"
+	local needWrite = not FsExists(path)
+	if not needWrite then
+		local existing = FsRead(path)
+		if type(existing) ~= "string" or #existing ~= 4660 then
+			needWrite = true
+		end
+	end
+	if needWrite then
+		local ok = pcall(writefile, path, Library._Base64Decode(Library._SantaHatB64))
+		if not ok then
+			return nil
+		end
+	end
+	local ok, asset = pcall(getAsset, path)
+	if ok and type(asset) == "string" and asset ~= "" then
+		self._SantaHatAsset = asset
+		return asset
+	end
+	return nil
 end
 
 function Library:ResolveBgAsset(src)
@@ -17267,9 +17392,16 @@ function Library:StartLoop()
 				local w = wins[wi]
 				local flakes = w and w._SnowFlakes
 				local layer = w and w._SnowLayer
+				local a = w and (w._BgAlpha or 0) or 0
+				local winShown = w and w.Frame and w.Frame.Visible and a > 0.01
+				if w and w._FrostRim then
+					w._FrostRim.Visible = winShown
+					if winShown then
+						w._FrostRim.BackgroundTransparency = 1 - (0.65 * a)
+					end
+				end
 				if layer and flakes then
-					local a = (w._BgAlpha or 0)
-					if a <= 0.01 or not w.Frame or not w.Frame.Visible then
+					if not winShown then
 						if layer.Visible then
 							layer.Visible = false
 						end
@@ -17280,13 +17412,21 @@ function Library:StartLoop()
 						for fi = 1, #flakes do
 							local f = flakes[fi]
 							f.Y += f.SpeedY * snowStepDt
+							f.X += f.WindX * snowStepDt
+							if f.X > 1.04 then
+								f.X = -0.04
+							end
 							if f.Y > 1.04 then
 								f.Y = -0.04
-								f.X = (f.X * 0.37 + 0.19 + (fi * 0.073) + math.sin(wavePhaseTime + fi) * 0.25) % 0.96 + 0.02
+								f.X = (f.X * 0.43 + 0.17 + (fi * 0.067) + math.sin(wavePhaseTime + fi) * 0.28) % 0.98 + 0.01
 							end
-							local px = math.clamp(f.X + math.sin(wavePhaseTime * f.SwayFreq + f.Phase) * f.SwayAmp, 0.005, 0.995)
+							local px = math.clamp(f.X + math.sin(wavePhaseTime * f.SwayFreq + f.Phase) * f.SwayAmp, -0.02, 1.02)
 							f.Obj.Position = UDim2.fromScale(px, f.Y)
-							f.Obj.BackgroundTransparency = 1 - (f.BaseAlpha * a)
+							local eff = f.BaseAlpha * a
+							f.Obj.BackgroundTransparency = 1 - eff
+							if f.Halo then
+								f.Halo.BackgroundTransparency = 1 - (eff * 0.28)
+							end
 						end
 					end
 				end
